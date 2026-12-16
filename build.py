@@ -643,7 +643,8 @@ def preflight():
     return None
 
 SKIP_HASH = ("tools/dev/", "tools/test/", "tools/pi/", "tools/setupkit.py", "tools/setup_", "tools/headline/dev/", "tools/headline/README.md", "tools/demangle.cpp",
-             "tools/vkprogs/", "tools/vkglsl.py")  # (the Android app's Vulkan shader table: build_apk.py's, none of the data's)
+             "tools/vkprogs/", "tools/vkglsl.py",  # (the Android app's Vulkan shader table: build_apk.py's, none of the data's)
+             "tools/vs_server.py")  # (the stand-alone versus server)
 
 
 def _generated_in_tools(rel):
@@ -677,6 +678,8 @@ def tools_hash(skip=(), only=None):
 # hour-long conversion. (A file another step reads too belongs to the core: changing it still converts everything.)
 STEP_ONLY = {"extras": (("tools/extrapack.py",), ("menu_extra.bin",)),
              "sound": (("tools/soundlist.py",), ("sound",)),  # (a folder: copied whole, the music in it kept)
+             "hud": (("tools/hudpack.py",), ("hud.bin", "meters.bin")),  # (the race HUD and the cars' dials: the Japan build's R35 needles, issue 121)
+             "menu-music": (("tools/menubgm.py",), ("sound",)),  # (Maxi 3's and 3DX's menu music, issue 94)
              "minicourse": (("tools/stage/pack_mini.py",), ("minicourse.wpk", "minicourse.names"))}
 # the maps (seconds each): no files of their own (pack.py and pack_city.py are every pack's), so only an UPGRADES entry names them
 STEP_ONLY.update({"tokyo-day": ((), ("tokyo.wpk", "sky.wpk")), "tokyo-night": ((), ("tokyo_night.wpk", "sky_night.wpk"))})
@@ -712,7 +715,12 @@ def step_hash(name):
 
 # Builds made before build-info.json had "core" and "steps": their "tools" fingerprint, the core fingerprint the tools had then, and the steps that bring
 # that build's data up to date. An entry counts only while the core is still that one (anything else changed since: the full conversion, as before).
-CORE_NOW = "058ac4e106618bde6558cee82cc7821727069fcd2ca0f5ffe59a36170c5cd3d7"  # (core_hash() of these tools: once any core file changes it no longer matches, and the upgrades below give way to the full conversion)
+CORE_NOW = "9792fe985d6615f9cb77e71f53b0da8363e2003b347592f6725b019a81beba65"  # (core_hash() of these tools: once any core file changes it no longer matches, and the upgrades below give way to the full conversion)
+# Cores from before whose data differs from today's only by STEP_ONLY's steps: a build-info.json with "steps" says which of them it lacks.
+CORE_SAME = (
+    "058ac4e106618bde6558cee82cc7821727069fcd2ca0f5ffe59a36170c5cd3d7",  # 1.2.0 to 1.2.3: since then the menu-music step (pipeline.py: the step alone, issue 94), hudpack.py the hud step's own and 12 ids more in jpids.json (the code's, issue 121)
+    "9811df7521cce8937b48cea4c2275c1f2a582ebcbdd4bc7d82b0e3e0144f2711",  # between 1.2.3 and 1.2.4 (never released): with the menu-music step, before issue 121
+)
 UPGRADES = {
     # Every entry's core is today's: tools/stage/pack_cars.py became the car steps' own and the Android shader table (tools/vkprogs, vkglsl.py) left
     # the fingerprint after 1.1.2; nothing else in the core changed since 1.1.0. Since 1.1.2: the brake lamps' winkers by their meshes' names (issue
@@ -725,13 +733,13 @@ UPGRADES = {
     # 1.1.0 (1ba50ff): since then extrapack.py's new top bar title (GAMEPLAY), and the sound step's own list (tools/soundlist.py: the hits and the brakes,
     # issue 70; pipeline.py's prepare_sound reads it, nothing else in the pipeline changed), pack_mini.py's story cards (the story select's map) and the
     # maps' buildings by the arcade's blocks (pack.py --blocks, given only by the map steps: every other pack is as it was)
-    "130b88ea6bd87ed21dd9497ec3a697da35efbdfab66c80c38e3e9935f6979136": (CORE_NOW, ("extras", "sound", "minicourse") + MAP_STEPS + CAR_STEPS),
+    "130b88ea6bd87ed21dd9497ec3a697da35efbdfab66c80c38e3e9935f6979136": (CORE_NOW, ("extras", "hud", "sound", "menu-music", "minicourse") + MAP_STEPS + CAR_STEPS),
     # 1.1.1 (234418a): the sound step's list, the story's miniatures and the maps' blocks since; in both, every sky at 8 bits a channel
     # (pack.py --rgba8, given only by the skies: the map steps, which copy the sky packs too)
-    "b96d2955f3aaf0c4c93bab30461d8285c174732884bd1077f0d94202d7e30124": (CORE_NOW, ("extras", "sound", "minicourse") + MAP_STEPS + CAR_STEPS),
+    "b96d2955f3aaf0c4c93bab30461d8285c174732884bd1077f0d94202d7e30124": (CORE_NOW, ("extras", "hud", "sound", "menu-music", "minicourse") + MAP_STEPS + CAR_STEPS),
     # 1.1.2 (de23fc2), and 1.1.2 as re-tagged (04a720b: the Android shader table's new programs, which made it a different fingerprint)
-    "05dd1ac763c2f5935765a6c345c19abc1965470bd00831f96c1e395f15504bbf": (CORE_NOW, ("extras", "minicourse") + MAP_STEPS + CAR_STEPS),
-    "c07c3430271184cc95cf295c9f0ad2c48c0df93f94924488c907919289f7d4eb": (CORE_NOW, ("extras", "minicourse") + MAP_STEPS + CAR_STEPS),
+    "05dd1ac763c2f5935765a6c345c19abc1965470bd00831f96c1e395f15504bbf": (CORE_NOW, ("extras", "hud", "menu-music", "minicourse") + MAP_STEPS + CAR_STEPS),
+    "c07c3430271184cc95cf295c9f0ad2c48c0df93f94924488c907919289f7d4eb": (CORE_NOW, ("extras", "hud", "menu-music", "minicourse") + MAP_STEPS + CAR_STEPS),
 }
 
 
@@ -742,7 +750,7 @@ def steps_to_redo(info):
     if info.get("tools") == tools_hash():
         return []
     core = core_hash()
-    if info.get("core") == core and isinstance(info.get("steps"), dict):
+    if (info.get("core") == core or (core == CORE_NOW and info.get("core") in CORE_SAME)) and isinstance(info.get("steps"), dict):
         return [s for s in STEP_ONLY if info["steps"].get(s) != step_hash(s)]
     up = UPGRADES.get(info.get("tools"))
     if up and up[0] == core:

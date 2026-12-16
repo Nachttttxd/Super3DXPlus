@@ -34,6 +34,7 @@ const char *ffb_status(void);
 typedef struct ffb_out_s {
   float force;     /* the steering's pull, + to the right (after the strength, the invert and the overall) */
   float spring;     /* the centering spring's strength */
+  float spring_max; /* the most the spring pulls (0: no limit): a steep spring with a limit is a constant pull to the middle */
   float damper;     /* the damper's strength */
   float vib, vib_hz; /* the vibration's strength and frequency */
   float gain;       /* the device's overall gain (the OVERALL setting) */
@@ -42,6 +43,10 @@ typedef struct ffb_out_s {
 
 /* one arcade frame of the player's car, after car_update; running as for haptic_step (which must have run first) */
 void ffb_step(const car_state *c, int running);
+/* the menus the wheel moves in (app.c, wheel_menu), once a frame: on while it does, and dt in seconds */
+void ffb_menu(int on, float dt);
+/* the wheel moved the selection: the pull lets go for 4 arcade frames and comes back, with a short shake */
+void ffb_menu_hit(void);
 /* the forces now (the test's included, which runs anywhere); polls the settings, so call it once a frame */
 void ffb_get(ffb_out *o);
 /* the forces' settings back to their defaults (the device stays) */

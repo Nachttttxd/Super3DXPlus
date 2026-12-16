@@ -8,6 +8,8 @@
 void bgm_init(const char *data_dir);
 /* The track to play (app_bgm's name, without extension), NULL for none. The same name again is no change. */
 void bgm_play(const char *name);
+/* How long a track comes up over, in seconds (app_bgm_fade), set before bgm_play; 0: the usual 0.3 */
+void bgm_fade_in(float s);
 /* The track to switch to at once (the 10-in-a-row's next loop): decoded ahead, then crossfaded in over 0.6 s from its start. NULL, or
  * the one playing, drops the queue. */
 void bgm_next(const char *name);

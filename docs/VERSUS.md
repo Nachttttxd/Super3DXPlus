@@ -138,6 +138,14 @@ Every race packet carries its sender's round trip to the host after the car link
 | 172 | the time a race starts with grows with its km (360 s x km / 13 above 13 km: the arcade's time is for its 13 km), so a long race ends for every player at the same time |
 | 173 | the host's TIME LIMIT setting rides bit 6 of the GO's ramp (off: every player's time held at 999); an older build throws such a GO away |
 | 174 | a profile's maker is the arcade's (the port's + CARDB_MAKER0), so the Japan build (GEMBALLA in front) and the Export build see each other's cars (issue 64); a Gemballa shows as a Z33 on the standard Export build, driving as its own ECarType with its own horsepower, and as itself on the Export build with the Gemballa cars put back (issue 79: no change on the wire, that build sends and reads the arcade's makers as the Japan one does) |
+| 175 | the host's GO ALL OUT setting (issue 99: no boost for the cars behind, the arcade's NoRubberBand) rides bit 5 of the GO's ramp; both ends must race with the same handicap, and an older build throws such a GO away |
+| 176 | the host's traffic (GAME SETTINGS): a rules byte after the song in START and GO, bit 0 no traffic, bits 1-3 its density (car.h `CAR_DENSITY_*`). Every machine makes the same traffic from the race's seed and drives its share of it, so all need the same setting |
+
+## The host's GAME SETTINGS
+
+The host's lobby has a GAME SETTINGS button where a player has AUTO READY: GO ALL OUT, TIME LIMIT (versus' own), TRAFFIC and TRAFFIC DENSITY. They are the host's alone, sent with its start, and kept in its options file (`allout`, `vsrules <time limit> <traffic> <density>`).
+
+The arcade has eight traffic settings (`SOtherDisposalConfig`, chosen by `yt::GetpOtherDisposalConfig`). A versus gets the 3rd, or the 8th once the cars' power and handling tunes come to 34 on average, and no traffic in Hakone. Each gives the cars per mm of road for 1 to 4 lanes, and the bends from which there are fewer and then none (the 3rd: from a radius of 330 m, none under 180 m, so C1 has hardly any; the 8th: 250 m and 100 m). `yt::COtherRandomTable` makes some 450 places over 18 km from the race's seed, and a place comes on the road when it is 250 m ahead of the leading car, if its odds allow and a slot is free; nothing comes while the car in front is under about 135 km/h. `car.c vs_traffic_setup` copies one setting over the two a versus can get before the race is made: the 7th (no cars) for TRAFFIC off, the 3rd for NORMAL, half its odds for LIGHT, the 8th for HEAVY, and 900 places for EXTREME. The net log's `versus traffic: ... cars on the road on average` line, every 600 steps, must read the same on every machine (apart from the steps a delay moves).
 
 ## Ready and the hang check
 

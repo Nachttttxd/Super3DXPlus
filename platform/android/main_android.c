@@ -69,6 +69,9 @@ static struct {
   EGLContext ctx, load_ctx;
   EGLSurface surface;
   int fb_w, fb_h;
+  int view_w, view_h, view_x, view_y, aspect; /* the picture's place on the screen (ASPECT RATIO: picture_layout) and the choice it was made for */
+  GLuint pic_fbo, pic_tex, pic_rb; /* the picture's own buffer while it does not fill the screen */
+  int pic_w, pic_h;
   float touch_k, touch_edge;
   int movie; /* shown, -1 none */
   const char *bgm;
@@ -463,15 +466,105 @@ static void frame_lock_wait(void) {
   if (at && at > begun + (long)(period * 2.5)) begun = at; /* (late by more than two refreshes) */
 }
 
+/* The picture's place on the screen, and the touches' way to the game's 1024x768 layout (768 high in the picture; a phone's 16:9 is wider: main.m).
+ * ASPECT RATIO (the display options' row, issue 111): FREE the whole screen, 4:3 or 16:9 the largest of that shape in the middle. */
+static void picture_layout(void) {
+  A.view_w = A.fb_w, A.view_h = A.fb_h;
+#ifdef WMMT_VK
+  if (A.aspect == 1 || A.aspect == 2) {
+    const long aw = A.aspect == 1 ? 4 : 16, ah = A.aspect == 1 ? 3 : 9;
+    long w = A.fb_h * aw / ah, h = A.fb_w * ah / aw;
+    if (w < A.fb_w - 1) A.view_w = (int)(w & ~1L);
+    else if (h < A.fb_h - 1) A.view_h = (int)(h & ~1L);
+  }
+#endif
+  A.view_x = (A.fb_w - A.view_w) / 2, A.view_y = (A.fb_h - A.view_h) / 2;
+  A.touch_k = 768.0f / (float)A.view_h;
+  A.touch_edge = ((float)A.view_w * A.touch_k - 1024.0f) * 0.5f;
+  if (A.touch_edge < 1.0f) A.touch_edge = 0;
+}
+
+/* once a frame: another ASPECT RATIO, or a screen of another size (a folding phone opened) */
+static void picture_update(void) {
+  static int w, h;
+  const int asp = app_aspect();
+  if (asp == A.aspect && w == A.fb_w && h == A.fb_h) return;
+  if (asp != A.aspect) fprintf(stderr, "aspect ratio: %s\n", asp == 1 ? "4:3" : asp == 2 ? "16:9" : "FREE");
+  A.aspect = asp, w = A.fb_w, h = A.fb_h;
+  picture_layout();
+  /* (the race's touch keys stay at the screen's own sides, out in the bars) */
+  app_key_edge(A.view_x > 0 ? ((float)A.fb_w * A.touch_k - 1024.0f) * 0.5f : 0.0f);
+  app_resize(A.view_w, A.view_h);
+}
+
+#ifdef WMMT_VK
+/* the picture drawn into a buffer of its size, when it does not fill the screen */
+static void picture_begin(void) {
+  if (A.view_w == A.fb_w && A.view_h == A.fb_h) return;
+  if (!A.pic_fbo) {
+    glGenTextures(1, &A.pic_tex);
+    glGenRenderbuffers(1, &A.pic_rb);
+    glGenFramebuffers(1, &A.pic_fbo);
+  }
+  glBindFramebuffer(GL_FRAMEBUFFER, A.pic_fbo);
+  if (A.pic_w == A.view_w && A.pic_h == A.view_h) return;
+  A.pic_w = A.view_w, A.pic_h = A.view_h;
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, A.pic_tex);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, A.pic_w, A.pic_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glBindRenderbuffer(GL_RENDERBUFFER, A.pic_rb);
+  glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8_OES, A.pic_w, A.pic_h);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, A.pic_tex, 0);
+  glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, A.pic_rb);
+  glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER, A.pic_rb);
+  if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) fprintf(stderr, "aspect ratio: the picture's framebuffer is incomplete\n");
+}
+
+/* ... and put on the screen: black, the touch keys across all of it, then the picture over its middle (the keys' part on it is in it already, under
+ * its fades and the pause) */
+static void picture_end(void) {
+  if (A.view_w == A.fb_w && A.view_h == A.fb_h) return;
+  static PFNGLDISCARDFRAMEBUFFEREXTPROC discard_fb;
+  static PFNGLBLITFRAMEBUFFERNVPROC blit;
+  if (!discard_fb) discard_fb = (PFNGLDISCARDFRAMEBUFFEREXTPROC)eglGetProcAddress("glDiscardFramebufferEXT");
+  if (!blit) blit = (PFNGLBLITFRAMEBUFFERNVPROC)eglGetProcAddress("glBlitFramebuffer");
+  const GLenum at[] = { GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT }, screen[] = { GL_DEPTH_EXT, GL_STENCIL_EXT };
+  glBindFramebuffer(GL_FRAMEBUFFER, A.pic_fbo);
+  if (discard_fb) discard_fb(GL_FRAMEBUFFER, 2, at);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  glBindVertexArrayOES(0);
+  glViewport(0, 0, A.fb_w, A.fb_h);
+  glDisable(GL_SCISSOR_TEST);
+  glDisable(GL_STENCIL_TEST);
+  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+  glDepthMask(GL_TRUE);
+  glStencilMask(0xff);
+  glClearColor(0, 0, 0, 1);
+  glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+  app_bar_keys();
+  if (discard_fb) discard_fb(GL_FRAMEBUFFER, 2, screen);
+  glBindFramebuffer(0x8CA8 /* GL_READ_FRAMEBUFFER */, A.pic_fbo);
+  if (blit) blit(0, 0, A.view_w, A.view_h, A.view_x, A.view_y, A.view_x + A.view_w, A.view_y + A.view_h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+#else
+static void picture_begin(void) {}
+static void picture_end(void) {}
+#endif
+
 static int start_game(void) {
   fprintf(stderr, "start_game\n");
   app_save_dir(A.save_dir);
-  /* the game's 1024x768 layout, 768 high on screen; a phone's 16:9 is wider (main.m) */
-  A.touch_k = 768.0f / (float)A.fb_h;
-  A.touch_edge = ((float)A.fb_w * A.touch_k - 1024.0f) * 0.5f;
-  if (A.touch_edge < 1.0f) A.touch_edge = 0;
+  picture_layout();
   app_console();
   app_frame_lock_row(1);
+#ifdef WMMT_VK
+  app_aspect_row(1);
+#endif
   /* the keys a little smaller than the iPhone's 1.3, under the meters' plate and the shift gate */
   app_wide(A.touch_edge, A.touch_edge > 0 ? 1.2f : 1.0f);
   if (app_init(A.data_dir, A.fb_w, A.fb_h, 1024, 768) != 0) {
@@ -611,20 +704,23 @@ static void *game(void *arg) {
       if (r) (*env_here())->CallVoidMethod(env_here(), A.activity, A.back_result, (jint)r);
     }
     if (touch_ui_new) hud_set_style(touch_ui ? HUD_STYLE_TOUCH : HUD_STYLE_ARCADE);
+    picture_update();
     pad_events(pv, np);
     for (int i = 0; i < nt; ++i)
-      app_touch((void *)(intptr_t)(tv[i].id + 1), tv[i].phase, tv[i].x * A.touch_k - A.touch_edge, tv[i].y * A.touch_k);
+      app_touch((void *)(intptr_t)(tv[i].id + 1), tv[i].phase, (tv[i].x - (float)A.view_x) * A.touch_k - A.touch_edge, (tv[i].y - (float)A.view_y) * A.touch_k);
     A.wants_tilt = app_wants_tilt();
     if (tilt_new) app_tilt(tilt);
     double now = now_s();
     float dt = last > 0 ? (float)(now - last) : 1.0f / 30.0f;
     last = now;
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    picture_begin();
     if (getenv("MT3DX_AUTODRIVE") && app_racing()) { /* tests: the accelerator held in a race, only below MT3DX_AUTODRIVE_KMH */
       app_key(APP_KEY_ACCEL, !getenv("MT3DX_AUTODRIVE_KMH") || app_speed_kmh() < (float)atof(getenv("MT3DX_AUTODRIVE_KMH")));
     }
     FT_APP0 = now_s();
     app_frame(dt);
+    picture_end();
     FT_APP1 = now_s();
     frame_lock_apply();
     FT_LOCK = now_s();

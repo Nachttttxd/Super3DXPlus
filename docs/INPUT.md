@@ -226,6 +226,18 @@ reads the wrong way round. A wheel's pedal is read over its whole throw (rest to
 lists as WHEEL BTN 1-32 (PAD cells); the first hat is the D-pad. Set the wheel's rotation (e.g. 900 degrees) in its driver, and the
 steering response with the AXES list's dead zone and SENS. (and the steering filter).
 
+**The menus by the wheel** (`wheel_menu` in `src/app.c`, issue 88), once STEER is bound to a wheel axis; GAS and BRAKE likewise:
+
+- Turned past a third of its lock (the share the race sees too, if SENS. makes it more), the wheel moves the selection one step that way. Held there it
+  does nothing more: it has to come back inside that point (0.03 of the lock, so it does not chatter) before it moves that way again.
+- The gas past 0.7 of its throw is OK, the brake BACK, once a press. What is already turned or pressed when a menu, the pause or a result comes up does
+  nothing until it has come back. On the title and a result only the gas counts; on KEY BINDINGS neither, as the wheel is tried and bound there.
+- The forces (`ffb_get`): a steep spring with a limit (30 % of the motor, before OVERALL; MINIMUM FORCE raises it), so a steady pull to the middle, and a
+  damper. At a move both go to 0 for 4 arcade frames and come back, with a 0.13 s shake at 40 Hz (none with ROAD EFFECTS at 0).
+- The arcade's (`clMenuInput::exec`): the steering times 3 is the notch, so 1 of 3 moves the cursor; held there it moves again after 72 frames and then
+  every 12, every 9 at full lock (left out here). Gas and brake count past 0.7. Its board's spring and viscosity are at half (0x3f), and a move sets them
+  to 0 for 4 frames (`clKickback::offTrq`, `onTrq`): the knock. It has no shake of its own; a home wheel's motor is too weak for the cut alone.
+
 **The forces** (`ffb_step`), from the car's sim each arcade frame, all fading to nothing below walking speed:
 
 - steering force: against the car's lateral g (the pull towards straight ahead), lighter as the front tyres pass their grip, plus a pull
@@ -235,6 +247,10 @@ steering response with the AXES list's dead zone and SENS. (and the steering fil
   The VIBRATION settings (controller rumble) scale these too.
 
 All of it is a first guess at what feels right. The numbers to tune are at the top of `ffb_step`.
+
+**The virtual wheel.** `MT3DX_VWHEEL="<s>:AX<n>=<v>;<s>:B<n>;..."` attaches one with 6 axes (the pedals on 1 and 2) and 12 buttons. It has no motor: the log's
+`wheel forces:` lines say what one would be told, as it changes, and with `MT3DX_LOG=1` `wheel menu:` each move and press. The save needs `device Virtual wheel` in
+`ffb` and the axes in `bindings` (`x 0 6 0 10 100`, `x 1 7 0 5 100`, `x 2 8 0 5 100`).
 
 **Testing a wheel.** `MT3DX_LOG=1` prints the wheel axes and buttons as they arrive, and the player prints one `wheel:` line with what it
 opened and which force types it created (stderr). If the wheel is listed but the line says no force feedback, the driver or OS permissions
@@ -260,7 +276,7 @@ was saved. The row is not shown on the Raspberry Pi (it always runs fullscreen) 
 
 GAME OPTIONS > DISPLAY > ASPECT RATIO (issue 65): FREE (the default, as before: the picture fills the window, a wider one seeing more at the
 sides), 4:3 (the arcade's picture) or 16:9; the last two draw the game that shape in the middle of the window or screen, black bars round it
-(the `aspect` line of the `option` file: 0, 1, 2). Every desktop player has it (Windows, Linux, macOS, the Pi), not a CRT run or Android.
+(the `aspect` line of the `option` file: 0, 1, 2). Every desktop player has it (Windows, Linux, macOS, the Pi), not a CRT run; Android has it too (issue 111, the Vulkan build), its touch keys out in the bars.
 
 **Gears list and other devices.** KEY BINDINGS > GEARS has SHIFT UP, SHIFT DOWN and GEAR 1 to GEAR 6 (an H shifter's positions, bound to any key, pad or wheel button). A gear press puts the lever in that gear at once; shift up and down step from where it is, so both can be bound together. Releasing an H position does nothing (no neutral). Only the manual gearbox uses them. Any game device that is not a game controller (a separate shifter, button box, pedals) is read as well as the wheel chosen for forces: the chosen wheel's inputs are WHEEL BTN n / WHEEL AXIS n, the others DEV2, DEV3, DEV4 (BTN 1-64, AXIS 1-12 each), numbered in the order of the device list.
 

@@ -61,6 +61,9 @@ void app_window_row(int on);
  * round it. app_aspect_row(1) gives the display options the row; app_aspect is the choice now */
 void app_aspect_row(int on);
 int app_aspect(void);
+/* the touch keys out in the black bars beside the picture (hud.h hud_key_edge): before app_resize; app_bar_keys draws them there (scissored to the bars) */
+void app_key_edge(float edge);
+void app_bar_keys(void);
 /* the macOS player's BACKGROUND LOADING: app_loader_row(1) gives the graphics options its row; app_loader_pref reads the saved choice (1 on) from a save folder, before the game starts */
 void app_loader_row(int on);
 int app_loader_pref(const char *dir);
@@ -123,6 +126,8 @@ const char *app_bgm(void);
 const char *app_bgm_next(void);
 /* the BGM's level over its own (1; the story ending's fade out): the platform code (platform/ folders) */
 float app_bgm_level(void);
+/* how long a track just started comes up over, in seconds (the desktop player's bgm_fade_in; Android's start at full) */
+float app_bgm_fade(void);
 /* Loading on a thread of its own, so the menus keep their frames: after app_init main.m
  * runs app_loader on a new thread with a GL context sharing the app's current there; it
  * never returns. Without it the menu frames load in their spare time. */

@@ -48,7 +48,8 @@ The asset converters (`python tools/pipeline.py convert <dump>`) on the Export d
   and `phys.img` (built from each build's own executable).
 - Needed changes, all made: the region art lives in `sprite-us`, `anime-us` and `movie-us` in the Export dump (the plain
   folders are empty), so the converters read a view of the dump (`python tools/pipeline.py convert <dump>` builds it); some sprites exist
-  only as `.tga` there (`tools/hudpack.py` falls back to them); three scripts hard-coded the Japan folder; the car packer
+  only as `.tga` there (`tools/hudpack.py` falls back to them; for the dials it takes the file the arcade's sprite table names, as
+  the Japan dump has the R35 needles both ways and only the `.tga` is the arcade's); three scripts hard-coded the Japan folder; the car packer
   skips the cars whose folders are empty.
 - The **generator** (not only the converter) reads region text too: `storycut.py` reads the story's dialogue from
   `cutin/jp`, which is empty in the export dump (the files are in `cutin/us`). It used to write an empty table and

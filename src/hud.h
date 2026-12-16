@@ -54,6 +54,11 @@ void hud_init(hud_state *h, float screen_w, float screen_h);
  * 1024x768 layout (0 on the iPad); the consoles move out to the sides, the race's touch keys
  * too, key_k times their size. */
 void hud_wide(float edge, float key_k);
+/* The picture with black bars beside it (ASPECT RATIO on a phone, issue 111): the race's touch keys go out into the bars, edge layout px each side of the
+ * 1024x768 layout (0: the picture's own sides). Before hud_wide. hud_keys_overlay draws the keys drawn this frame again over the whole screen (the
+ * viewport), for a player that has put the picture on it and allows only the bars (the scissor); dim: their opacity, as under the pause. VAO 0 bound. */
+void hud_key_edge(float edge);
+void hud_keys_overlay(float dim);
 /* The race's look: HUD_STYLE_TOUCH (the default) is the iPad's, smaller consoles around the on-screen touch keys; HUD_STYLE_ARCADE is the
  * cabinet's, each console at its own place at the arcade's size and no keys. Before hud_wide (app_wide); the touch style is kept for
  * the phones. */
@@ -92,6 +97,8 @@ void hud_set_meter(int style);
 int hud_warm(float screen_w, float screen_h, int n);
 /* The car's tune on its plate: horsepower (car_tune_hp) and handling grade (car_tune_grade). */
 void hud_set_tune(int hp, int grade);
+/* An R35's plate shows its tune's steps in their place (clMeterConsole's cons_g_speed_ph); power -1: the horsepower and the grade. */
+void hud_set_steps(int power, int handling);
 /* The race's course (car_start's), for the time attack console: its name on the route map,
  * and the map starts afresh. */
 void hud_set_course(int course);

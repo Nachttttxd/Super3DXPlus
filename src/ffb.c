@@ -21,10 +21,12 @@ static struct {
   float vib, vib_hz;              /* the road effects, smoothed from haptic.c */
   float speed;                    /* |speed| factor, 0..1 */
   int running;
+  int menu;                       /* the wheel moves a menu's selection */
+  float hit;                      /* seconds since it last did */
   int test;                       /* frames of the test left */
   int test_total;
   int loaded;
-} F = { .v = { 1, 0, 0, 6, 7, 3, 3, 5, 0, 0 }, .last_idx = -1 };
+} F = { .v = { 1, 0, 0, 6, 7, 3, 3, 5, 0, 0 }, .last_idx = -1, .hit = 9.0f };
 
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 
@@ -109,6 +111,19 @@ void ffb_defaults(void) {
 
 void ffb_test(void) { F.test = F.test_total = 150; }
 
+/* The menus' forces. The arcade (clMenuInput::exec, clKickback::onTrq / offTrq) holds the wheel with its board's spring and viscosity, each at half (0x3f), and
+ * when the wheel moves the cursor it sets both to 0 for 4 frames and puts them back: on the cabinet's strong motor that is the knock felt at each selection. A
+ * home wheel's motor is far weaker, so the pull here is a steep spring with a limit (the same at any angle past the first third), and the cut has a shake with it. */
+#define HIT_CUT (4.0f / 60.0f)
+#define HIT_SHAKE 0.13f
+#define MENU_PULL 0.30f
+
+void ffb_menu(int on, float dt) {
+  F.menu = on;
+  if (F.hit < 9.0f) F.hit += dt;
+}
+void ffb_menu_hit(void) { F.hit = 0.0f; }
+
 void ffb_get(ffb_out *o) {
   resolve();
   memset(o, 0, sizeof *o);
@@ -127,6 +142,12 @@ void ffb_get(ffb_out *o) {
   }
   if (!F.running) { /* the menus, the pause, the countdown: the driver's own centring is off (wheel.c), so a light spring and damper keep a direct-drive wheel from spinning free (issue 40) */
     o->spring = 0.25f, o->damper = 0.35f;
+    if (F.menu) {
+      const float lo = 0.02f * (float)F.v[FFB_MIN]; /* (MINIMUM FORCE: a driver that ignores faint forces) */
+      o->spring = 1.0f, o->spring_max = lo + (1.0f - lo) * MENU_PULL, o->damper = 0.5f;
+      if (F.hit < HIT_CUT) o->spring = o->damper = 0.0f;
+      if (F.hit < HIT_SHAKE && F.v[FFB_ROAD] > 0) o->vib = 0.5f, o->vib_hz = 40.0f; /* (ROAD EFFECTS at 0: no vibration, the cut alone) */
+    }
     return;
   }
   const float inv = F.v[FFB_INVERT] ? -1.0f : 1.0f;

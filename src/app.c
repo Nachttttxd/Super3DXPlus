@@ -317,6 +317,7 @@ static struct {
   int ten_freeze;   /* frames left of a beaten 10-in-a-row rival's still, negative frame */
   int ten_beaten_on; /* that frame's play state 9 has been seen (till it goes) */
   int ten_bgm_off;  /* the last rival is beaten: no race BGM */
+  const char *ten_first; /* the 32-man level's first song (NULL: none picked yet) */
   int ten_bgm_round; /* the rivals beaten when the white flash of the last cutscene came: the loop it plays (app_bgm_next) */
   int ten_mute;     /* the car's sound is off: from the start and from each beaten rival till its countdown is past the 2, for good after the last */
   int ten_white;    /* frames since the 10-in-a-row's white went up (0: none) */
@@ -370,7 +371,10 @@ static struct {
   /* the race loaded: frames waited for the others', the machines (by PCB) seen loaded */
   int vs_wait, vs_seen_loaded;
   net_go vs_go;
+  float key_edge; /* app_key_edge */
+  int vs_all_out; /* the versus host's GO ALL OUT (its GO's ramp, bit 5) */
   int vs_timer_off; /* the versus host's TIME LIMIT off (its GO's ramp, bit 6) */
+  int vs_rules; /* and its traffic (its GO's rules, net.h NET_RULE_*) */
   float range_base[3]; /* the maps' draw ranges for this player (render_params.range) at DRAW DISTANCE's ARCADE */
   float view_far;      /* the race view's far plane (20000, the arcade's, times DRAW DISTANCE's MENU_FAR_K) */
   int restart;      /* the pause menu's RESTART: menu_frame starts the race again without the menus */
@@ -1592,7 +1596,7 @@ static int options_load(void) {
   if (n >= 3 && fscanf(f, " timer %d", &tl) == 1) G.menu.timer_on = tl != 0;
   int an = -1; /* (ANISOTROPIC FILTERING, after it: a file from before keeps save_dir/graphics's aniso, 16 without one) */
   if (n >= 3 && fscanf(f, " aniso %d", &an) == 1 && an >= 0 && an <= 4) G.menu.aniso = an;
-  int rt = 1; /* (ROTARY BUZZER, after it: on unless the file says off) */
+  int rt = 1; /* (REV LIMIT BUZZER, after it: on unless the file says off) */
   if (n >= 3 && fscanf(f, " rotary %d", &rt) == 1) G.menu.rev_tone_on = rt != 0;
   int vf = 0; /* (DRAW DISTANCE, after it: the arcade's unless the file says farther) */
   if (n >= 3 && fscanf(f, " farview %d", &vf) == 1 && vf >= 0 && vf < MENU_FAR_STEPS) G.menu.view_far = vf;
@@ -1616,6 +1620,14 @@ static int options_load(void) {
   if (n >= 3 && fscanf(f, " mirrorfar %d", &bf) == 1 && bf >= 0 && bf < MENU_BMS) G.menu.bm_far = bf;
   int of = 1; /* (SPEED CAMERA FLASH, after it: on unless the file says otherwise) */
   if (n >= 3 && fscanf(f, " orvisflash %d", &of) == 1) G.menu.orvis_on = of != 0;
+  int ga = 0; /* (GO ALL OUT, after it: off unless the file says on) */
+  if (n >= 3 && fscanf(f, " allout %d", &ga) == 1) G.menu.all_out = ga != 0;
+  int mm = 0; /* (MENU MUSIC, after it: 3DX+'s unless the file says otherwise) */
+  if (n >= 3 && fscanf(f, " menumusic %d", &mm) == 1 && mm >= 0 && mm < MENU_MUSICS) G.menu.menu_music = mm;
+  G.menu.vs.timer_on = G.menu.timer_on; /* (a file from before the versus had its own: the one that counted for both) */
+  int vr[3]; /* (the versus lobby's GAME SETTINGS but GO ALL OUT, after it: TIME LIMIT, TRAFFIC, TRAFFIC DENSITY) */
+  if (n >= 3 && fscanf(f, " vsrules %d %d %d", &vr[0], &vr[1], &vr[2]) == 3)
+    G.menu.vs.timer_on = vr[0] != 0, G.menu.vs.traffic_on = vr[1] != 0, G.menu.vs.density = vr[2] >= 0 && vr[2] < CAR_DENSITIES ? vr[2] : CAR_DENSITY_ARCADE;
   fclose(f);
   if (n < 3) return 0;
   G.menu.aa_mode = have_g2 && g2[0] >= 0 && g2[0] <= 2 ? g2[0] : hq[5] ? 2 : 1;
@@ -1634,8 +1646,8 @@ static int options_load(void) {
 }
 
 static void options_save(void) {
-  static int last[102] = { -1 };
-  int now[102] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
+  static int last[107] = { -1 };
+  int now[107] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
                   G.menu.bm_on, G.menu.hd_tex, G.menu.bloom_on, G.menu.ssao_on, G.menu.wet_on, G.menu.paint_on,
                   G.menu.aa4, G.menu.hires };
   for (int g = 0; g < 3; ++g)
@@ -1668,7 +1680,9 @@ static void options_save(void) {
   now[93] = G.menu.aspect;
   now[94] = G.menu.vol[6];
   now[95] = G.menu.vol[7];
-  now[96] = G.menu.fog_lv, now[97] = G.menu.blur_pct, now[98] = G.menu.roof_fov, now[99] = G.menu.glow_on, now[100] = G.menu.bm_far, now[101] = G.menu.orvis_on;
+  now[96] = G.menu.fog_lv, now[97] = G.menu.blur_pct, now[98] = G.menu.roof_fov, now[99] = G.menu.glow_on, now[100] = G.menu.bm_far, now[101] = G.menu.orvis_on, now[102] = G.menu.all_out,
+  now[103] = G.menu.menu_music;
+  now[104] = G.menu.vs.timer_on, now[105] = G.menu.vs.traffic_on, now[106] = G.menu.vs.density;
   now[12] = G.menu.aa_mode == 2; /* (the option line's 4X, as it was) */
   if (G.options_global && !memcmp(now, last, sizeof now)) return;
   char path[1100];
@@ -1723,6 +1737,9 @@ static void options_save(void) {
   fprintf(f, "glow %d\n", now[99]);
   fprintf(f, "mirrorfar %d\n", now[100]);
   fprintf(f, "orvisflash %d\n", now[101]);
+  fprintf(f, "allout %d\n", now[102]);
+  fprintf(f, "menumusic %d\n", now[103]);
+  fprintf(f, "vsrules %d %d %d\n", now[104], now[105], now[106]);
   fclose(f);
   memcpy(last, now, sizeof last);
   G.options_global = 1;
@@ -2148,7 +2165,7 @@ static void save_scan(void) {
                  &t[7], &t[8], &t[9], &t[10]) == 12 ||
           sscanf(line, "cten %d %d %d %d %d %d %d %d %d %d %d %d", &a, &t[0], &t[1], &t[2], &t[3], &t[4], &t[5], &t[6],
                  &t[7], &t[8], &t[9], &t[10]) == 12)
-        for (int i = 0; i < 11; ++i) s->medals += t[i] == 3;
+        for (int i = 0; i < 10; ++i) s->medals += t[i] == 3; /* (the ten levels': the 32-man level's result is for its title only) */
     }
     fclose(f);
     s->story += 20 * div + __builtin_popcount((unsigned)bits);
@@ -2227,8 +2244,11 @@ void app_resize(int fb_width, int fb_height) {
   /* the 1024x768 layout is 768 high on the screen; a wider screen shows edge layout px more on each side */
   float edge = ((float)fb_width * 768.0f / (float)fb_height - 1024.0f) * 0.5f;
   if (edge < 1.0f) edge = 0;
-  app_wide(edge, edge > 0 ? 1.2f : 1.0f);
+  app_wide(edge, edge > 0 || G.key_edge > 0 ? 1.2f : 1.0f);
 }
+
+void app_key_edge(float edge) { hud_key_edge(G.key_edge = edge); }
+void app_bar_keys(void) { hud_keys_overlay(G.paused ? 0.35f : 1.0f); }
 
 /* The texture filtering, a text file save_dir/graphics (the data folder's without a save
  * folder), lines "aniso <1..16>" (the anisotropic degree: 1 off) and "lodbias <-3..3>" (mip
@@ -2417,13 +2437,28 @@ int app_init(const char *data_dir, int fb_width, int fb_height, float screen_w, 
     return -1;
   }
   menu_init(&G.menu);
+  { /* Maxi 3's and 3DX's menu music, for MENU MUSIC: all four tracks, or no row (a data folder from before 1.2.4) */
+    static const char *const F[4] = { "wm3DX_sys_01_ent", "wm3DX_sys_02_sel", "sys_01", "sys_02" };
+    int have = 0;
+    for (int i = 0; i < 4; ++i) {
+      FILE *f;
+      snprintf(path, sizeof path, "%s/sound/bgm/%s.ogg", G.data_dir, F[i]);
+      if ((f = fopen(path, "rb"))) have++, fclose(f);
+    }
+    G.menu.menu_music_have = have == 4;
+  }
   ranking_load(); /* the machine time attack ranking (save_dir/ranking) */
   save_open();
   for (int k = 4; k >= 0; --k) /* (ANISOTROPIC FILTERING's default: save_dir/graphics's aniso, the nearest step at or under it) */
     if (MENU_ANISO[k] <= G.aniso) { G.menu.aniso = k; break; }
   G.options_global = options_load();
   G.menu.aniso_row = G.console;
-  if (getenv("MT3DX_TIMER")) G.menu.timer_on = atoi(getenv("MT3DX_TIMER")) != 0; /* (a test: TIME LIMIT for this run, 0 off) */
+  if (getenv("MT3DX_ALLOUT")) G.menu.all_out = atoi(getenv("MT3DX_ALLOUT")) != 0; /* (a test: GO ALL OUT for this run) */
+  if (getenv("MT3DX_TIMER")) G.menu.timer_on = G.menu.vs.timer_on = atoi(getenv("MT3DX_TIMER")) != 0; /* (a test: TIME LIMIT for this run, 0 off, the versus' too) */
+  if (getenv("MT3DX_VSTRAFFIC")) { /* (a test: a versus host's traffic for this run: 0 off, else its density + 1) */
+    int t = atoi(getenv("MT3DX_VSTRAFFIC"));
+    G.menu.vs.traffic_on = t > 0, G.menu.vs.density = t > 0 && t <= CAR_DENSITIES ? t - 1 : CAR_DENSITY_ARCADE;
+  }
   if (getenv("MT3DX_STORY_TEST")) G.menu.story_test = atoi(getenv("MT3DX_STORY_TEST")) % 11;
   G.menu.hq_rows = G.hq_on;
   G.menu.res_row = !G.hq_on && !G.console; /* (an iPad's, an iPhone's: res_phone) */
@@ -2659,6 +2694,9 @@ void app_volume_now(void) {
 
 float app_bgm_level(void) { return (G.in_menu ? 1.0f : menu_bgm_level(&G.menu)) * master_level() * (float)G.menu.vol[2] * 0.1f; }
 
+/* the menus' songs (entry to select, the BGM select, MUSIC TEST) come up in half the time of a race's */
+float app_bgm_fade(void) { return G.in_menu ? 0.15f : 0.3f; }
+
 /* The 10-in-a-row's own music (getTenRoundBgm10, main 0x857ed60: the table at 0x9335240): a loop of data/sound/bgm/ten_<set><n> by level
  * and the rivals beaten, the next one started as each rival goes, crossfaded in (bgm_next). Levels 1..5 are
  * the sets d, e, a, b, c (Just Flat Out, Midnight Sanctuary, Nip And Tuck Race, Highway Obsession, Adrenaline Blowouts), 6..10 the same
@@ -2671,6 +2709,24 @@ static const char *const TEN_LOOP[5][10] = {
   { "ten_c1", "ten_c2", "ten_c3", "ten_c4", "ten_c5", "ten_c6", "ten_c6", "ten_c7", "ten_c7", "ten_c8" },
 };
 static int ten_music(void) { return !G.in_menu && G.n_ten && !G.menu.finish && G.menu.ten_level >= 0 && G.menu.ten_level < 10; }
+/* The 32-man level's music (getTenRoundBgmExtend, main 0x857ec5c: the table at 0x9333380): a song each time 0, 2, 5, 8 .. 29, 30 and 31 rivals are
+ * beaten, by the sound source (Maxi 3's, Maximum Tune and 2's, R's), one of two where there are two (0: none). The numbers are lines of the sound
+ * source's BGM select list (menu_bgm_line). With RANDOM on the BGM select, as the arcade has no choice there; a song picked plays throughout. */
+static const signed char TEN_EXT_LINE[13][3][2] = {
+  { { 2, 0 }, { 1, 2 }, { 1, 0 } }, { { 3, 0 }, { 3, 4 }, { 2, 0 } }, { { 17, 0 }, { 6, 9 }, { 5, 0 } },
+  { { 4, 0 }, { 11, 0 }, { 8, 0 } }, { { 15, 16 }, { 14, 0 }, { 9, 0 } }, { { 9, 0 }, { 5, 8 }, { 1, 0 } },
+  { { 13, 0 }, { 10, 17 }, { 6, 0 } }, { { 1, 0 }, { 7, 16 }, { 4, 0 } }, { { 10, 11 }, { 12, 15 }, { 3, 0 } },
+  { { 14, 0 }, { 13, 0 }, { 7, 0 } }, { { 18, 0 }, { 18, 19 }, { 10, 0 } }, { { 19, 0 }, { 20, 22 }, { 11, 0 } },
+  { { 20, 0 }, { 21, 23 }, { 12, 0 } },
+};
+static int ten_ext_music(void) { return !G.in_menu && G.n_ten && !G.menu.finish && G.menu.ten_level == 10 && G.menu.ten_random; }
+static const char *ten_ext_song(int beaten) {
+  static int stage = -1, pick;
+  const int s = beaten >= 31 ? 12 : beaten == 30 ? 11 : beaten < 2 ? 0 : (beaten + 1) / 3;
+  const signed char *l = TEN_EXT_LINE[s][menu_bgm_set(&G.menu)];
+  if (s != stage) stage = s, pick = l[1] && (rand() >> 4 & 1); /* (clMTRandom over 0..1, once a song) */
+  return menu_bgm_line(&G.menu, l[pick && l[1]]);
+}
 /* the soundtrack's row of TEN_LOOP: the BGM select's pick (menu_state.ten_set, 5 none), else the level's own */
 static int ten_row(void) { return G.menu.ten_set >= 0 && G.menu.ten_set < 5 ? G.menu.ten_set : G.menu.ten_level % 5; }
 
@@ -2682,11 +2738,22 @@ const char *app_bgm(void) {
   if (ten_music() && G.menu.ten_set == 5) return NULL; /* (NO BGM picked) */
   if (!G.in_menu && !G.menu.finish && (G.epilogue == 3 || (G.epilogue == 1 && hud_demo_held_last()))) return NULL; /* (the song stops as the movie after the last race is held negated, issue 108) */
   if (ten_music() && !G.ten_bgm_off) return TEN_LOOP[ten_row()][0]; /* (the loop it starts on) */
+  if (ten_ext_music() && !G.ten_bgm_off) { /* (the song it starts on: kept, the players take the ones after by app_bgm_next) */
+    if (G.race_frames <= 1 || !G.ten_first) G.ten_first = ten_ext_song(0);
+    return G.ten_first;
+  }
+  G.ten_first = NULL;
   return !G.in_menu && G.ten_bgm_off && !G.menu.finish ? NULL : menu_bgm(&G.menu, !G.in_menu);
 }
 
 /* the loop to follow the one playing: the one of the rivals beaten so far (NULL: none queued) */
 const char *app_bgm_next(void) {
+  if (ten_ext_music() && !G.ten_bgm_off) {
+    static int test = -1; /* test: WMMT_TEN_ROUND=n, a rival beaten every n frames as far as the music goes */
+    if (test < 0) test = getenv("WMMT_TEN_ROUND") ? atoi(getenv("WMMT_TEN_ROUND")) : 0;
+    const int beaten = test > 0 ? G.race_frames / test : G.ten_bgm_round;
+    return beaten > 0 ? ten_ext_song(beaten) : NULL;
+  }
   if (!ten_music() || G.ten_bgm_off || G.menu.ten_set == 5) return NULL;
   int beaten = G.ten_bgm_round;
   return TEN_LOOP[ten_row()][beaten < 0 ? 0 : beaten > 9 ? 9 : beaten];
@@ -4141,7 +4208,7 @@ static int story_epilogue_start(const car_race *race) {
  * what both ends must compute alike for a race to stay in sync (the physics and car code the packets feed, the start, the track and ramp choice). A look,
  * a menu, an option, a fix that stays on one machine does not touch it. Bump it by one in the commit that makes such a change, and say why in the log
  * of docs/VERSUS.md "Protocol versions". The static asserts below hold the wire's own numbers: one that fails means the wire changed, so bump this. */
-#define VS_BUILD 174
+#define VS_BUILD 176
 /* and the car's special colour (menu ccolor: 0 its own) */
 #define VS_PROFILE_CC 21
 #define VS_PROFILE 22
@@ -4633,7 +4700,8 @@ static void vs_tune(menu_state *m, const net_lobby *l, double now) {
     if (i != l->me) all &= l->player[i].status >= MENU_VS_TUNED && l->player[i].status < MENU_VS_TUNED + 2;
   if ((all || (!m->vs.free && now - G.vs_tune_at > VS_TUNE_LIMIT)) && now - G.vs_day_started >= 2.0) { /* (free drive: no time limit) */
     G.vs_day_started = now;
-    net_start(m->vs.ramp | m->vs.day_final << 7 | (m->timer_on && !m->vs.free ? 0 : 1) << 6, m->vs.km, G.vs_song); /* (bit 6: the host's TIME LIMIT off) */
+    net_start(m->vs.ramp | m->vs.day_final << 7 | (m->vs.timer_on && !m->vs.free ? 0 : 1) << 6 | (m->all_out ? 1 : 0) << 5, m->vs.km,
+              G.vs_song, m->vs.free ? 0 : (m->vs.traffic_on ? 0 : NET_RULE_NO_TRAFFIC) | m->vs.density << 1); /* (bit 6: the host's TIME LIMIT off, bit 5 its GO ALL OUT; its traffic, free drive's the arcade's) */
   }
 }
 
@@ -4859,7 +4927,9 @@ static void vs_menu(void) {
     /* the time zone vote's result rides the ramp's top bit */
     int zone = go.ramp >> 7 & 1;
     G.vs_timer_off = go.ramp >> 6 & 1; /* (and bit 6 the host's TIME LIMIT off) */
-    go.ramp &= 0x3f;
+    G.vs_all_out = go.ramp >> 5 & 1; /* (and bit 5 the host's GO ALL OUT) */
+    G.vs_rules = go.rules;
+    go.ramp &= 0x1f;
     m->zone = m->zones > 1 ? zone : 0;
     /* and the host's song (a host from before it: each its own) */
     if (go.song) menu_vs_song(m, go.song);
@@ -5298,7 +5368,10 @@ static void menu_frame(float dt, double frame_start) {
     /* a story race runs on the story's tune (the card's), the time attack on the setting's */
     if (G.menu.game == MENU_GAME_STORY && !vs) menu_story_tune(&G.menu, &power, &handling);
     else menu_tune(&G.menu, &power, &handling);
-    if (getenv("MT3DX_FULLTUNE")) handling = CAR_TUNE_TOTAL - (power = CAR_TUNE_TOTAL / 2); /* (a test: the car fully tuned, balanced) */
+    if (getenv("MT3DX_FULLTUNE")) { /* (a test: the car fully tuned, balanced, or with the power level given, 10 to 24) */
+      int p = atoi(getenv("MT3DX_FULLTUNE"));
+      handling = CAR_TUNE_TOTAL - (power = p >= 10 && p <= 24 ? p : CAR_TUNE_TOTAL / 2);
+    }
     car_spec spec = { (unsigned)col->type, col->gears, { 0 }, (int)CARDB_TYRES[col->pack][6], power, handling };
     for (int i = 0; i < 6; ++i) spec.tyres[i] = CARDB_TYRES[col->pack][i];
     /* a race chosen before the course finished loading waits for the rest */
@@ -5398,7 +5471,9 @@ static void menu_frame(float dt, double frame_start) {
     /* the time attack's traffic (the course select's TRAFFIC key) */
     G.race_traffic = !ten && !vs && G.menu.game == MENU_GAME_TA && G.menu.ta_traffic;
     car_set_ta_traffic(G.race_traffic);
-    car_set_timer_off(vs ? G.vs_timer_off : !G.menu.timer_on); /* (GAME OPTIONS > TIME LIMIT; a versus takes the host's) */
+    car_set_timer_off(vs ? G.vs_timer_off : !G.menu.timer_on); /* (GAME OPTIONS > TIME LIMIT; a versus takes its host's own) */
+    car_set_go_all_out(vs && G.vs_all_out);
+    car_set_vs_traffic(!vs || !(G.vs_rules & NET_RULE_NO_TRAFFIC), vs ? NET_RULE_DENSITY(G.vs_rules) : 0);
     /* clRaceThread::finiStory's CSeq::End for the episode's race before this one (the sim still
      * holds it): a race suspended at the episode's distance saves its carry-over, which this one
      * starts from (the odometer, time, places and rivals: the B series, ytConfigStory's
@@ -5461,13 +5536,14 @@ static void menu_frame(float dt, double frame_start) {
       }
       /* the car's own engine sound, meters (morning or night) and gear pattern */
       snd_set_car((unsigned)col->type, power);
-      snd_set_rev_tone(G.menu.rev_tone_on); /* (GAME OPTIONS > ROTARY BUZZER) */
+      snd_set_rev_tone(G.menu.rev_tone_on); /* (GAME OPTIONS > REV LIMIT BUZZER) */
       { /* GRAPHICS > DRAW DISTANCE: the maps' draw ranges and the far plane */
         const int s = G.menu.view_far >= 0 && G.menu.view_far < MENU_FAR_STEPS ? G.menu.view_far : 0;
         for (int i = 0; i < 3; ++i) G.rp.range[i] = G.range_base[i] * MENU_FAR_K[s];
         G.view_far = 20000.0f * MENU_FAR_K[s];        if (s) fprintf(stderr, "graphics: draw distance x%.1f (ranges %.0f %.0f %.0f, far %.0f)\n", MENU_FAR_K[s], G.rp.range[0], G.rp.range[1], G.rp.range[2], G.view_far);
       }
       hud_set_tune(car_tune_hp(CARDB_CARS[G.menu.maker][G.menu.car].hp, power), car_tune_grade(power, handling));
+      hud_set_steps(vs_r35(G.menu.maker, G.menu.car) ? power : -1, handling); /* (clEffCarType::isR35) */
       hud_set_class(G.menu.class_car[G.menu.maker][menu_slot(&G.menu)]);
       hud_set_card(menu_title(&G.menu), G.menu.name);
       hud_set_meter(menu_meter(&G.menu));
@@ -5879,13 +5955,22 @@ static void eye_in(const mat4 *m, const float *p, float *out) {
 static int fast_display;
 static float disp_dt = 1.0f / 60.0f; /* the display frames' average length, s */
 static int arcade_steps(float dt) {
-  static float acc;
+  static float acc, over; /* (over: the frames' time the rounding below has not given, less what it gave too much) */
   float avg = disp_dt; /* (app_frame keeps it, menus' frames too) */
   fast_display = avg < 0.9f / 60.0f;
   if (!fast_display) {
     acc = 0;
-    return (int)(dt * 60.0f + 0.5f);
+    /* Rounded one by one, frames of uneven lengths ran the game fast: 8 and 25 ms in turn (a 120 Hz screen) are 1 and 2 steps, three where two went by, and
+     * frames at 64 a second one each (issue 102). The error is kept, and a step left out once it is most of one. It leaks away, so a screen a
+     * little off 60 Hz (the Pi's 59.92) never has a step moved for it. */
+    int r = (int)(dt * 60.0f + 0.5f);
+    if (r < 1) r = 1; /* (as the callers have it: counted here) */
+    over = over * 0.98f + dt * 60.0f - (float)r;
+    if (over > 0.5f) over = 0.5f; /* (too slow is the frame rate's own: no catching up here) */
+    if (over < -0.95f) r--, over += 1.0f, fast_display = 1; /* (a frame of none is meant: the callers do not force one) */
+    return r;
   }
+  over = 0;
   acc += dt * 60.0f;
   int n = (int)(acc + 0.15f);
   acc -= (float)n;
@@ -6626,20 +6711,25 @@ static void app_frame_body(float dt) {
               G.story_race, G.menu.st_div, G.menu.st_bits);
     } else if (G.n_ten) {
       /* the 10-in-a-row's end: clTenResult */
+      float clean;
+      int nt = getenv("WMMT_TEN_RES") ? sscanf(getenv("WMMT_TEN_RES"), "%d %d %f", &race->ten_beaten, &race->ten_medal, &clean) : 0; /* test: this end */
+      if (nt >= 2) race->won = race->ten_medal > 0;
+      if (nt == 3) memset(race->title_log, 0, sizeof race->title_log), memcpy(race->title_log + 0x2c, &clean, 4); /* (and a run log of no hits, its +0x3b0 this) */
       fprintf(stderr, "ten race: %s, %d rivals beaten, %.2f s, medal %d\n", race->won ? "CLEAR" : "OVER", race->ten_beaten,
               race->ten_now, race->ten_medal);
       /* clRaceThread::finiTen: all ten beaten outside the extend mode, the medal onto the card
        * when it beats the one there */
       signed char *best = &G.menu.ten_result[menu_ten_course(&G.menu)][G.menu.ten_level];
-      if (G.menu.ten_level < 10 && race->ten_medal > *best) {
+      menu_ten_before(&G.menu);
+      if (race->won && race->ten_medal > *best) { /* (the 32-man level's too, for its titles, "<course>'s Ultimate Speed": TenFightMode_32NINNUKI asks for a 3 that was not there, issue 108) */
         *best = (signed char)race->ten_medal;
-        menu_lvup_check(&G.menu);
+        if (G.menu.ten_level < 10) menu_lvup_check(&G.menu);
       }
+      if (race->won && G.menu.ten_level < 10) menu_ten_cleared(&G.menu);
       title_race_over(TITLE_TEN, race->won, race, G.race_course, 0);
       garage_save();
       menu_finish_open(&G.menu, goal, NULL);
       int beaten = race->ten_beaten, medal = race->ten_medal;
-      if (getenv("WMMT_TEN_RES")) sscanf(getenv("WMMT_TEN_RES"), "%d %d", &beaten, &medal); /* test: this end */
       menu_finish_ten(&G.menu, beaten, race->ten_now, medal);
       menu_dress_win(&G.menu, getenv("WMMT_DRESS_WIN") ? atoi(getenv("WMMT_DRESS_WIN")) : beaten);
     } else {
@@ -6907,12 +6997,14 @@ static void app_frame_body(float dt) {
   if (G.vs_left_t) vs_left_draw();
   SEG_END(SEG_HUD);
 #undef SEG_END
-  /* now and then, in a frame that is slow anyway (its render, or the frame before it, which
-   * a GPU behind leaves at two vsyncs with little CPU), how long the GPU takes over its part
-   * (glFinish waits for all of it): is the race short of CPU or of GPU? */
+  /* now and then, in a frame that is late anyway (the frame before it took two vsyncs or more, as a GPU behind leaves it),
+   * how long the GPU takes over its part (glFinish waits for all of it): is the race short of CPU or of GPU? Only a late
+   * frame: Mesa on X11 waits for the vsync inside the render (the first draw to the window, the HUD after render_hq's own
+   * target), so there every frame's render looked slow, and the sample's wait cost a refresh every 5 s: the picture held,
+   * then jumped two steps (a Linux laptop at a steady 60 fps that stuttered) */
   static int gpu_sampled = -1000, gpu_sample_on = -1;
   if (gpu_sample_on < 0) gpu_sample_on = !getenv("MT3DX_GPU_SAMPLE") || atoi(getenv("MT3DX_GPU_SAMPLE")) != 0; /* (test: MT3DX_GPU_SAMPLE=0, none: its wait makes a second frame late) */
-  if (G.perf && gpu_sample_on && (now_ms() - t1 > 10.0 || dt > 1.5f / 60.0f) && G.race_frames - gpu_sampled >= 300) {
+  if (G.perf && gpu_sample_on && dt > 1.5f / 60.0f && G.race_frames - gpu_sampled >= 300) {
     gpu_sampled = G.race_frames;
     double g0 = now_ms();
     glFinish();
@@ -6998,7 +7090,65 @@ static void quit_draw(void) {
   hud_ui_end();
 }
 
+/* The menus by the steering wheel and its pedals (issue 88; the arcade's clMenuInput::exec): turned past a third of its lock the wheel moves the selection that
+ * way, once, with a knock (ffb_menu_hit), and has to come back past that point before it moves that way again. (The arcade goes on moving while the wheel is held
+ * over, after 1.2 s; here it does not.) The gas is OK and the brake BACK, past 0.7 of their throw as there. Only for a steering wheel's own axes (bind.h, AXIS_W0 on):
+ * a pad's stick has its own way. Not on the KEY BINDINGS screen, where the wheel and the pedals are tried and bound. */
+#define WM_POINT (1.0f / 3.0f)
+#define WM_BACK (WM_POINT - 0.03f) /* (a little inside it, so a wheel resting on the point does not chatter) */
+#define WM_PEDAL 0.7f
+
+static float wm_value(int action) {
+  const bind_axis *a = bind_axis_get(action);
+  return a->axis >= AXIS_W0 ? bind_axis_value(action, G.menu.axis_raw) : 0.0f; /* (not the race's copy, which a pause clears) */
+}
+
+static void wheel_menu(float dt) {
+  static int ctx_was, side, held[2] = { 1, 1 };
+  static float wait;
+  enum { OFF, TITLE, MENUS, PAUSE, RESULT };
+  const int ctx = G.in_menu ? (G.menu.screen == MENU_BINDINGS ? OFF : G.menu.screen < MENU_START ? TITLE : MENUS) : G.paused ? PAUSE : G.menu.finish ? RESULT : OFF;
+  const bind_axis *st = bind_axis_get(BA_STEER);
+  const int steers = st->axis >= AXIS_W0 && (ctx == MENUS || ctx == PAUSE);
+  ffb_menu(steers, dt);
+  /* the wheel's angle: the share of its lock, or what the race makes of it (the sensitivity) if that is more */
+  float v = wm_value(BA_STEER);
+  if (st->axis >= AXIS_W0) {
+    const float raw = G.menu.axis_raw[st->axis] * (st->invert ? -1.0f : 1.0f);
+    if (fabsf(raw) > fabsf(v)) v = raw;
+  }
+  if (ctx != ctx_was) { /* what is turned or pressed already does nothing here until it comes back (the race's gas at the goal, the wheel at the pause) */
+    ctx_was = ctx;
+    side = v >= WM_POINT ? 1 : v <= -WM_POINT ? -1 : 0;
+    held[0] = held[1] = 1;
+    wait = ctx == RESULT ? 1.0f : 0.25f;
+  }
+  if (wait > 0.0f) wait -= dt;
+  if (ctx == OFF) return;
+  const int now = v >= WM_POINT ? 1 : v <= -WM_POINT ? -1 : fabsf(v) < WM_BACK ? 0 : v * (float)side > 0.0f ? side : 0;
+  if (now != side) {
+    side = now;
+    if (side && steers) {
+      if (getenv("MT3DX_LOG")) fprintf(stderr, "wheel menu: %s at %.2f\n", side > 0 ? "right" : "left", (double)v);
+      app_menu_action(side > 0 ? BM_RIGHT : BM_LEFT);
+      ffb_menu_hit();
+    }
+  }
+  for (int p = 0; p < 2; ++p) {
+    const float pv = wm_value(p ? BA_BRAKE : BA_GAS);
+    if (held[p]) {
+      if (pv < WM_PEDAL - 0.3f && wait <= 0.0f) held[p] = 0;
+    } else if (pv > WM_PEDAL) {
+      held[p] = 1;
+      if (p && (ctx == TITLE || ctx == RESULT)) continue;
+      if (getenv("MT3DX_LOG")) fprintf(stderr, "wheel menu: %s\n", p ? "brake, BACK" : "gas, OK");
+      app_menu_action(p ? BM_BACK : BM_OK);
+    }
+  }
+}
+
 void app_frame(float dt) {
+  wheel_menu(dt);
   app_frame_body(dt);
   if (app_movie() < 0) quit_draw(); /* (under an attract movie the platform draws it after the movie: app_quit_overlay) */
 }

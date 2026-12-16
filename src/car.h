@@ -357,6 +357,13 @@ typedef struct {
 void car_set_versus(int pcb, const car_link_car *others, int n, int ramp, float km, unsigned seed, const car_link_io *io);
 /* GAME OPTIONS > TIME LIMIT: off holds the race's time left at 999 (it never runs out); a versus takes the host's. Set before car_start. */
 void car_set_timer_off(int off);
+/* GO ALL OUT: a versus without the boost of the car behind (yt::CConfig's NoRubberBand, the arcade's hidden mode: the brake held by every player at
+ * the time zone vote). Both ends compute it alike: the host's setting, by its GO. */
+void car_set_go_all_out(int on);
+/* A versus' traffic (the lobby's GAME SETTINGS; the host's, every machine's alike: each drives its share of the same cars). on 0: none, as the arcade's
+ * time attack. density: the arcade's own choice by the cars' tuning, or one of these for the race. Set before car_start. */
+enum { CAR_DENSITY_ARCADE, CAR_DENSITY_LIGHT, CAR_DENSITY_NORMAL, CAR_DENSITY_HEAVY, CAR_DENSITY_EXTREME, CAR_DENSITIES };
+void car_set_vs_traffic(int on, int density);
 int car_timer_off(void);
 void car_link_deliver(int pcb, const unsigned char *packet, int len);
 /* the app saw a contact with a rival: the measuring files the prediction's errors by the time after it */

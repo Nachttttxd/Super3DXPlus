@@ -17,7 +17,6 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import menupack  # noqa: E402
-from wmmtaddr import lang  # noqa: E402  # the build's text language
 
 SPRITES = [
     # shift indicator: the 4/5/6-speed H-patterns, MT/AT tag, gear balls (red = MT, blue = AT; 0 = blank)
@@ -30,21 +29,29 @@ SPRITES = [
     "cons_p_bariki_HG"]
 
 # The plate's digits live in the atlas cons_p_01.png (the per-sprite PNGs for digits are
-# placeholders; the atlas has English labels, so the Japanese ones above come from their
-# own PNGs). Rects measured off the atlas: name, x, y, w, h.
+# placeholders). Rects: name, x, y, w, h (UV entries 55.., 65.. and 77..).
 ATLAS = "cons_p_01"
-ATLAS_CROPS = [(f"big_{i}", 96 + 40 * i, 6, 40, 36) for i in range(10)] + \
-              [(f"big_shadow_{i}", 96 + 40 * i, 41, 40, 36) for i in range(10)] + \
-              [(f"small_{i}", 96 + 12 * i, 77, 12, 16) for i in range(10)]
+ATLAS_CROPS = [(f"big_{i}", 96 + 40 * i, 4, 40, 36) for i in range(10)] + \
+              [(f"big_shadow_{i}", 96 + 40 * i, 40, 40, 36) for i in range(10)] + \
+              [(f"small_{i}", 96 + 12 * i, 76, 12, 16) for i in range(10)]
 
 # A player without a card: the title (font 0) and the name (font 1), as clSpriteFont draws them.
 TEXTS = [("title", 0, menupack.LANG_TEXT["title1"]),  # 湾岸の新人 / Wangan Beginner
          ("name", 1, menupack.LANG_TEXT["guest"])]  # ＧＵＥＳＴ / GUEST
 
-# The plate's labels 級 and 馬力/ are Japanese placeholders in the export dump too (its per-sprite PNGs equal the Japan build's);
-# its atlas has the English ones: "HP/" in the small row (rect measured off cons_p_01.png). No word for 級 on the English plate:
-# that slot stays empty.
-EN_PLATE = {"cons_p_bariki_bariki": ("crop", (217, 77, 28, 16)), "cons_p_rank_Q": ("blank", (16, 16))}
+# The own plate's pieces as clMeterConsole sets them (its constructor, setHandling): entries of the UV table below, rects of
+# cons_p_01.png. The sprites' own PNGs are drafts that the game never shows: a single-letter grade stands at the cell's right
+# there (a gap after "HP/"), and the export dump's say 馬力/ and 級 (its atlas has "HP/", and nothing for 級).
+PLATE_ATLAS = {"cons_p_speed_waku": (124, 168, 204, 64),    # 53
+               "cons_p_rank_waku": (424, 76, 48, 16),       # 36
+               "cons_p_rank_Q": (492, 92, 16, 16),          # 52
+               "cons_p_speed_km": (472, 76, 36, 16),        # 54
+               "cons_p_bariki_bariki": (216, 76, 28, 16),   # 76
+               "cons_p_bariki_B": (244, 76, 20, 16),        # 87
+               "cons_p_bariki_D": (264, 76, 20, 16),        # 88
+               "cons_p_bariki_DG": (284, 76, 20, 16),       # 89
+               "cons_p_bariki_G": (304, 76, 20, 16),        # 90
+               "cons_p_bariki_HG": (324, 76, 20, 16)}       # 91
 
 # The time attack's column (clTimeAttackConsole, clTotalTimeConsole, clSectionTimeConsole,
 # clTimeConsole). Its labels "till goal" and "TIME" are sprites of their own; the rest comes
@@ -110,9 +117,10 @@ def drop_guide_frame(im):
     return im
 
 
-def open_sprite(sprite_dir, name):
-    """a sprite as RGBA: <name>.png, or <name>.tga where the dump has only that (the export build's R35 needles)"""
-    for ext in ("png", "tga"):
+def open_sprite(sprite_dir, name, first="png"):
+    """a sprite as RGBA: <name>.png, or <name>.tga where the dump has only that (the export build's R35 needles). first: the file the
+    arcade's sprite table names, taken where there are both"""
+    for ext in ("png", "tga") if first != "tga" else ("tga", "png"):
         path = f"{sprite_dir}/{name}.{ext}"
         if os.path.exists(path):
             return Image.open(path).convert("RGBA")
@@ -130,9 +138,9 @@ def pack_hud(sprite_dir, main, out):
             f.write(name.encode().ljust(32, b"\0") + struct.pack("<II", *im.size) + im.tobytes())
         atlas = open_sprite(sprite_dir, ATLAS)
         for n in SPRITES:
-            if lang() == "en" and n in EN_PLATE:
-                how, box = EN_PLATE[n]
-                put(n, atlas.crop((box[0], box[1], box[0] + box[2], box[1] + box[3])) if how == "crop" else Image.new("RGBA", box, (0, 0, 0, 0)))
+            if n in PLATE_ATLAS:
+                x, y, w, h = PLATE_ATLAS[n]
+                put(n, atlas.crop((x, y, x + w, y + h)))
             else:
                 put(n, drop_guide_frame(open_sprite(sprite_dir, n)))
         for n, x, y, w, h in ATLAS_CROPS:
@@ -150,7 +158,10 @@ def pack_hud(sprite_dir, main, out):
         put("font_meta", Image.frombytes("RGBA", (1, 1), bytes([box[1], box[3] - 1, half, cell])))
 
 
-def pack_meters(sprite_dir, out):
+def pack_meters(sprite_dir, main, out):
+    # the file each sprite's table entry names: the Japan dump has the R35s' needles twice, as the .tga the arcade loads and as a .png it does not
+    # (a draft: the first person view's was drawn 78 px long over a dial of radius 67, past its rim: issue 121)
+    ext = {os.path.splitext(os.path.basename(n))[0]: os.path.splitext(n)[1][1:].lower() for n in menupack.sprite_names(menupack.Elf(main)).values()}
     here = os.path.dirname(os.path.abspath(__file__))
     mj = json.load(open(f"{here}/meters.json"))
     packs = list(json.load(open(f"{here}/cars.json"))["packs"])  # CARDB_PACKS' order
@@ -163,7 +174,7 @@ def pack_meters(sprite_dir, out):
                     if n not in order:
                         order.append(n)
                 index += [order.index(n) for n in zone] + [0xFFFF] * (MAX_PARTS - len(zone))
-    ims = [open_sprite(sprite_dir, n) for n in order]
+    ims = [open_sprite(sprite_dir, n, ext.get(n, "png")) for n in order]
     off = 12 + 2 * len(index) + 12 * len(ims)
     table = b""
     for im in ims:
@@ -179,4 +190,4 @@ def pack_meters(sprite_dir, out):
 
 if __name__ == "__main__":
     pack_hud(sys.argv[1], sys.argv[2], f"{sys.argv[3]}/hud.bin")
-    pack_meters(sys.argv[1], f"{sys.argv[3]}/meters.bin")
+    pack_meters(sys.argv[1], sys.argv[2], f"{sys.argv[3]}/meters.bin")

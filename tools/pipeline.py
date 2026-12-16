@@ -25,6 +25,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY = sys.executable
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import menubgm  # noqa: E402  (the other versions' menu music: a list of its own, a quick step of the setup)
 import gemballa  # noqa: E402  (the export build's Gemballa cars from a Japan dump, issue 79)
 
 
@@ -455,14 +456,14 @@ BGM = ("maxi3plus/wm3DX_P_sys_01_ent maxi3plus/wm3DX_P_sys_02_sel maxi3/sys_04 m
        + " ".join("r/wmr_%02d" % n for n in range(1, 13))).split()
 
 
-def prepare_bgm(ctx, formats=("m4a", "ogg")):
+def prepare_bgm(ctx, formats=("m4a", "ogg"), tracks=BGM):
     """the menu and race BGM to AAC (m4a: Android's) and Ogg Vorbis (the SDL2 player's: Windows, Linux, the Raspberry Pi), the tracks
     already encoded kept (a stopped run leaves no half-written track behind)"""
     ff = ffmpeg_exe()
     src = os.path.join(ctx.d, "sound", "bgm")
     out = os.path.join(ROOT, "data", "sound", "bgm")
     os.makedirs(out, exist_ok=True)
-    for f in BGM:
+    for f in tracks:
         for fmt in formats:
             dst = os.path.join(out, "%s.%s" % (os.path.basename(f), fmt))
             if os.path.isfile(dst):
@@ -546,7 +547,8 @@ def steps(ctx):
            ("extras", 600, py("tools/extrapack.py", view, "data/menu_extra.bin")),
            ("runtime-files", 300, lambda: copy_runtime(ctx))]
     if ctx.media:
-        st += [("sound", 600, lambda: prepare_sound(ctx)), ("bgm", 3600, lambda: prepare_bgm(ctx)), ("movies", 3600, lambda: prepare_movies(ctx))]
+        st += [("sound", 600, lambda: prepare_sound(ctx)), ("bgm", 3600, lambda: prepare_bgm(ctx)),
+               ("menu-music", 600, lambda: prepare_bgm(ctx, tracks=menubgm.TRACKS)), ("movies", 3600, lambda: prepare_movies(ctx))]
     return st
 
 

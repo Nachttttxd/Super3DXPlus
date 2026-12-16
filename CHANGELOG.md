@@ -2,6 +2,28 @@
 
 What Super3DX+ adds or changes compared with [Re3DX+](NOTICE.md). Longer explanations are in `docs/`.
 
+## 1.2.4
+
+**Versus: protocol 176** (the host's GAME SETTINGS travel with its start): it does not race 1.2.3 or older. **Updating:** no full conversion from 1.2.0 or newer: the setup's update builds the game, redoes the menu_extra.bin and HUD steps and converts four music tracks (seconds each).
+
+- **Outrun: STAGE CLEAR, level ?'s music and its title (issue 108).** After a 10-in-a-row level is cleared the arcade's STAGE CLEAR screen shows the ten levels' medals, the new one rolling in. Level ? plays its own songs, one after another as rivals are beaten, and its result is saved, with the title the arcade gives for a run without hitting a wall.
+- **The R35s tell their tune in steps, as in the arcade (issue 121).** The GT-R and the GT-R SpecV showed horsepower like every other car; the arcade shows steps: `P:24 /H:10` on the race's plate, STEP 34 and the P and H markers in the car setting, `STEP34 P:24 / H:10` on the card and the versus stars, STEP on the garage's tiles and the mileage screen (the port's own), and their own story tuning screen (the GT-R badge and STEP n in place of the part and the tuner) with STEP n to n+1 and the Step 20 / 30 complete pictures after it.
+- **Japan version: the R35s' needles (issue 121).** The rev counter's needle ran past the dial's rim in the first-person view. The Japan dump has those needles twice, as the files the arcade loads and as longer drafts it does not, and the conversion took the drafts. The Export version was right.
+- **The race nameplate as the arcade's.** A single-letter handling grade stood off to the right (`740HP/  B`): its pieces came from draft pictures in the dump that the arcade never shows. All of them now come from the arcade's own sheet by its own rectangles, which also sets the speed's digits two pixels lower and gives km/h its thinner letters.
+- **The menus by steering wheel (issue 88).** Turning a bound wheel past a third of its lock moves the selection that way, once; it has to come back past that point before it moves that way again. The gas is OK and the brake BACK. The wheel pulls steadily to the middle, and lets go for a moment with a short shake at each move, as the arcade's does (there the cursor also goes on moving while the wheel is held over; here it does not). It works in the pause menu too, and the gas leaves a result or the title. Not yet felt on a real wheel. `docs/INPUT.md`.
+- **Versus lobby: GAME SETTINGS (issue 99).** The host has the button where the other players have AUTO READY. Its settings count for everyone and are saved:
+  - **GO ALL OUT:** the arcade's hidden link setting (isJoinNoRubberBand): the cars behind get no speed boost. Off by default.
+  - **TIME LIMIT:** versus' own now; the one under GAMEPLAY is for the other modes. Off holds the timer at 999. An options file from before starts with what its one setting said.
+  - **TRAFFIC:** off leaves no traffic cars on the road.
+  - **TRAFFIC DENSITY:** ARCADE keeps the arcade's choice between its two versus settings, by how far the cars are tuned (34 steps of power and handling on average); NORMAL and HEAVY are those two for any cars, LIGHT is half of NORMAL's cars, EXTREME twice HEAVY's places. At most 12 cars are on the road at once (9 with three players, 8 with four), and Hakone has none in versus, as in the arcade.
+- **Game speed on uneven frame times (issue 102).** A frame always took at least one 60 Hz step and rounded the rest away, so a display whose frames came unevenly could run the game fast (frames of 8.3 and 25 ms in turn: 1.5 times). What the rounding adds or drops is now carried over. An even display is as it was.
+- **Android: ASPECT RATIO (DISPLAY, issue 111).** 4:3, the arcade's picture, or 16:9, as on the desktop. The race's touch controls stay where a full screen has them, out in the black bars, and TOUCH LAYOUT's positions hold in both. Not in an OpenGL ES build (`--novk`).
+- **VOLUME > MUSIC (issue 94):** a page of its own for MUSIC TEST, with the new MENU MUSIC: the entry and select music of 3DX+ (the default), 3DX or Maxi 3; the older two sit unused in the arcade's data. MUSIC TEST lists them too. Kept in the options file's `menumusic` line. VOLUME's level for the music is now called MUSIC VOLUME.
+- **The menus' music comes up in half the time** (0.15 s, a race's song 0.3 s as before; the desktop players: Android's starts at full): entry to select, the BGM select's songs and MUSIC TEST.
+- **A hitch every five seconds on some integrated GPUs (Linux).** The game's GPU timing sample stalled the driver each time it ran.
+- **The menus' descriptions reworded:** the line under every option says what it does in plain sentences, a little larger than before. ROTARY BUZZER is called REV LIMIT BUZZER.
+- **Options: a two-line note no longer runs under the bottom bar.**
+
 ## 1.2.3
 
 **Versus: protocol 174, as 1.2.0 to 1.2.2:** they all race each other (a 1.2.2 player still has the log stalls below on its side). **Updating:** no full conversion: the setup's update builds the game and redoes the menu_extra.bin step (seconds) and the car steps (a few minutes).

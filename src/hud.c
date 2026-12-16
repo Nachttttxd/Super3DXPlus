@@ -61,6 +61,8 @@ static const rect MENU_HIDDEN = { 568, 652, 392, 56 }; /* the bottom bar's third
  * the 1024x768 layout, which stays in the middle; the race's touch keys go out to the
  * screen's sides and grow by KEY_K about their corner there (a phone's are small). */
 static float EDGE, KEY_K = 1;
+static float KEY_EDGE; /* (hud_key_edge: the touch keys' own EDGE, when the picture has black bars beside it and they go out into those; 0: EDGE) */
+static float key_edge(void) { return KEY_EDGE > EDGE ? KEY_EDGE : EDGE; }
 static int STYLE; /* HUD_STYLE_TOUCH (0) or HUD_STYLE_ARCADE (hud_set_style) */
 enum { KEY_TOP, KEY_LEFT, KEY_RIGHT, KEY_SHIFT_UP, KEY_SHIFT_DOWN }; /* (hud.h's HUD_KEYS_*: the shift keys hang from the right corner) */
 /* the player's own layout (hud_layout_set): each group of keys scaled about its corner, moved */
@@ -70,7 +72,7 @@ static float USER_K[HUD_KEY_GROUPS] = { 1, 1, 1, 1, 1 }, USER_DX[HUD_KEY_GROUPS]
 static rect place(rect r, int side, float k, float dx, float dy) {
   if (side == KEY_SHIFT_UP || side == KEY_SHIFT_DOWN) side = KEY_RIGHT;
   float ox = side == KEY_LEFT ? 0 : side == KEY_RIGHT ? 1024 : 512, oy = side == KEY_TOP ? 0 : 768;
-  float ex = side == KEY_LEFT ? -EDGE : side == KEY_RIGHT ? EDGE : 0;
+  float ex = side == KEY_LEFT ? -key_edge() : side == KEY_RIGHT ? key_edge() : 0;
   k *= KEY_K;
   return (rect){ ox + ex + dx + (r.x - ox) * k, oy + dy + (r.y - oy) * k, r.w * k, r.h * k };
 }
@@ -625,6 +627,7 @@ static void draw_shifter(const car_state *car) {
 static float INFO_Y = 505; /* (hud_lift moves it) */
 static float PILL_UP; /* the challenger pill over the meters, up with them (hud_lift) */
 static float MAP_UP; /* the map, its name and the seconds left, up with the shift gate (hud_lift) */
+static int plate_power = -1, plate_handling; /* an R35's steps, shown in place of its horsepower and grade (hud_set_steps); -1 none */
 static int plate_hp = 825, plate_grade = CAR_GRADE_DG, plate_class;
 
 void hud_set_class(int cls) { plate_class = cls < 0 ? 0 : cls > HUD_CLASSES - 1 ? HUD_CLASSES - 1 : cls; }
@@ -720,6 +723,36 @@ void hud_set_tune(int hp, int grade) {
   plate_grade = grade < CAR_GRADE_DG ? CAR_GRADE_DG : grade > CAR_GRADE_HG ? CAR_GRADE_HG : grade;
 }
 
+void hud_set_steps(int power, int handling) {
+  plate_power = power > 99 ? 99 : power;
+  plate_handling = handling < 0 ? 0 : handling > 99 ? 99 : handling;
+}
+
+/* the plate with an R35 (cons_g_speed_ph): "P:" the power's steps "/H:" the handling's, the tens blank under 10, on the plate's
+ * (113, 40) on; the two words from the menus' pictures */
+enum { T_PLATE_P = JID(0x438), T_PLATE_H = JID(0x437) };
+static int plate_steps_ok(void) { return plate_power >= 0 && anm_sprite(T_PLATE_P) >= 0 && anm_sprite(T_PLATE_H) >= 0; }
+
+static void draw_plate_steps(float x0, float y0, float k) {
+  static const float X[2][2] = { { 125, 135 }, { 167, 177 } };
+  for (int r = 0; r < 2; ++r) {
+    int n = r ? plate_handling : plate_power;
+    if (n >= 10) blit(SPR_SMALL + n / 10, x0 + X[r][0] * k, y0 + 40 * k);
+    blit(SPR_SMALL + n % 10, x0 + X[r][1] * k, y0 + 40 * k);
+  }
+}
+
+static void draw_plate_ph(void) {
+  if (!SPR[SPR_PLATE].tex || !plate_steps_ok()) return;
+  float k = HUD_K, x0 = 1024 + EDGE - SPR[SPR_PLATE].w * k, y0 = INFO_Y;
+  for (int r = 0; r < 2; ++r) {
+    int s = anm_sprite(r ? T_PLATE_H : T_PLATE_P);
+    float w = anm_sprite_width(s), h = anm_sprite_height(s), x = (x0 + (r ? 148 : 113) * k) / 1.6f, y = (y0 + 40 * k) / 1.6f;
+    const float src[4] = { 0, 0, w, h }, dst[4] = { x, y, x + w * k / 1.6f, y + h * k / 1.6f };
+    anm_draw_part(s, src, dst, 1);
+  }
+}
+
 static void draw_plate(const car_state *car) {
   if (!SPR[SPR_PLATE].tex) return;
   glEnableVertexAttribArray(1);
@@ -744,10 +777,14 @@ static void draw_plate(const car_state *car) {
       if (kmh >= div || i == 2) blit(base + kmh / div % 10, x0 + (7 + 19 * i) * k, y0 + 24 * k);
   }
   blit(SPR_KMH, x0 + 72 * k, y0 + 40 * k);
-  for (int i = 0, div = 100; i < 3; ++i, div /= 10)
-    blit(SPR_SMALL + plate_hp / div % 10, x0 + (110 + 10 * i) * k, y0 + 40 * k);
-  blit(SPR_BARIKI, x0 + 140 * k, y0 + 40 * k);
-  blit(SPR_GRADE + plate_grade, x0 + 166 * k, y0 + 40 * k);
+  if (plate_steps_ok()) {
+    draw_plate_steps(x0, y0, k);
+  } else {
+    for (int i = 0, div = 100; i < 3; ++i, div /= 10)
+      blit(SPR_SMALL + plate_hp / div % 10, x0 + (110 + 10 * i) * k, y0 + 40 * k);
+    blit(SPR_BARIKI, x0 + 140 * k, y0 + 40 * k);
+    blit(SPR_GRADE + plate_grade, x0 + 166 * k, y0 + 40 * k);
+  }
   glDisableVertexAttribArray(1);
 }
 
@@ -2694,7 +2731,14 @@ static void draw_countdown(const car_state *car) {
 /* the race's touch keys (each side's in its own projection, key_ortho); steer the wheel's
  * turn for the bar between the steer keys, all_keys 0 for pause only */
 static void draw_keys_at(const hud_state *h, float steer, int all_keys);
+/* the keys drawn this frame, for their part in the bars beside the picture (hud_keys_overlay) */
+static struct {
+  int on, all_keys, tag, boxes, sel, overlay; /* (boxes: the KEY LAYOUT screen's, sel its choice; overlay: being drawn now) */
+  float steer;
+  hud_state h;
+} KO;
 static void draw_keys(const hud_state *h, float steer, int all_keys) {
+  if (KEY_EDGE > EDGE && !KO.overlay) KO.on = 1, KO.h = *h, KO.steer = steer, KO.all_keys = all_keys, KO.tag = -1, KO.boxes = 0;
   key_mul = h->key_alpha > 0.05f && h->key_alpha < 1.0f ? h->key_alpha : 1.0f; /* (the TOUCH CONTROLS' BUTTON OPACITY) */
   draw_keys_at(h, steer, all_keys);
   key_mul = 1.0f;
@@ -2776,8 +2820,8 @@ static void draw_keys_at(const hud_state *h, float steer, int all_keys) {
     button(up, SHIFT_ID[0] != NULL || SHIFT_FLASH[0] > 0);
     color(1, 1, 1, 0.92f);
     chevron(up.x + up.w / 2, up.y + up.h / 2 - 4, 22, 0, -1);
-    if (SHIFT_FLASH[0] > 0) SHIFT_FLASH[0]--;
-    if (SHIFT_FLASH[1] > 0) SHIFT_FLASH[1]--;
+    if (SHIFT_FLASH[0] > 0 && !KO.overlay) SHIFT_FLASH[0]--;
+    if (SHIFT_FLASH[1] > 0 && !KO.overlay) SHIFT_FLASH[1]--;
     side_proj = key_ortho(h->screen_w, h->screen_h, KEY_SHIFT_DOWN);
     glUniformMatrix4fv(u_proj, 1, GL_FALSE, side_proj.m);
     button(down, SHIFT_ID[1] != NULL || SHIFT_FLASH[1] > 0);
@@ -2798,6 +2842,63 @@ static void draw_keys_at(const hud_state *h, float steer, int all_keys) {
   color(1, 1, 1, 0.9f);
   fill_rect(PAUSE.x + 15, PAUSE.y + 13, 6, 22);
   fill_rect(PAUSE.x + 27, PAUSE.y + 13, 6, 22);
+}
+
+/* the AT/MT key's tag, the gearbox in use (tex_prog, the HUD's projection put back by the caller) */
+static void draw_trans_tag(const hud_state *h, int tag) {
+  glUseProgram(tex_prog);
+  mat4 top = key_ortho(h->screen_w, h->screen_h, KEY_TOP);
+  glUniformMatrix4fv(u_tproj, 1, GL_FALSE, top.m);
+  tint(1, 1, 1, 1);
+  tint_add(0, 0, 0);
+  glEnableVertexAttribArray(1);
+  float k = fminf(36.0f / SPR[tag].w, 30.0f / SPR[tag].h);
+  sprite_k(tag, TRANS.x + TRANS.w / 2, TRANS.y + TRANS.h / 2, 0, k);
+}
+
+/* the KEY LAYOUT screen's boxes round the groups of keys, the chosen one's orange */
+static void draw_key_boxes(int gyro, int sel) {
+  for (int g = 0; g < HUD_KEY_GROUPS; ++g) {
+    rect r = key(group_rect(g, gyro), g);
+    r = (rect){ r.x - 6, r.y - 6, r.w + 12, r.h + 12 };
+    if (g == sel) color(1.0f, 0.42f, 0.05f, 0.95f);
+    else color(1, 1, 1, 0.35f);
+    frame_rect(r, g == sel ? 4 : 2);
+  }
+}
+
+void hud_keys_overlay(float dim) {
+  if (!KO.on) return;
+  KO.on = 0;
+  if (STYLE == HUD_STYLE_ARCADE || KEY_EDGE <= EDGE) return;
+  const float edge = EDGE;
+  hud_state *h = &KO.h;
+  EDGE = KEY_EDGE, KO.overlay = 1;
+  glUseProgram(prog);
+  glDisable(GL_DEPTH_TEST);
+  glDisable(GL_CULL_FACE);
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+  glDisableVertexAttribArray(1);
+  glDisableVertexAttribArray(2);
+  glEnableVertexAttribArray(0);
+  if (dim < 1.0f) h->key_alpha = fmaxf(0.06f, (h->key_alpha > 0.05f && h->key_alpha < 1.0f ? h->key_alpha : 1.0f) * dim);
+  draw_keys(h, KO.steer, KO.all_keys);
+  if (KO.boxes) {
+    mat4 proj = screen_ortho(h->screen_w, h->screen_h);
+    glUniformMatrix4fv(u_proj, 1, GL_FALSE, proj.m);
+    draw_key_boxes(h->gyro, KO.sel);
+  }
+  if (KO.tag >= 0) {
+    glUniform1i(u_tex, 0);
+    glActiveTexture(GL_TEXTURE0);
+    draw_trans_tag(h, KO.tag);
+    glDisableVertexAttribArray(1);
+  }
+  glDisable(GL_BLEND);
+  EDGE = edge, KO.overlay = 0;
 }
 
 /* The input readout (a debugging aid while the axes are being set up; hud_state.readout), three steering bars from their middle (orange to the right,
@@ -2993,6 +3094,7 @@ static void draw_consoles(const hud_state *h, const car_state *car, const mat4 *
   draw_ta(h, car, proj);
   el_begin(HUD_EL_PLATE);
   draw_plate_text();
+  draw_plate_ph();
   el_end();
 }
 
@@ -3050,14 +3152,8 @@ void hud_draw(const hud_state *h, const car_state *car, const car_input *in, flo
    * hides the consoles too) shows the gearbox in use with the shifter's own tag */
   int tag = car->manual ? SPR_TAG_MT : SPR_TAG_AT;
   if (tex_prog && SPR[tag].tex && all_keys && STYLE != HUD_STYLE_ARCADE) {
-    glUseProgram(tex_prog);
-    mat4 top = key_ortho(h->screen_w, h->screen_h, KEY_TOP);
-    glUniformMatrix4fv(u_tproj, 1, GL_FALSE, top.m);
-    tint(1, 1, 1, 1);
-    tint_add(0, 0, 0);
-    glEnableVertexAttribArray(1);
-    float k = fminf(36.0f / SPR[tag].w, 30.0f / SPR[tag].h);
-    sprite_k(tag, TRANS.x + TRANS.w / 2, TRANS.y + TRANS.h / 2, 0, k);
+    draw_trans_tag(h, tag);
+    KO.tag = tag;
     glUniformMatrix4fv(u_tproj, 1, GL_FALSE, proj.m);
     glDisableVertexAttribArray(1);
   }
@@ -3467,8 +3563,8 @@ void hud_layout_clamp(int group, int gyro, float k, float *dx, float *dy) {
   if (group < 0 || group >= HUD_KEY_GROUPS) return;
   k = k < HUD_KEY_K_MIN ? HUD_KEY_K_MIN : k > HUD_KEY_K_MAX ? HUD_KEY_K_MAX : k;
   rect r = place(group_rect(group, gyro), group, k, *dx, *dy);
-  if (r.x + r.w > 1024 + EDGE) *dx -= r.x + r.w - (1024 + EDGE);
-  if (r.x < -EDGE) *dx += -EDGE - r.x;
+  if (r.x + r.w > 1024 + key_edge()) *dx -= r.x + r.w - (1024 + key_edge());
+  if (r.x < -key_edge()) *dx += -key_edge() - r.x;
   if (r.y + r.h > 768) *dy -= r.y + r.h - 768;
   if (r.y < 0) *dy -= r.y;
 }
@@ -3518,13 +3614,8 @@ void hud_draw_layout(float screen_w, float screen_h, int gyro, int sel) {
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
   }
   /* each group's and console's box, the chosen one's orange */
-  for (int g = 0; g < HUD_KEY_GROUPS; ++g) {
-    rect r = key(group_rect(g, h.gyro), g);
-    r = (rect){ r.x - 6, r.y - 6, r.w + 12, r.h + 12 };
-    if (g == sel) color(1.0f, 0.42f, 0.05f, 0.95f);
-    else color(1, 1, 1, 0.35f);
-    frame_rect(r, g == sel ? 4 : 2);
-  }
+  draw_key_boxes(h.gyro, sel);
+  KO.boxes = 1, KO.sel = sel;
   if (STYLE == HUD_STYLE_TOUCH)
     for (int el = 0; el < HUD_ELEMENTS; ++el) {
       rect r = el_placed(el, UEL_K[el], UEL_DX[el], UEL_DY[el]);
@@ -3626,6 +3717,8 @@ void hud_set_style(int style) {
 }
 
 int hud_style(void) { return STYLE; }
+
+void hud_key_edge(float edge) { KEY_EDGE = edge; } /* (hud_wide after it lays the keys out) */
 
 void hud_wide(float edge, float key_k) {
   LIFT.on = 0; /* (the app lifts again after it, if the screen needs it) */

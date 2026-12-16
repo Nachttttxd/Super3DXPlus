@@ -9,7 +9,7 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_LOG=1` | log to stderr as the player runs (frame lines, the versus' events) |
 | `MT3DX_STAGEFX_LOG=1`, `MT3DX_STAGEFX_PIN`, `MT3DX_STAGEFX_FWTEST`, `MT3DX_LAMPTEST`, `MT3DX_NO_FIREWORKS`, `MT3DX_NO_SMOKE`, `MT3DX_SMOKETEST`, `MT3DX_ORVISTEST`, `MT3DX_ONCOMER`, `MT3DX_ONCDBG` | the moving scenery's (`docs/STAGEFX.md`) |
 | `MT3DX_AUTOSTART=n` | press START each second from n seconds on |
-| `MT3DX_GOTO=n` | after START go straight to menu screen n (the `MENU_` enum in `src/menu.h`; 36 is the versus' lobby) |
+| `MT3DX_GOTO=n` | after START go straight to menu screen n (the `MENU_` enum in `src/menu.h`; 36 is the versus' lobby, 17 the story's tuning screen), with `MT3DX_OWNSEL=<n>` the card in hand |
 | `MT3DX_SCRIPT="screen:step;..."` | steps by screen: `@OK`, `@DOWN`, `@LEFT`..., or a tap `x,y`; a `+` repeats until the screen changes (`platform/sdl2/main_sdl.c`) |
 | `MT3DX_SHOT=s,s` `MT3DX_SHOT_DIR=dir` | the frame as `shot_<s>.ppm` at those seconds |
 | `MT3DX_AUTOQUIT=s` | leave after s seconds |
@@ -22,7 +22,8 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_INTERP=0\|1` | force smooth motion off or on for this run (it is otherwise on for a screen that is not 60 Hz and in every versus race, unless OPTIONS > DISPLAY > MOTION INTERPOLATION is off) |
 | `MT3DX_FAKE_HZ=n` | (PC player) run as on an n Hz display without one: no vsync, paced in software to n frames a second, smooth motion on in races (40 shows a slow screen, 144 a fast one). `MT3DX_INTERP_LOG` buffers its output for this, as a line a frame to an unbuffered stderr cost 20 ms |
 | `MT3DX_STORY_N=<n>` | the story's rival select plays episode n (0 the first; "chapter 103" is 102) whatever was chosen: with race_run.ps1's story path, a given race's course, rivals and stage effects (`WMMT_PILOT_BIAS=0.15` gets episode 102's self-driving car past the truck it sticks behind) |
-| `MT3DX_FULLTUNE=1` | the race's car fully tuned and balanced (power 17, handling 17), whatever the card has: a self-driving test car that keeps up |
+| `MT3DX_FULLTUNE=1` | the race's car fully tuned and balanced (power 17, handling 17), whatever the card has: a self-driving test car that keeps up; 10 to 24 sets that power level |
+| `MT3DX_VWHEEL="<s>:AX<n>=<v>;<s>:B<n>"` | a virtual steering wheel, its forces logged (`docs/INPUT.md`, "The virtual wheel") |
 | `MT3DX_KMLOG=1` | a race's km left, the car's place and the clock every second (`km:` lines): to find when a run reaches a given point, for `MT3DX_SHOT` and `MT3DX_SHOT_BURST` |
 | `MT3DX_NOCULL=1` | every map chunk drawn whatever its distance and the view: two runs of the same self-driving race, with and without, show whether something is missing because of the culling |
 | `MT3DX_NO_FLARE=1` | without the night maps' fake bloom (render.c render_flare, the arcade's clFlare), whatever GRAPHICS > NEON GLOW says, to compare; the log's `render_flare:` line says which buffers it made |
@@ -66,7 +67,8 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_CARPICK_COLOR=n` `MT3DX_CARPICK_CC=n` `MT3DX_CARPICK_AERO=n` | with `MT3DX_CARPICK`: its colour n, special colour n (1..10, 0 none) and aero set n (0..3). The last two are the card slot's and stay in the save: use a copy |
 | `MT3DX_CUTTEXT=<id>` | every story in-race line shows `tools/storycut_texts.txt`'s text id (190: a three-row line, to check where it sits) |
 | `MT3DX_PAUSEAT=<n>[:<k>]` | the pause pressed at a race's frame n; k 0 CONTINUE, 1 RESTART, 2 EXIT decided 3 s later, 10 + k chosen and left up (for screenshots); none: it stays up |
-| `MT3DX_TIMER=0\|1` | GAME OPTIONS > GAMEPLAY > TIME LIMIT for this run (0: the time held at 999; a versus host's goes to every player: the log's `race: TIME LIMIT off`) |
+| `MT3DX_TIMER=0\|1` | TIME LIMIT for this run, GAMEPLAY's and versus' own (0: the time held at 999; a versus host's goes to every player: the log's `race: TIME LIMIT off`) |
+| `MT3DX_ALLOUT=0\|1`, `MT3DX_VSTRAFFIC=n` | a versus host's GO ALL OUT; its traffic: 0 none, 1 ARCADE, 2 LIGHT, 3 NORMAL, 4 HEAVY, 5 EXTREME (every player's log has `versus: no traffic` or `versus: traffic density`) |
 | `MT3DX_VSKM=n` | a versus race of n km (short, to test the flow) |
 | `MT3DX_NETLOG=1`, `MT3DX_NET_LAG=ms` | the netcode's measurements; an artificial lag on received packets |
 

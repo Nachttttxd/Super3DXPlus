@@ -869,6 +869,7 @@ static int game(void *arg) {
     if (track != P.bgm) {
       P.bgm = track;
       fprintf(stderr, "bgm: %s\n", track ? track : "(none)");
+      bgm_fade_in(app_bgm_fade());
       bgm_play(track);
     }
     bgm_next(app_bgm_next());
@@ -1104,7 +1105,7 @@ static void vpad_init(void) {
 
 /* MT3DX_VWHEEL="<s>:AX<n>=<v>;<s>:B<n>;...": a virtual steering wheel (a joystick no game controller layout knows: 6 axes, 12 buttons, the pedals' axes 1 and 2
  * resting at -1) that sets axis n to v (-1..1) or presses button n (0 based) for 0.15 s at those seconds: the test of the wheel's path (wheel.c) without one.
- * It has no force feedback; the device list and the raw axes and buttons are what it tests. */
+ * It has no motor: wheel.c logs the forces it would get. */
 static SDL_Joystick *VWHEEL;
 static struct { double at; int axis, button, value, down, done; } VW[64];
 static int n_vw;

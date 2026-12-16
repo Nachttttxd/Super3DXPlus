@@ -39,7 +39,7 @@ static struct {
   uint32_t owner;
   player p[NET_PLAYERS];
   int n;
-  int ramp, km, song;
+  int ramp, km, song, rules;
   uint32_t race_id;
   /* the races' machines (by PCB) as the players' ids, the newest RACES */
   uint32_t race[RACES], machine[RACES][NET_PLAYERS];
@@ -201,6 +201,7 @@ static void got(const unsigned char *b, int len, const addr *from, double now, c
     if (i != 0 || len < 2 || H.n < (H.solo ? 1 : 2)) return;
     H.ramp = p[0], H.km = p[1];
     H.song = len >= 3 ? p[2] : 0;
+    H.rules = len >= 4 ? p[3] : 0;
     H.race_id = H.race_id + 1 ? H.race_id + 1 : 1;
     uint32_t seed = (uint32_t)rand() & 0x7fffffff;
     int r = (int)(H.race_id % RACES);
@@ -225,6 +226,7 @@ static void got(const unsigned char *b, int len, const addr *from, double now, c
         at += 6 + NET_NAME + q->profile_len;
       }
       g[at++] = (unsigned char)H.song; /* everyone's BGM (an older client stops at the machines) */
+      g[at++] = (unsigned char)H.rules; /* and the host's traffic (net.h NET_RULE_*) */
       for (int t = 0; t < 3; ++t) send_to(&H.p[k].from, g, at); /* said more than once: the first counts */
     }
     return;

@@ -382,6 +382,49 @@ static float vs_time_km; /* this race's km if it is a versus (the time it starts
 static int timer_off;     /* car_set_timer_off */
 void car_set_timer_off(int off) { timer_off = off != 0; }
 int car_timer_off(void) { return timer_off; }
+static int go_all_out;    /* car_set_go_all_out */
+void car_set_go_all_out(int on) { go_all_out = on != 0; }
+/* The versus' traffic (the lobby's GAME SETTINGS). yt::GetpOtherDisposalConfig picks one of eight SOtherDisposalConfig (64 bytes each, 0x158 after
+ * STORY_CONFIG in both builds): for a versus the 3rd, or the 8th once the cars' power and handling tunes come to 34 on average, and none (the 7th) in Hakone.
+ * - byte +0: 1 a random table, 0 the cars the courses' own charts place, of which +0x34 is the share (0: none; the 7th, the time attack without traffic);
+ * - +4, +8, +0xc, +0x10: cars a mm on a road of 1, 2, 3 and 4 lanes (each place of the table is filled with the odds of 160 m of it).
+ * yt::COtherRandomTable::Init makes the places from the race's seed, 450 (a float beside other code's) over 18 km. All of it is the machines' own to work out,
+ * so every one needs the same here. The image is loaded anew for each race: only the 450, which the car's sounds read too, is put back. */
+#define TRAFFIC_CONFIG(i) (STORY_CONFIG + 0x158u + 0x40u * (uint32_t)(i))
+#define TRAFFIC_CONFIG_VS 2    /* a versus' by the cars' tuning: these two */
+#define TRAFFIC_CONFIG_VS_HI 7
+#define TRAFFIC_CONFIG_NONE 6
+#define TRAFFIC_PLACES (STORY_CONFIG + 0x5364u)
+static int vs_no_traffic, vs_density;
+void car_set_vs_traffic(int on, int density) {
+  vs_no_traffic = !on;
+  vs_density = density > 0 && density < CAR_DENSITIES ? density : CAR_DENSITY_ARCADE;
+}
+static void traffic_config_copy(int to, int from) {
+  for (uint32_t i = 0; i < 0x40u; i += 4) W32(TRAFFIC_CONFIG(to) + i, M32(TRAFFIC_CONFIG(from) + i));
+}
+static void vs_traffic_setup(void) {
+  if (!vs_no_traffic && vs_density == CAR_DENSITY_ARCADE) return;
+  if (M32(TRAFFIC_CONFIG(TRAFFIC_CONFIG_VS)) != 1u || M32(TRAFFIC_CONFIG(TRAFFIC_CONFIG_VS_HI)) != 1u || M32(TRAFFIC_CONFIG(TRAFFIC_CONFIG_NONE)) != 0u || MF(TRAFFIC_PLACES) != 450.0f) {
+    fprintf(stderr, "versus: the traffic's settings are not where they were, the arcade's kept\n");
+    return;
+  }
+  if (vs_no_traffic) {
+    traffic_config_copy(TRAFFIC_CONFIG_VS, TRAFFIC_CONFIG_NONE), traffic_config_copy(TRAFFIC_CONFIG_VS_HI, TRAFFIC_CONFIG_NONE);
+    fprintf(stderr, "versus: no traffic\n");
+    return;
+  }
+  if (vs_density >= CAR_DENSITY_HEAVY) traffic_config_copy(TRAFFIC_CONFIG_VS, TRAFFIC_CONFIG_VS_HI);
+  else traffic_config_copy(TRAFFIC_CONFIG_VS_HI, TRAFFIC_CONFIG_VS);
+  for (int k = 0; k < 2 && vs_density == CAR_DENSITY_LIGHT; ++k)
+    for (uint32_t i = 4; i <= 0x10u; i += 4) {
+      uint32_t a = TRAFFIC_CONFIG(k ? TRAFFIC_CONFIG_VS_HI : TRAFFIC_CONFIG_VS) + i;
+      WF(a, 0.5f * MF(a));
+    }
+  if (vs_density == CAR_DENSITY_EXTREME) WF(TRAFFIC_PLACES, 900.0f);
+  fprintf(stderr, "versus: traffic density %d of 4\n", vs_density);
+}
+
 static unsigned link_gone;
 static uint32_t gone_cnt[CAR_LINK_MACHINES];
 void car_set_versus(int pcb, const car_link_car *others, int n, int ramp, float km, unsigned seed, const car_link_io *io) {
@@ -1012,7 +1055,8 @@ int car_start(car_state *c, int course, int manual, const car_spec *spec) {
     call(f_8992604, 2, field, eramp);
     for (int i = 0; i < 6; ++i) W32(cfg + RACE_FIELD + 4 * i, M32(field + 4 * i));
     WF(cfg + CFG_GOAL, MF(cfg + CFG_DIST) + P.vs_km * 1000000.0f);
-    W8(cfg + CFG_LINK_NO_BAND, 0u);
+    W8(cfg + CFG_LINK_NO_BAND, go_all_out ? 1u : 0u);
+    if (go_all_out) fprintf(stderr, "versus: GO ALL OUT, no boost for the car behind\n");
     /* the places: PCB ids in order (initJoin's from the join list) */
     int place = 0;
     for (int i = 0; i < P.vs_n; ++i) place += P.vs[i].pcb < P.vs_pcb;
@@ -1046,7 +1090,9 @@ int car_start(car_state *c, int course, int manual, const car_spec *spec) {
     fprintf(stderr, "ten stage %d level %d: area %u dist %.0f goal %.0f\n", P.ten_stage, P.ten_level, M32(cfg + CFG_AREA),
             MF(cfg + CFG_DIST), MF(cfg + CFG_GOAL));
   }
+  if (P.vs_on) vs_traffic_setup();
   call(f_89878c4, 1, cfg);
+  if (P.vs_on && MF(TRAFFIC_PLACES) == 900.0f) WF(TRAFFIC_PLACES, 450.0f);
   P.vs_race = P.vs_on ? P.vs_n : 0;
   vs_time_km = P.vs_on ? P.vs_km : 0.0f;
   P.vs_on = 0; /* car_set_versus is for this race only */
@@ -1649,7 +1695,7 @@ static void read_traffic(car_state *c) {
     int frozen;
   } T[CAR_TRAFFIC];
   static unsigned tseen, tnow; /* (the slots shown on the last step, on this one) */
-  static int jumps, shown_jumps, steps, logged, ts_on = -1;
+  static int jumps, shown_jumps, steps, logged, ts_on = -1, on_road, came, most;
   static float jmax;
   if (ts_on < 0) ts_on = getenv("MT3DX_TSMOOTH") ? atoi(getenv("MT3DX_TSMOOTH")) != 0 : 1;
   c->n_traffic = 0;
@@ -1694,10 +1740,13 @@ static void read_traffic(car_state *c) {
     tnow |= 1u << i;
   }
   if (P.vs_race) {
+    on_road += c->n_traffic, most = c->n_traffic > most ? c->n_traffic : most;
+    for (unsigned s = tnow & ~tseen; s; s &= s - 1) came++;
     tseen = tnow;
     if (++steps >= 600) {
       if (jumps || shown_jumps) NETLOG("versus traffic: %d source jumps, %d drawn jumps (over 3 m in a step) in 600 steps; the largest source jump %.1f m\n", jumps, shown_jumps, (double)jmax * 0.1);
-      steps = jumps = shown_jumps = 0, jmax = 0;
+      NETLOG("versus traffic: %.1f cars on the road on average (most %d), %d came in 600 steps\n", (double)on_road / 600.0, most, came);
+      steps = jumps = shown_jumps = on_road = came = most = 0, jmax = 0;
     }
   }
 }

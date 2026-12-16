@@ -314,7 +314,7 @@ static void got(const unsigned char *b, int len, double now) {
     g.km = p[9];
     g.n = p[10] > NET_PLAYERS ? NET_PLAYERS : p[10];
     g.pcb = p[11];
-    if (g.n < 1 || g.pcb >= g.n || (g.ramp & 0x3f) >= NET_RAMPS || g.km < 1 || g.km > 99) return; /* (the numbers the race indexes with, checked here once; the ramp's top bit is the night zone, bit 6 the host's TIME LIMIT off) */
+    if (g.n < 1 || g.pcb >= g.n || (g.ramp & 0x1f) >= NET_RAMPS || g.km < 1 || g.km > 99) return; /* (the numbers the race indexes with, checked here once; the ramp's top bit is the night zone, bit 6 the host's TIME LIMIT off, bit 5 its GO ALL OUT) */
     if (g.race == N.go.race || g.race == N.race) return; /* said again */
     int at = 12;
     for (int i = 0; i < g.n; ++i) {
@@ -327,6 +327,7 @@ static void got(const unsigned char *b, int len, double now) {
       at += 1 + k;
     }
     if (at < len) g.song = p[at]; /* after the machines: a newer host's */
+    if (at + 1 < len) g.rules = p[at + 1]; /* (the density is held to its range by car_set_vs_traffic) */
     N.go = g;
     N.go_new = 1;
     N.last_heard = now, N.heard = 1;
@@ -364,13 +365,14 @@ void net_poll(double now, int status, const char *name, const unsigned char *pro
   tx(h, 10 + NET_NAME + pl);
 }
 
-void net_start(int ramp, int km, int song) {
+void net_start(int ramp, int km, int song, int rules) {
   if (!net_is_open()) return;
-  unsigned char b[7];
+  unsigned char b[8];
   head(b, START);
   b[4] = (unsigned char)ramp;
   b[5] = (unsigned char)km;
   b[6] = (unsigned char)song;
+  b[7] = (unsigned char)rules;
   tx(b, sizeof b);
 }
 

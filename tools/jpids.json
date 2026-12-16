@@ -1458,5 +1458,17 @@
 "6209": "menu_p_finish_5_template",
 "6210": "menu_p_finish_6_template",
 "7304": "menu_p_finish_tg_revenge_mes",
-"2301": "menu_p_finish_time"
+"2301": "menu_p_finish_time",
+"1079": "cons_p_bariki_h",
+"1080": "cons_p_bariki_p",
+"1600": "st_tuning_step_0",
+"2084": "menu_g_topbar_step",
+"2688": "menu_g_topbar_power",
+"2927": "menu_p_setting_step",
+"4381": "menu_g_topbar_handling",
+"6689": "st_tuning_step_0_template",
+"7717": "menu_p_st_tune_complete_step20",
+"7718": "menu_p_st_tune_complete_step30",
+"7886": "menu_p_topbar_mes_st_tuning_r35",
+"7897": "st_tuning_step_fuchi_0_template"
 }

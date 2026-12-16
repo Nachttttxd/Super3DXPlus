@@ -40,7 +40,12 @@ typedef struct {
   int n, pcb;
   net_player player[NET_PLAYERS]; /* by PCB id */
   int song; /* the host's song + 2 for everyone's race (0: a host from before it) */
+  int rules; /* the host's traffic (GAME SETTINGS): NET_RULE_*, 0 the arcade's */
 } net_go;
+
+/* the GO's rules: bit 0 no traffic, bits 1..3 its density (car.h CAR_DENSITY_*) */
+#define NET_RULE_NO_TRAFFIC 1
+#define NET_RULE_DENSITY(r) ((r) >> 1 & 7)
 
 /* open the client to the server at `host` (dotted IPv4); 0 on success */
 int net_open(const char *host, int port, uint32_t id);
@@ -52,8 +57,8 @@ void net_poll(double now, int status, const char *name, const unsigned char *pro
 const net_lobby *net_lobby_now(void);
 /* seconds since the server last answered (large before it ever has) */
 double net_silence(double now);
-/* the host's start: the lobby races on `ramp` for `km`, everyone's BGM `song` (the GO's) */
-void net_start(int ramp, int km, int song);
+/* the host's start: the lobby races on `ramp` for `km`, everyone's BGM `song` and the traffic's `rules` (the GO's) */
+void net_start(int ramp, int km, int song, int rules);
 /* the host (an app's, vs_host) has closed its game: CLOSED came */
 int net_host_closed(void);
 /* a GO the server sent since the last call: 1 and *go filled in */

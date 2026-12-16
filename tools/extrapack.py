@@ -196,6 +196,9 @@ EXTRA_ANIMS = [
     "cons_g_bunki_select", "cons_g_bunki_mes_select", "cons_g_bunki_mes_next", "cons_g_bunki_flash",
     "cons_g_last_000m", "cons_g_last_tonikaku", "cons_g_last_saigo", "cons_g_last_hasire", "cons_g_last_nokori",
     "cons_g__flash_orvis",  # (the speed camera's flash in a Time Attack: clOrvis, its anime 0x23, played at clOrvis::awake)
+    "menu_layout_or_result_B", "menu_g_or_result_B_icon", "menu_g_or_result_B_ring",  # (the 10-in-a-row's STAGE CLEAR: clSeqTenClearLevelThread)
+    # the R35's tuning screen and the work after it, told in steps (issue 121: clMenuLayoutStTuneR35Anime, clSeqStTuneEffThread)
+    "menu_layout_st_tune_r35", "menu_layout_st_instal_result_step", "menu_layout_st_install_step20", "menu_layout_st_install_stepup",
     "cons_g_totaltime_tg",  # (the 10-in-a-row's TOTAL TIME: clStandardConsole's clTotalTimeConsole of game mode 7, issue 108)
     "menu_g_bottombar_bb_gd", "menu_g_bottombar_bb_hs_gd", "menu_g_bottombar_bp_gc", "menu_g_bottombar_bp_gc_vk_hs", "menu_g_bottombar_bp_gc_vs",
     "menu_g_bottombar_gc", "menu_g_bottombar_gd", "menu_g_bottombar_hc_gd", "menu_g_bottombar_hs_bb_gd", "menu_g_bottombar_hs_bb_gd_sc",
@@ -218,7 +221,10 @@ EXTRA_ANIMS = [
 # (950: menu_p_yn_waku, the black disc the pause menu's grey EXIT is made of)
 EXTRA_WHOLE = [0x1DB2 + k for k in range(7)] + [1385, 2005, 2006, 3346, 3347, 3348, 3350, 950]  # (+ the route console walls: divergence_frame, _arrow01, _arrow02; the ranking plates' class letters A, B, C, S)  # (the arcade's JP ids: sprids.J gives the build's)
 # sprites the card pages draw themselves, by picture name (taken whole): the page 5 graph and other single pictures
-EXTRA_NAMED = ["menu_p_card_8_sound_1_1", "menu_p_card_8_sound_2_1", "menu_p_card_8_sound_3_2",  # (the Meter & BGM's sound logos lit: the selected one)
+EXTRA_NAMED = ["menu_p_setting_step", "menu_g_topbar_step", "menu_p_topbar_mes_st_tuning_r35", "menu_p_st_tune_complete_step30",
+               *("st_tuning_step_%d" % k for k in range(10)),  # (the R35's: STEP in the car setting, the tuning screens' top bars and numbers)
+               "menu_p_or_medal_black", "menu_p_or_medal_copper", "menu_p_or_medal_silver", "menu_p_or_medal_gold",  # (the STAGE CLEAR's medals)
+               "menu_p_card_8_sound_1_1", "menu_p_card_8_sound_2_1", "menu_p_card_8_sound_3_2",  # (the Meter & BGM's sound logos lit: the selected one)
                "menu_p_yn_waku_blue", "menu_p_yn_waku_red", "menu_p_yn_waku_backlight_blue", "menu_p_yn_waku_backlight_red", "menu_p_yn_waku_light_blue",
                "menu_p_yn_mission_at", "menu_p_yn_mission_mt", "menu_p_topbar_mes_carsel_transmission_no_card",  # (the new car's Select transmission)
                "menu_p_carsel_maker_waku", "menu_p_carsel_maker_mitsubishi_name",  # (the maker select's Special Vehicles button)
@@ -318,6 +324,8 @@ PAUSE_WORDS = ("CONTINUE", "RESTART", "EXIT")
 PAUSE_WORD_SCALE = {"EXIT": 1.25}  # (the short word a little bigger than the size the three share)
 PAUSE_TITLE_ID = 123013  # (src/menu.c T_PAUSE_TITLE: "Paused" over the pause menu, 160 x 32, in the top bar titles' look)
 PAUSE_TITLE = "Paused"
+STEP_TEXT_BASE = 123020  # (src/menu.c STEP_TEXT: an R35's tune on its card, nsMenuCheck::getStepHandleStr's words, in font 2)
+STEP_WORDS = ("ＳＴＥＰ", "Ｐ：", " ／ Ｈ：")
 QMARK_ID = 123000  # (src/menu.c T_QMARK: the Special Vehicles button's logo)
 BLACKREF_ID = 123001  # (src/menu.c T_BLACKREF: the display options' reference picture, tools/media/black_level_ref.jpg)
 
@@ -469,8 +477,8 @@ def main():
     sprites = [(EX_DISC_BASE + k, disc(tg, k, t, font)) for k, t in enumerate(DISCS)]
     sprites += [(EX_TITLE_BASE + k, headline.render_title_sprite(t)) for k, t in enumerate(TITLES)]
     sprites.append((OPTION_TITLE_ID, headline.render_title_sprite(OPTION_TITLE)))
-    # the top bars of the port's own screens (menu.c draw_title_bar: 0 key bindings, 1 volume, 2 meter and BGM, 3 HUD options, 4 information, 5 debug options, 6 vibration, 7 display options, 8 network options, 9 graphics, 10 gameplay: a data folder from before it has none, and the page has its name in letters)
-    sprites += [(EX_TITLE_BASE + 20 + k, headline.render_title_sprite(t)) for k, t in enumerate(("Key bindings", "Volume", "Meter & BGM", "HUD options", "Information", "Debug options", "Vibration", "Display options", "Network options", "Graphics", "Gameplay"))]
+    # the top bars of the port's own screens (menu.c draw_title_bar: 0 key bindings, 1 volume, 2 meter and BGM, 3 HUD options, 4 information, 5 debug options, 6 vibration, 7 display options, 8 network options, 9 graphics, 10 gameplay, 11 music: a data folder from before it has none, and the page has its name in letters)
+    sprites += [(EX_TITLE_BASE + 20 + k, headline.render_title_sprite(t)) for k, t in enumerate(("Key bindings", "Volume", "Meter & BGM", "HUD options", "Information", "Debug options", "Vibration", "Display options", "Network options", "Graphics", "Gameplay", "Music"))]
     # the card check's pages ("Card data confirmed (n/5)": the arcade's nine, less the settings pages the discs replaced and the two ghost battle pages, hidden; the ids are the seven pages', the ghosts' unused)
     page_no = [1, 2, 0, 0, 3, 4, 5]
     sprites += [(EX_TITLE_BASE + 9 + k, headline.render_title_sprite("Card data confirmed (%d/5)" % page_no[k])) for k in range(7)]
@@ -478,6 +486,7 @@ def main():
     elf = mp.Elf(os.path.join(root, "main"))
     names = mp.sprite_names(elf)
     sprites += registration_labels(elf, names, root)
+    sprites += [(STEP_TEXT_BASE + k, mp.render_text(elf, names, root, 2, w)) for k, w in enumerate(STEP_WORDS)]
     sprites.append((QMARK_ID, qmark()))
     sprites += [(PAUSE_TEXT_BASE + k, pause_word(w, font)) for k, w in enumerate(PAUSE_WORDS)]
     sprites.append((PAUSE_TITLE_ID, headline.render_title_centred(PAUSE_TITLE, 160, 32, 24)))

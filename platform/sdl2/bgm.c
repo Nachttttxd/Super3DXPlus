@@ -59,7 +59,7 @@ static SDL_Thread *SDL_CreateThread(sdl_thread_fn fn, const char *name, void *ar
 
 #define OUT_RATE 44100
 #define CHUNK 4096        /* source frames decoded at a time */
-#define FADE_IN_S 0.3f    /* a new track comes up over this long */
+#define FADE_IN_S 0.3f    /* a new track comes up over this long (bgm_fade_in: the menus' half of it) */
 #define XFADE_S 0.6f      /* the 10-in-a-row's next loop: crossfaded over this long, as soon as it is decoded */
 
 /* Everything below `m` is shared by the game thread (play, level), the audio callback (mix) and the decoder. A track is
@@ -77,7 +77,7 @@ static struct {
   int serial; /* each play request */
   short *buf;
   int len, filled, pos, complete;
-  float level, fade;
+  float level, fade, fade_s; /* (fade_s: how long the track playing comes up over, seconds; 0: FADE_IN_S) */
   float gain; /* the tracks are mastered close to full scale: headroom for the effects (MT3DX_BGM_GAIN) */
   volatile int ready;
 } B;
@@ -311,6 +311,8 @@ void bgm_current(char *out, int n) {
   SDL_UnlockMutex(B.m);
 }
 
+void bgm_fade_in(float s) { B.fade_s = s; }
+
 void bgm_level(float level) { B.level = level < 0 ? 0 : level > 1 ? 1 : level; }
 
 void bgm_mix(short *out, int frames) {
@@ -331,7 +333,7 @@ void bgm_mix(short *out, int frames) {
     B.fade = 1.0f;
   }
   if (B.buf) {
-    const float fade_step = 1.0f / (FADE_IN_S * OUT_RATE);
+    const float fade_step = 1.0f / ((B.fade_s > 0.0f ? B.fade_s : FADE_IN_S) * OUT_RATE);
     for (int i = 0; i < frames; ++i) {
       if (B.pos >= B.filled) {
         if (!B.complete || B.len <= 0) break; /* (still being decoded: a gap, not a stall) */

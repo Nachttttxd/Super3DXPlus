@@ -25,7 +25,7 @@ static struct {
   SDL_HapticEffect e_const, e_spring, e_damper, e_sine;
   int hat;                 /* the hat's last directions (SDL_HAT_*) */
   /* what was last sent, to send only a change */
-  int s_force, s_spring, s_damper, s_vib, s_hz, s_gain;
+  int s_force, s_spring, s_spring_max, s_damper, s_vib, s_hz, s_gain;
   int playing;
   /* keeping the forces alive (a wheel's driver can drop them after a while: the T300RS, issue 2) */
   int failed;              /* a force update was refused since the last look */
@@ -236,7 +236,7 @@ static void open_wheel_inner(int list_i) {
   close_wheel();
   W.j = SDL_JoystickOpen(W.index[list_i]);
   if (!W.j) {
-    say("COULD NOT OPEN IT: %s", SDL_GetError(), 0, 0);
+    say("Could not open it: %s", SDL_GetError(), 0, 0);
     dlog("SDL_JoystickOpen failed: %s", SDL_GetError());
     return;
   }
@@ -247,7 +247,7 @@ static void open_wheel_inner(int list_i) {
   const int na = SDL_JoystickNumAxes(W.j);
   for (int a = 0; a < na && a < AXIS_PER_DEV; ++a) W.sink.axis(AXIS_W0 + a, SDL_JoystickGetAxis(W.j, a));
   char info[160];
-  snprintf(info, sizeof info, "%d AXES, %d BUTTONS", na, SDL_JoystickNumButtons(W.j));
+  snprintf(info, sizeof info, "%d axes, %d buttons", na, SDL_JoystickNumButtons(W.j));
   {
     char guid[40];
     SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(W.j), guid, sizeof guid);
@@ -255,7 +255,7 @@ static void open_wheel_inner(int list_i) {
          SDL_JoystickNumHats(W.j));
   }
   if (SDL_JoystickIsHaptic(W.j) <= 0) {
-    say("%s; NO FORCE FEEDBACK ON IT (SEE wheel-diag.txt IN THE SAVE FOLDER)", info, 0, 0);
+    say("%s; no force feedback (see wheel-diag.txt in the save folder)", info, 0, 0);
     dlog("SDL_JoystickIsHaptic: no (%s): SDL does not see forces on this device", SDL_GetError());
     return;
   }
@@ -268,7 +268,7 @@ static void open_wheel_inner(int list_i) {
     if (W.h) dlog("opened through the list instead: forces on");
   }
   if (!W.h) {
-    snprintf(info + strlen(info), sizeof info - strlen(info), "; FORCES NOT AVAILABLE (%.60s); SEE wheel-diag.txt IN THE SAVE FOLDER", err);
+    snprintf(info + strlen(info), sizeof info - strlen(info), "; force feedback failed (%.60s); see wheel-diag.txt in the save folder", err);
     say("%s", info, 0, 0);
     dlog("no way of opening its forces worked");
     return;
@@ -313,18 +313,18 @@ static void open_wheel_inner(int list_i) {
   W.fx_sine = make(W.caps, SDL_HAPTIC_SINE, e);
 
   char what[96] = "";
-  if (W.fx_const >= 0) strcat(what, "STEERING ");
-  if (W.fx_spring >= 0) strcat(what, "SPRING ");
-  if (W.fx_damper >= 0) strcat(what, "DAMPER ");
-  if (W.fx_sine >= 0) strcat(what, "VIBRATION ");
+  if (W.fx_const >= 0) strcat(what, "steering ");
+  if (W.fx_spring >= 0) strcat(what, "spring ");
+  if (W.fx_damper >= 0) strcat(what, "damper ");
+  if (W.fx_sine >= 0) strcat(what, "vibration ");
   if (!what[0]) {
-    snprintf(info + strlen(info), sizeof info - strlen(info), "; NO USABLE FORCE TYPES (SEE wheel-diag.txt)");
+    snprintf(info + strlen(info), sizeof info - strlen(info), "; no usable force types (see wheel-diag.txt)");
     say("%s", info, 0, 0);
     dlog("no usable effect (features %08x): %s", W.caps, SDL_GetError());
     return;
   }
   char s[200];
-  snprintf(s, sizeof s, "%s; FORCES: %s", info, what);
+  snprintf(s, sizeof s, "%s; forces: %s", info, what);
   ffb_set_status(s);
   fprintf(stderr, "wheel: %s (%s)\n", W.name, s);
   for (int i = 0; i < 4; ++i) {
@@ -444,8 +444,21 @@ static void watchdog(void) {
   }
 }
 
+/* tests (MT3DX_VWHEEL): the virtual wheel has no motor, so what one would be told is logged as it changes */
+static void virtual_forces(void) {
+  static int last[5] = { -1, -1, -1, -1, -1 };
+  ffb_out o;
+  app_ffb(&o);
+  const int v[5] = { (int)(o.force * 100.0f), (int)(o.spring * 100.0f), (int)(o.spring_max * 100.0f), (int)(o.damper * 100.0f), (int)(o.vib * 100.0f) };
+  if (!memcmp(v, last, sizeof v)) return;
+  memcpy(last, v, sizeof last);
+  fprintf(stderr, "wheel forces: %.3f s force %d spring %d (at most %d) damper %d shake %d at %d Hz, gain %d%s\n", SDL_GetTicks() / 1000.0, v[0], v[1], v[2], v[3], v[4],
+          (int)o.vib_hz, (int)(o.gain * 100.0f), o.on ? "" : " (off)");
+}
+
 void wheel_frame(void) {
   sync_device();
+  if (W.j && !W.h && getenv("MT3DX_VWHEEL")) virtual_forces();
   if (!W.h || !W.playing) return;
   watchdog();
   if (!W.h || !W.playing) return; /* (it may have been opened again) */
@@ -458,6 +471,7 @@ void wheel_frame(void) {
     } else return;
   }
   const int force = (int)(o.force * 32767.0f), spring = (int)(o.spring * 32767.0f), damper = (int)(o.damper * 32767.0f), vib = (int)(o.vib * 32767.0f);
+  const int spring_max = o.spring_max > 0.0f ? (int)(fminf(o.spring_max, 1.0f) * 65535.0f) : 0xFFFF;
   const int hz = (int)o.vib_hz, gain = (int)(o.gain * 100.0f);
   const int FORCE_STEP = 330; /* 1 %: a change smaller than this is not sent (a wheel's bus is slow) */
   if (gain != W.s_gain && (W.caps & SDL_HAPTIC_GAIN)) SDL_HapticSetGain(W.h, gain < 1 ? 1 : gain), W.s_gain = gain;
@@ -480,7 +494,8 @@ void wheel_frame(void) {
     effect_update(W.fx_const, &W.e_const);
     W.s_force = force;
   }
-  if (abs(spring - W.s_spring) >= FORCE_STEP || (spring == 0) != (W.s_spring == 0)) {
+  if (abs(spring - W.s_spring) >= FORCE_STEP || (spring == 0) != (W.s_spring == 0) || (spring && spring_max != W.s_spring_max)) {
+    if (spring) W.e_spring.condition.right_sat[0] = W.e_spring.condition.left_sat[0] = (Uint16)spring_max, W.s_spring_max = spring_max; /* (a spring at 0 keeps its limit) */
     W.e_spring.condition.right_coeff[0] = W.e_spring.condition.left_coeff[0] = s16(o.spring);
     effect_update(W.fx_spring, &W.e_spring);
     W.s_spring = spring;

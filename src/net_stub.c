@@ -17,7 +17,7 @@ const net_lobby *net_lobby_now(void) {
   return &none;
 }
 double net_silence(double now) { return (void)now, 1e9; }
-void net_start(int ramp, int km, int song) { (void)ramp, (void)km, (void)song; }
+void net_start(int ramp, int km, int song, int rules) { (void)ramp, (void)km, (void)song, (void)rules; }
 int net_host_closed(void) { return 0; }
 int net_take_go(net_go *go) { return (void)go, 0; }
 void net_race_send(const unsigned char *packet, int len) { (void)packet, (void)len; }

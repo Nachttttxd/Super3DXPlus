@@ -9,6 +9,7 @@
  * OpenGL ES; and its FRAME PACING: the hold only where the swap does not wait for the screen, the hold always, a wait for the GPU after each swap, a cap
  * a few frames under the refresh with no vsync (a G-Sync / FreeSync screen) */
 enum { MENU_PC_API_VULKAN, MENU_PC_API_D3D11, MENU_PC_API_OPENGL, MENU_PC_APIS };
+#define MENU_MUSICS 3 /* (MENU MUSIC) */
 enum { MENU_ASPECT_FREE, MENU_ASPECT_4_3, MENU_ASPECT_16_9, MENU_ASPECTS }; /* (ASPECT RATIO) */
 enum { MENU_PAGE_GAMEPLAY, MENU_PAGE_DISPLAY, MENU_PAGE_GRAPHICS, MENU_PAGES }; /* (the game options' pages, one screen: MENU_GRAPHICS) */
 enum { MENU_PC_PACE_AUTO, MENU_PC_PACE_HOLD, MENU_PC_PACE_GPU_WAIT, MENU_PC_PACE_VRR_CAP, MENU_PC_PACES };
@@ -87,7 +88,7 @@ typedef struct {
 
 /* The time attack ranking, the machine's (every save's runs): per course (the time attack slot, 0..14) the best runs, fastest first,
  * for the attract loop's ranking screen, the result's place and the console's RECORD TIME. */
-#define PORT_VERSION "1.2.3" /* the release's version, shown on the INFORMATION screen (and in CHANGELOG.md's heading) */
+#define PORT_VERSION "1.2.4" /* the release's version, shown on the INFORMATION screen (and in CHANGELOG.md's heading) */
 #define MENU_RANK_COURSES 16 /* the arcade's 15 slots (stage - 363) and the port's Hakone Outbound (car.c, issue 73) */
 #define MENU_RANK_KEEP 30
 typedef struct {
@@ -127,15 +128,21 @@ typedef struct {
   int rum_row;  /* the vibration screen's row */
   int disp_row; /* the display options screen's row (MENU_DISPLAY, PC) */
   int gfx_row;  /* the graphics screen's row (MENU_GRAPHICS) */
-  int rev_tone_on; /* ROTARY BUZZER (options screen, saved, on by default): the rotary cars' rev limit tone (snd_set_rev_tone) */
-  int timer_on;  /* TIME LIMIT (options screen, saved, on by default): off holds a race's time at 999 (car_set_timer_off); the versus host's goes to all */
+  int rev_tone_on; /* REV LIMIT BUZZER (options screen, saved, on by default): the rotary cars' rev limit tone (snd_set_rev_tone) */
+  int timer_on;  /* TIME LIMIT (options screen, saved, on by default): off holds a race's time at 999 (car_set_timer_off); a versus has its own (vs.timer_on) */
+  int all_out; /* GO ALL OUT (the versus lobby's GAME SETTINGS, saved, off by default): a versus with no boost for the car behind (car_set_go_all_out); the host's goes to all */
   int smooth_on; /* SMOOTH MOTION (graphics screen, saved, on by default): a race is drawn between the physics' steps where the display needs it (app.c want_smooth) */
   int fps_row, lock60; /* Android's 60 FPS LOCK row in the graphics screen (fps_row, set by the app), and the switch (saved): asks the system for a 60 Hz screen */
   int net_row, net_ping, net_log, net_act; /* the network options screen (MENU_NETWORK): its row, PING ON THE HUD, DETAILED NET LOG (both saved), and the action it asks of the platform */
   char net_lines[6][72]; /* its connection lines, filled by the app */
   int ten_beep; /* the 10 out run's beep as the rival's line is near (HUD OPTIONS), on by default */
   int ten_set; /* the 10 out run's soundtrack chosen on the BGM select: 0..4 (app.c's TEN_LOOP rows), 5 none */
+  int ten_random; /* the 32-man level's BGM select left on RANDOM: the arcade's changing music (app.c ten_ext_music) */
   signed char ten_result[10][11];
+  /* the 10 out run's STAGE CLEAR (seqTenClearLevel, MENU_TENCLR): due after a cleared level, the course's medals before the race, its frames,
+   * and the press (or the 20 s) that ends it */
+  signed char ten_before[10];
+  int tenclr_due, tenclr_t, tenclr_out;
   int ten_face_lv, ten_face_t;
   int story_sel;   /* the story select of the race ahead (the app sets it; src/storypre.h), -1 none */
   /* The story's progress as the arcade's card keeps it (clV386CardData): st_div counts the
@@ -229,7 +236,8 @@ typedef struct {
   int filter_on, filter_smooth, filter_counter, btn_steer; /* (the two in half steps, 0..20) */ /* the steering filter (car.h car_set_filter): off = direct, the AXES list's last row and the race's tuning panel (F5) set them */
   /* the volume mixer (MENU_VOLUME, OPTION > VOLUME): overall, the car's, the music's and the effects', each 0..10 (tenths); vol_row the row on */
   int vol[8], vol_row; /* (rows 4..7: the engine, the turbine, the traffic and the tyres against the rest, 5 = as the arcade, 0..10 = 0..200%) */
-  int music_test;      /* VOLUME's MUSIC TEST: the song played on that screen (menu.c MUSIC_TEST, 0 the menus' own) */
+  int music_page, music_row; /* VOLUME > MUSIC open (MUSIC TEST and MENU MUSIC), and its row */
+  int music_test;      /* its MUSIC TEST: the song played on that screen (menu.c MUSIC_TEST, 0 the menus' own) */
   /* and on Android (hq_rows, set by the app with render_hq on), the GRAPHICS rows in two
    * columns with its own: the AI-upscaled ASTC maps, the bloom, the screen-space ambient
    * occlusion, the wet road, the paint's reflection and the anti-aliasing (4x 1, 2x 0, from
@@ -244,6 +252,7 @@ typedef struct {
    * (GAMEPLAY: 0 the arcade's, else MENU_ROOF_FOV[] degrees up and down, issue 83); all saved */
   int fog_lv, blur_pct, roof_fov;
   int glow_on; /* GRAPHICS > NEON GLOW: the night maps' fake bloom (render_flare), the arcade's, on */
+  int menu_music, menu_music_have; /* VOLUME > MUSIC > MENU MUSIC (issue 94): the entry and select music of 3DX+ (0), 3DX (1) or Maxi 3 (2), saved; and whether the data has the other two's */
   int orvis_on; /* GAMEPLAY > SPEED CAMERA FLASH (issue 100): the time attack's speed cameras flash the screen red when passed fast, as in the arcade; on */
   int bm_far; /* GRAPHICS > MIRROR DISTANCE (issue 83): MENU_BM_* how far the back mirror draws */
   int trail_on; /* TAIL LIGHT TRAILS (GRAPHICS, saved, on by default: the arcade's CTailLampTrail, trail.c) */
@@ -413,7 +422,7 @@ typedef struct {
    * complete picture came on, the 10 s (frames left), the frames left after a tap, the
    * car's turn (degrees) and whether it is the new one (the pose's second set) */
   struct {
-    int title, parts, anim, pose, text, power, total, hp0, hp1, milestone, chara;
+    int title, parts, anim, pose, text, power, total, hp0, hp1, milestone, chara, steps;
     int main_t, complete_t, timer, quit, after;
     float angle;
   } eff;
@@ -489,6 +498,8 @@ typedef struct {
     unsigned char mismatch[MENU_VS_PLAYERS]; /* a player on another build (app.c VS_BUILD): no start with one */
     int ready, auto_ready;  /* this player is ready for the next round (a click each round; the host's START waits for every other player), and clicks it by itself (AUTO READY, saved) */
     unsigned char ready_of[MENU_VS_PLAYERS]; /* each player's, from its status */
+    int rules_open; /* the host's GAME SETTINGS page is over the lobby (vs_rules) */
+    int timer_on, traffic_on, density; /* its rows beside all_out, saved; the host's go to all: the versus' own TIME LIMIT, the traffic, how much (car.h CAR_DENSITY_*) */
     int free; /* FREE DRIVE (hidden, experimental): this machine's own versus game, started at once, 99 km (app.c vs_menu) */
     int km_before_free; /* the lobby's distance before free drive set its 99 km, put back when it is left (issue 109) */
     int away; /* out of the lobby, still in its game: 1 CHANGE CAR (the garage's cars, no new one), 2 CUSTOMIZE CAR (no delete); NOT READY meanwhile, back to the lobby after */
@@ -577,7 +588,7 @@ enum { MENU_MOVIE, MENU_TITLE, MENU_RANKING, MENU_LOGO, MENU_PROLOGUE, MENU_STAR
        MENU_ST_LEVEL, MENU_ST_RIVAL, MENU_PRE, MENU_ST_TUNE, MENU_TEN_COURSE, MENU_TEN_LEVEL,
        MENU_TG_GET, MENU_TG_AERO, MENU_TG_PART, MENU_TG_WEAR, MENU_OPTION, MENU_SAVE, MENU_HAVE, MENU_GARAGE,
        MENU_CARD, MENU_LVUP, MENU_ST_EFF, MENU_TG_WHEEL, MENU_TG_SELECT, MENU_TG_MAKER, MENU_NAME,
-       MENU_TG_VINYL, MENU_VS, MENU_VS_SEL, MENU_VS_AREA, MENU_VS_MATCH, MENU_SHOGO, MENU_VS_STAR, MENU_INFO, MENU_LAYOUT, MENU_POEM, MENU_BONUS, MENU_CARDSET, MENU_BINDINGS, MENU_HUDOPT, MENU_VOLUME, MENU_PORTINFO, MENU_RUMBLE, MENU_MILAGE, MENU_DISPLAY, MENU_NETWORK, MENU_GRAPHICS };
+       MENU_TG_VINYL, MENU_VS, MENU_VS_SEL, MENU_VS_AREA, MENU_VS_MATCH, MENU_SHOGO, MENU_VS_STAR, MENU_INFO, MENU_LAYOUT, MENU_POEM, MENU_BONUS, MENU_CARDSET, MENU_BINDINGS, MENU_HUDOPT, MENU_VOLUME, MENU_PORTINFO, MENU_RUMBLE, MENU_MILAGE, MENU_DISPLAY, MENU_NETWORK, MENU_GRAPHICS, MENU_TENCLR };
 enum { MENU_GAME_STORY, MENU_GAME_TEN, MENU_GAME_TA, MENU_GAME_VS };
 /* ANISOTROPIC FILTERING's steps as the degree asked for (render_aniso: 1 off) */
 static const int MENU_ANISO[5] = { 1, 2, 4, 8, 16 };
@@ -653,6 +664,12 @@ void menu_class_update(menu_state *m);
 /* After a race's results: the class-up screen due if the car's class rose (the class kept
  * raised to it). */
 void menu_lvup_check(menu_state *m);
+/* The course's medals as they were before a 10 out run's result is kept, and a cleared level's STAGE CLEAR screen due. */
+void menu_ten_before(menu_state *m);
+void menu_ten_cleared(menu_state *m);
+/* The card's BGM sound source (0 Maxi 3's, 1 Maximum Tune and 2's, 2 R's) and the song on a line of its BGM select. */
+int menu_bgm_set(const menu_state *m);
+const char *menu_bgm_line(const menu_state *m, int line);
 /* After a race's results: the new titles (title_judge's, 0 for none) offered on the way back */
 void menu_title_due(menu_state *m, const int titles[3]);
 /* the chosen car's title (1 湾岸の新人 when it has none yet) */
