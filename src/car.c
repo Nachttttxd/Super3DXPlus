@@ -1593,6 +1593,7 @@ static void read_race(car_race *r) {
     if (st == 8 && !r->ten_medal) {
       call(f_898317c, 1, P.result);
       r->ten_medal = (int)M32(P.result + 0x14);
+      r->won = r->ten_medal > 0; /* (clRaceThread::finiTen's clear; nothing said so for this mode, and app.c's medal and STAGE CLEAR ask for it: issue 125) */
     }
   }
   if (P.vs_race) {
