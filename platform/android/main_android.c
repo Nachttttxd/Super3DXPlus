@@ -44,7 +44,7 @@ typedef struct { int axis; int code; float v; } pad_ev;
 static struct {
   JavaVM *vm;
   jobject activity;
-  jmethodID show_movie, play_bgm, bgm_next, bgm_level, fail, exit_app, rumble, prefer_refresh, back_result;
+  jmethodID show_movie, play_bgm, bgm_next, bgm_level, fail, fail_exit, exit_app, rumble, prefer_refresh, back_result;
   int exit_sent;
   char data_dir[512], save_dir[512];
   pthread_mutex_t mx;
@@ -741,7 +741,18 @@ static void *game(void *arg) {
     FT_P0 = p0;
 #ifdef WMMT_VK
     /* (the swapchain made again for a new size or rotation) */
-    if (vkgl_present() != 0 && A.window) {
+    int presented = vkgl_present();
+    { /* test: MT3DX_FAKE_LOST=<frame>, as if the GPU was lost there */
+      static int fake = -1, frames;
+      if (fake < 0) fake = getenv("MT3DX_FAKE_LOST") ? atoi(getenv("MT3DX_FAKE_LOST")) : 0;
+      if (vkgl_lost() || (fake > 0 && ++frames >= fake)) {
+        app_gpu_lost();
+        if (A.audio) AAudioStream_requestPause(A.audio);
+        call_str(A.fail_exit, "The phone's graphics driver stopped working, so the game has to close.\n\nStart it again: it now keeps a fixed 3D resolution, which should prevent this.");
+        return NULL;
+      }
+    }
+    if (presented != 0 && A.window) {
       pthread_mutex_lock(&A.mx);
       A.window_changed = 1;
       pthread_mutex_unlock(&A.mx);
@@ -806,6 +817,7 @@ JNIEXPORT void JNICALL JFN(nativeStart)(JNIEnv *env, jclass cls, jobject activit
   A.bgm_next = (*env)->GetMethodID(env, cls, "bgmNext", "(Ljava/lang/String;)V");
   A.bgm_level = (*env)->GetMethodID(env, cls, "bgmLevel", "(F)V");
   A.fail = (*env)->GetMethodID(env, cls, "fail", "(Ljava/lang/String;)V");
+  A.fail_exit = (*env)->GetMethodID(env, cls, "failExit", "(Ljava/lang/String;)V");
   A.exit_app = (*env)->GetMethodID(env, cls, "exitApp", "()V");
   A.rumble = (*env)->GetMethodID(env, cls, "rumble", "(FF)V");
   A.prefer_refresh = (*env)->GetMethodID(env, cls, "preferRefresh", "(I)V");

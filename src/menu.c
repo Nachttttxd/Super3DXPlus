@@ -2521,6 +2521,7 @@ static int page_rows(menu_state *m, int page, orow r[16]) {
     /* (the name PR 87's: what it does. Issue 57 looked for it as "uncap") */
     r[n++] = (orow){ "MOTION INTERPOLATION", "Uncaps the framerate so the game looks smooth at refresh rates above 60hz.\nAdds one frame of input delay.", OK_SWITCH, &m->smooth_on };
     if (m->fps_row) r[n++] = (orow){ "60 FPS LOCK", "Asks for a 60hz screen - helps on 90/120hz phones with VSync issues (Android 11+)", OK_SWITCH, &m->lock60 };
+    if (m->hq_rows) r[n++] = (orow){ "DYNAMIC RESOLUTION", "Lowers the resolution and effects during a race when the game can't hold 60fps.\nTurn this off if the picture glitches or freezes mid-race.", OK_SWITCH, &m->dyn_res };
     if (m->win_row) r[n++] = (orow){ "BLACK LEVEL", "Adjust the picture if it looks too dark or washed out.", OK_DISPLAY, NULL };
   } else {
     r[n++] = (orow){ "TEXTURES", "How sharp the road and scenery looks in the distance (mipmaps)", OK_MIP, &m->mip };
@@ -8279,7 +8280,7 @@ void menu_init(menu_state *m) {
   m->vol[6] = 3; /* (the traffic a little under the arcade's: its cars' engines, high and close, stood out) */
   m->vol[7] = 5; /* (the tyres' and brakes' squeal: the arcade's) */
   m->ten_beep = 1;
-  m->rum[0] = 8, m->rum[1] = 10, m->rum[2] = 10, m->rum[3] = 5, m->cam_shake = 10, m->smooth_on = 1, m->timer_on = 1, m->vs.timer_on = 1, m->vs.traffic_on = 1, m->vs.density = CAR_DENSITY_ARCADE, m->rev_tone_on = 1, m->orvis_on = 1, m->trail_on = 1, m->key_alpha = 10;
+  m->rum[0] = 8, m->rum[1] = 10, m->rum[2] = 10, m->rum[3] = 5, m->cam_shake = 10, m->smooth_on = 1, m->timer_on = 1, m->vs.timer_on = 1, m->vs.traffic_on = 1, m->vs.density = CAR_DENSITY_ARCADE, m->rev_tone_on = 1, m->orvis_on = 1, m->dyn_res = 1, m->trail_on = 1, m->key_alpha = 10;
   m->fog_lv = MENU_FOG_ARCADE, m->blur_pct = 10, m->roof_fov = 0, m->glow_on = 1; /* (FOG, SPEED BLUR, BUMPER CAMERA FOV: the arcade's) */
   m->mip = 2;
   /* (the SSAO off: its 20 ms on the Mi 6 cost the 60 fps) */

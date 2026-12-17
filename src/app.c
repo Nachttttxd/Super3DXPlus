@@ -288,6 +288,8 @@ static struct {
   /* render_hq's governor: a window's frames, those that missed; the level, the lowest it
    * may go back up to, the frames since it last went up */
   int gov_frames, gov_slow, gov_level, gov_floor, gov_since_up;
+  int gov_fixed; /* the level stays (app_gpu_lost) */
+  int gov_off;   /* DYNAMIC RESOLUTION off, as hq_apply last had it */
   double present_ms; /* the last frame's wait in presentRenderbuffer (app_frame_done) */
   double seg[8];     /* the race frame's render, by part (perf_frame) */
   int race_frames; /* frames since the race started */
@@ -459,6 +461,36 @@ static void perf_file(void) {
   if (!G.perf) G.perf = fopen("/tmp/wmmt_perf.log", "a");
 }
 
+/* The GPU lost mid-race (Android; a phone's driver that gives up, issue 117): it came right after the 3D's size changed to keep the frame rate, so the
+ * next start draws at that level from the beginning and stays on it. save_dir/gpu_lost: the version and the level. Another version starts afresh;
+ * lost again, it goes lower still. */
+void app_gpu_lost(void) {
+  char path[1200];
+  int level = G.gov_level + (G.gov_fixed ? 2 : 0);
+  level = level < 2 ? 2 : level > 9 ? 9 : level;
+  snprintf(path, sizeof path, "%s/gpu_lost", G.save_dir);
+  FILE *f = fopen(path, "w");
+  if (f) fprintf(f, "%s %d\n", PORT_VERSION, level), fclose(f);
+  fprintf(stderr, "the GPU was lost at render_hq level %d (race %.1f s): level %d, fixed, from the next start\n", G.gov_level, (double)G.race_time, level);
+  if (G.perf) fflush(G.perf);
+}
+
+static void gpu_lost_load(void) {
+  char path[1200], ver[32];
+  int level;
+  snprintf(path, sizeof path, "%s/gpu_lost", G.save_dir);
+  FILE *f = fopen(path, "r");
+  if (!f) return;
+  int n = fscanf(f, "%31s %d", ver, &level);
+  fclose(f);
+  if (n != 2 || strcmp(ver, PORT_VERSION)) {
+    remove(path);
+    return;
+  }
+  G.gov_level = G.gov_floor = render_hq_level(level), G.gov_fixed = 1;
+  fprintf(stderr, "render_hq: level %d, fixed (the GPU was lost in an earlier run: %s)\n", G.gov_level, path);
+}
+
 /* how much of the course the menus left cold (wpk_prewarm) */
 static int cold_chunks(void) {
   int cold = 0;
@@ -504,14 +536,20 @@ static void perf_frame(float dt, int steps, double phys, double render, int warm
   { /* test: MT3DX_HQ_STEP=<s>:<level> render_hq's level set at the race's second s, as the frame rate's governor would (what changes with it) */
     static float at = -2.0f;
     static int lv;
-    if (at == -2.0f) at = getenv("MT3DX_HQ_STEP") && sscanf(getenv("MT3DX_HQ_STEP"), "%f:%d", &at, &lv) == 2 ? at : -1.0f;
+    static const char *next; /* (more of them after commas) */
+    if (at == -2.0f) at = -1.0f, next = getenv("MT3DX_HQ_STEP");
+    if (at < 0.0f && next && *next) {
+      if (sscanf(next, "%f:%d", &at, &lv) != 2) at = -1.0f;
+      next = strchr(next, ',');
+      if (next) next++;
+    }
     if (at >= 0.0f && G.race_time >= at) {
       G.gov_level = G.gov_floor = render_hq_level(lv);
       fprintf(stderr, "test: render_hq level %d at %.1f s\n", G.gov_level, (double)G.race_time);
       at = -1.0f;
     }
   }
-  if (G.console) {
+  if (G.console && !G.gov_fixed && !G.gov_off) {
     G.gov_slow += dt > 1.25f / 60.0f && !rp->new_chunks && !warmed;
     if (G.gov_since_up) G.gov_since_up++; /* (0: never went up) */
     int window = G.gov_slow ? 120 : 1200, level = G.gov_level;
@@ -1494,6 +1532,12 @@ static void hq_apply(void) {
     render_hq_options(bloom, ssao, env & 1, env >> 1);
     G.hq_bloom = bloom, G.hq_ssao = ssao, G.hq_env = env;
   }
+  if (G.gov_off != !G.menu.dyn_res) { /* (off: back to what the settings ask, and no steps from there; a GPU lost before keeps its level) */
+    G.gov_off = !G.menu.dyn_res;
+    G.gov_frames = G.gov_slow = G.gov_since_up = 0;
+    if (G.gov_off && !G.gov_fixed && G.gov_level) G.gov_level = G.gov_floor = render_hq_level(0);
+    fprintf(stderr, "render_hq: dynamic resolution %s, level %d\n", G.gov_off ? "off" : "on", G.gov_level);
+  }
   if (G.menu.hd_tex != G.hd_maps) {
     G.hd_maps = G.menu.hd_tex;
     G.hd_reload = 1, G.extras_city = -1; /* (menu_frame opens them again) */
@@ -1628,6 +1672,8 @@ static int options_load(void) {
   int vr[3]; /* (the versus lobby's GAME SETTINGS but GO ALL OUT, after it: TIME LIMIT, TRAFFIC, TRAFFIC DENSITY) */
   if (n >= 3 && fscanf(f, " vsrules %d %d %d", &vr[0], &vr[1], &vr[2]) == 3)
     G.menu.vs.timer_on = vr[0] != 0, G.menu.vs.traffic_on = vr[1] != 0, G.menu.vs.density = vr[2] >= 0 && vr[2] < CAR_DENSITIES ? vr[2] : CAR_DENSITY_ARCADE;
+  int dr = 1; /* (DYNAMIC RESOLUTION, after it: on unless the file says otherwise) */
+  if (n >= 3 && fscanf(f, " dynres %d", &dr) == 1) G.menu.dyn_res = dr != 0;
   fclose(f);
   if (n < 3) return 0;
   G.menu.aa_mode = have_g2 && g2[0] >= 0 && g2[0] <= 2 ? g2[0] : hq[5] ? 2 : 1;
@@ -1646,8 +1692,8 @@ static int options_load(void) {
 }
 
 static void options_save(void) {
-  static int last[107] = { -1 };
-  int now[107] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
+  static int last[108] = { -1 };
+  int now[108] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
                   G.menu.bm_on, G.menu.hd_tex, G.menu.bloom_on, G.menu.ssao_on, G.menu.wet_on, G.menu.paint_on,
                   G.menu.aa4, G.menu.hires };
   for (int g = 0; g < 3; ++g)
@@ -1683,6 +1729,7 @@ static void options_save(void) {
   now[96] = G.menu.fog_lv, now[97] = G.menu.blur_pct, now[98] = G.menu.roof_fov, now[99] = G.menu.glow_on, now[100] = G.menu.bm_far, now[101] = G.menu.orvis_on, now[102] = G.menu.all_out,
   now[103] = G.menu.menu_music;
   now[104] = G.menu.vs.timer_on, now[105] = G.menu.vs.traffic_on, now[106] = G.menu.vs.density;
+  now[107] = G.menu.dyn_res;
   now[12] = G.menu.aa_mode == 2; /* (the option line's 4X, as it was) */
   if (G.options_global && !memcmp(now, last, sizeof now)) return;
   char path[1100];
@@ -1740,6 +1787,7 @@ static void options_save(void) {
   fprintf(f, "allout %d\n", now[102]);
   fprintf(f, "menumusic %d\n", now[103]);
   fprintf(f, "vsrules %d %d %d\n", now[104], now[105], now[106]);
+  fprintf(f, "dynres %d\n", now[107]);
   fclose(f);
   memcpy(last, now, sizeof last);
   G.options_global = 1;
@@ -2339,6 +2387,7 @@ int app_init(const char *data_dir, int fb_width, int fb_height, float screen_w, 
      * 20 ms on the Mi 6 cost the 60 fps; hq_apply) */
     snprintf(path, sizeof path, "%s/ssao_on", G.data_dir);
     if (access(path, F_OK) == 0) render_ssao(1.0f), G.hq_ssao_made = 1;
+    gpu_lost_load();
     if (getenv("WMMT_HQ_LEVEL")) G.gov_level = G.gov_floor = render_hq_level(atoi(getenv("WMMT_HQ_LEVEL")));
   }
   /* what a texture's or a buffer's first draw costs on this GPU, each way, for perf.log */

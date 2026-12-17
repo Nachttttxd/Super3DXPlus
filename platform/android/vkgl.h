@@ -37,6 +37,7 @@ void vkgl_release_surface(void); /* the window going away: the swapchain and sur
 void vkgl_screen_size(int *w, int *h);
 /* the frame to the GPU and the screen: 0, 1 if the swapchain needs making again, -1 lost */
 int vkgl_present(void);
+int vkgl_lost(void); /* 1 once the GPU was lost (the driver gave up): nothing more will be drawn */
 void vkgl_thread_loader(void); /* this thread is the loading one */
 void vkgl_pipeline_cache_file(const char *path); /* where the pipelines are kept between runs */
 void vkgl_pipeline_cache_save(void);

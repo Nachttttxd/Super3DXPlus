@@ -421,6 +421,8 @@ static struct {
   int w, h, deep; /* deep: RGBA8 (sharpening: 16 bits' steps would show), else RGB565 */
   GLint screen; /* the framebuffer to put the frame on */
   int out_w, out_h; /* its size (render_hq's frame is scaled up to it) */
+  int drawn;   /* tex holds a frame (render_hq's: the next one reflects it) */
+  GLuint kept; /* the last frame in the size before, reflected by the first frame in the new one, whose own texture has nothing in it yet */
   float amount, sharp;
 } blur;
 
@@ -2083,10 +2085,20 @@ int render_blur_begin(float amount, int w, int h) {
     h = (int)((float)h * hq.scale) & ~1;
   }
   int deep = sharp_deep || hq.on ? 1 + hq.on : 0; /* 2: render_hq's format (HQ_FORMATS) */
+  if (blur.kept && blur.drawn) glDeleteTextures(1, &blur.kept), blur.kept = 0; /* (a frame in the new size is there) */
   if (blur.w != w || blur.h != h || (blur.w > 0 && blur.deep != deep)) {
     if (blur.fbo) {
+      /* (a Mali, whose driver lost the GPU right after a mid-race step of the size (issue 117): nothing in flight while they are made again) */
+      static int mali = -1;
+      if (mali < 0) {
+        const char *r = (const char *)glGetString(GL_RENDERER);
+        mali = (r && (strstr(r, "Mali") || strstr(r, "Immortalis"))) || getenv("VKGL_MALI");
+      }
+      if (mali) glFinish();
       glDeleteFramebuffers(1, &blur.fbo);
-      glDeleteTextures(1, &blur.tex);
+      if (hq.on && blur.drawn && !blur.kept) blur.kept = blur.tex;
+      else glDeleteTextures(1, &blur.tex);
+      blur.drawn = 0;
       glDeleteRenderbuffers(1, &blur.depth);
     }
     glGenTextures(1, &blur.tex);
@@ -2136,16 +2148,17 @@ int render_blur_begin(float amount, int w, int h) {
   glGetIntegerv(GL_FRAMEBUFFER_BINDING, &blur.screen);
   glBindFramebuffer(GL_FRAMEBUFFER, !hq.on ? blur.fbo : hq.msrt ? hq.rt_fbo : hq.ms_fbo);
   blur.amount = amount > 1.0f ? 1.0f : amount < 0.0f ? 0.0f : amount;
+  const GLuint last = blur.kept ? blur.kept : blur.tex;
   if (hq.on && frame_env && HQ_LEVEL[hq.level].env && (hq.opt_paint || hq.opt_wet)) { /* the last frame for the paint and the wet road */
     glActiveTexture(GL_TEXTURE0 + FRAME_UNIT);
-    glBindTexture(GL_TEXTURE_2D, blur.tex);
+    glBindTexture(GL_TEXTURE_2D, last);
     glActiveTexture(GL_TEXTURE0);
     frame_k = hq.opt_paint ? 0.9f : 0.0f;
     frame_wet = hq.opt_wet;
   }
   if (hq.on) { /* the last frame as the cars' environment */
     glActiveTexture(GL_TEXTURE0 + OVER_UNIT);
-    glBindTexture(GL_TEXTURE_2D, blur.tex);
+    glBindTexture(GL_TEXTURE_2D, last);
     glActiveTexture(GL_TEXTURE0);
   }
   return 1;
@@ -2162,6 +2175,7 @@ void render_blur_end(void) {
 #endif
   frame_k = 0;
   frame_wet = 0;
+  blur.drawn = 1;
   if (hq.on && hq.msrt) {
     /* the depth not stored (unless it is render_ssao's), then this frame's texture blur's */
     if (hq.invalidate && hq.rt_depth) {

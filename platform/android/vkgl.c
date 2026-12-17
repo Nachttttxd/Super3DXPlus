@@ -83,9 +83,18 @@ static void slow_said(double t0, const char *fmt, ...) {
   logf_("slow: %s, %.0f ms%s", what, ms, n == 400 ? " (no more of these)" : "");
 }
 
+/* the GPU lost (VK_ERROR_DEVICE_LOST: a fault in the driver or on the GPU, nothing more is drawn until the app starts again): said once, and the
+ * player closes with a message (vkgl_lost) rather than hold its last picture while the sound goes on (issue 117) */
+static int gpu_lost;
+static void lost_check(VkResult r) {
+  if (r == VK_ERROR_DEVICE_LOST && !__atomic_exchange_n(&gpu_lost, 1, __ATOMIC_ACQ_REL)) logf_("the GPU was lost: nothing more can be drawn");
+}
+int vkgl_lost(void) { return __atomic_load_n(&gpu_lost, __ATOMIC_ACQUIRE); }
+
 #define VKCHECK(x)                                                         \
   do {                                                                     \
     VkResult r_ = (x);                                                     \
+    lost_check(r_);                                                        \
     if (r_ != VK_SUCCESS) logf_("%s failed: %d (line %d)", #x, r_, __LINE__); \
   } while (0)
 
@@ -387,6 +396,12 @@ static vimg *image_new(VkFormat fmt, int w, int h, int levels, int layers, int s
   im->aspect = is_depth(fmt) ? VK_IMAGE_ASPECT_DEPTH_BIT | (has_stencil(fmt) ? VK_IMAGE_ASPECT_STENCIL_BIT : 0)
                              : VK_IMAGE_ASPECT_COLOR_BIT;
   int comp = fmt >= VK_FORMAT_BC1_RGB_UNORM_BLOCK && fmt <= VK_FORMAT_ASTC_12x12_SRGB_BLOCK;
+  /* (a texture that can be rendered to, if this GPU draws into its format at all: many read 4444 and do not draw it, and asking for an image
+   * with a use its format lacks is undefined) */
+  VkFormatProperties fp;
+  vkGetPhysicalDeviceFormatProperties(D.pd, fmt, &fp);
+  int draws = !comp && layers == 1 &&
+              (!sampled || (fp.optimalTilingFeatures & (is_depth(fmt) ? VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT)));
   VkImageCreateInfo ci = { VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
   ci.flags = layers == 6 ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
   ci.imageType = VK_IMAGE_TYPE_2D;
@@ -399,7 +414,7 @@ static vimg *image_new(VkFormat fmt, int w, int h, int levels, int layers, int s
   VkImageUsageFlags att = is_depth(fmt) ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
   if (sampled) {
     ci.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    if (!comp && layers == 1) ci.usage |= att;
+    if (draws) ci.usage |= att;
   } else if (transient && D.lazy_type != ~0u) {
     ci.usage = att | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
   } else {
@@ -434,7 +449,7 @@ static vimg *image_new(VkFormat fmt, int w, int h, int levels, int layers, int s
     im->view_levels = 1;
     im->view = view_new(im, 1, 1);
   }
-  if (!comp && layers == 1) im->att = view_new(im, 0, 1);
+  if (draws) im->att = view_new(im, 0, 1);
   slow_said(t0, "image %d x %d, format %d, %d samples%s", w, h, fmt, samples, im->transient ? ", lazy" : "");
   return im;
 }
@@ -2739,6 +2754,7 @@ static int acquire(void) {
   VkResult r = vkAcquireNextImageKHR(D.dev, S.chain, UINT64_MAX, RP_F->acquire, VK_NULL_HANDLE, &S.cur);
   slow_said(t0, "acquire of a screen image");
   if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) {
+    lost_check(r);
     S_out_of_date = 1;
     return 0;
   }
@@ -3023,6 +3039,7 @@ static int present_now(vframe *f) {
     VkResult pr = vkQueuePresentKHR(D.q, &pi);
     pthread_mutex_unlock(&D.qlock);
     slow_said(t0, "present");
+    lost_check(pr);
     if (pr == VK_ERROR_OUT_OF_DATE_KHR) r = 1;
     else if (pr != VK_SUCCESS && pr != VK_SUBOPTIMAL_KHR) r = -1;
   }
@@ -3565,7 +3582,10 @@ int vkgl_create(const char *const *inst_ext, int n_ext) {
              ? VK_FORMAT_D24_UNORM_S8_UINT : VK_FORMAT_D32_SFLOAT_S8_UINT;
   VkSampleCountFlags sc = D.props.limits.framebufferColorSampleCounts & D.props.limits.framebufferDepthSampleCounts;
   D.max_samples = sc & VK_SAMPLE_COUNT_4_BIT ? 4 : sc & VK_SAMPLE_COUNT_2_BIT ? 2 : 1;
-  D.lazy_type = mem_type(~0u, VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT, 0);
+  /* (a Mali backs lazily allocated memory page by page as the GPU faults on it. The multisampled buffers are stored and loaded within a frame (the neon
+   * glow drawn between two passes of the scene), so it all gets backed anyway, and a Mali-G610 lost the GPU right after they were made again
+   * mid-race (issue 117): plain memory there. VKGL_MALI=1: as on a Mali, for tests) */
+  D.lazy_type = D.props.vendorID == 0x13B5 || getenv("VKGL_MALI") ? ~0u : mem_type(~0u, VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT, 0);
   /* (a vec3 attribute read as four: the fourth is the next 2 bytes of the vertex, unused) */
   for (int i = 1; i < N_VFMT; ++i) {
     vfmt_dev[i] = VFMT[i];

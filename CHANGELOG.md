@@ -2,6 +2,16 @@
 
 What Super3DX+ adds or changes compared with [Re3DX+](NOTICE.md). Longer explanations are in `docs/`.
 
+## Unreleased
+
+**Versus: protocol 176, as 1.2.4.** **Updating:** builds the game only.
+
+- **Android: a race that hangs while the music goes on (issue 117).** On a Mali-G610 the driver lost the GPU right after the game lowered its 3D resolution mid-race to keep the frame rate, and the last picture stayed up. The cause inside the driver is not known and no Mali phone was at hand, so this takes away what is suspect there: on Mali GPUs the multisampled buffers no longer use memory the GPU has to ask for as it draws, and the GPU finishes its work before the 3D's buffers are made again.
+- **Android: a lost GPU closes the game with a message** instead of leaving it hanging. The next start (until the next version) keeps the 3D at one resolution from the beginning, so it never changes in a race (`gpu_lost` in the game's folder; delete it to go back).
+- **Android: the car no longer flashes when the 3D resolution changes mid-race.** The paint, the glass and the wet road reflect the last frame, and the first frame in a new size had an empty texture to reflect: whatever the GPU's memory held, coloured noise on an Adreno. That frame now reflects the last one in the old size.
+- **Android: DYNAMIC RESOLUTION (DISPLAY).** Off keeps the 3D at what the settings ask for through the race, whatever the frame rate. On by default, as before. Kept in the options file's `dynres` line.
+- **Android: 16-bit textures asked for a use some GPUs do not have for them** (found with Vulkan's validation layer; drivers let it by).
+
 ## 1.2.4
 
 **Versus: protocol 176** (the host's GAME SETTINGS travel with its start): it does not race 1.2.3 or older. **Updating:** no full conversion from 1.2.0 or newer: the setup's update builds the game, redoes the menu_extra.bin and HUD steps and converts four music tracks (seconds each).

@@ -675,6 +675,15 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     });
   }
 
+  /* a message, and the game closed after it (the GPU lost: nothing is drawn any more) */
+  void failExit(final String msg) {
+    runOnUiThread(() -> {
+      if (bgm != null) bgm.pause();
+      new android.app.AlertDialog.Builder(this).setTitle("Super3DX+").setMessage(msg).setCancelable(false)
+        .setPositiveButton("OK", (d, w) -> exitApp()).show();
+    });
+  }
+
   void fail(final String msg) {
     runOnUiThread(() -> new android.app.AlertDialog.Builder(this).setTitle("WMMT3DX").setMessage(msg)
         .setPositiveButton("OK", null).show());

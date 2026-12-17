@@ -6,6 +6,7 @@
 /* Before app_init: a writable folder for the player's files (records, garage, the last time
  * zone, perf.log) when data_dir is read-only, as the app bundle of an .ipa install. */
 void app_save_dir(const char *dir);
+void app_gpu_lost(void); /* the GPU was lost (Android): remembered, so that the next start keeps the 3D at one size (app.c) */
 /* Before app_init on a screen wider than 4:3 (an iPhone's 3:2): the 1024x768 layout in its
  * middle, edge layout px more on each side; the race's touch keys key_k times as big. It also
  * turns on the iPhone's cuts. Touches then come in the layout's px (x from -edge). */
