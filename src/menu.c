@@ -12117,6 +12117,14 @@ static void srv_url(const char *in, char *out, size_t n) {
   }
   size_t len = strlen(out);
   while (len && out[len - 1] == '/') out[--len] = 0; /* (no trailing slash) */
+  /* the scheme and the host in small letters (the keyboard has capitals only; the saved list (app.c) takes http:// and https:// as written, and
+   * names are the same either way); a path after them as typed */
+  char *p = strstr(out, "://");
+  if (p) {
+    char *h = p + 3;
+    for (char *c = out; *c && (c < h || *c != '/'); ++c)
+      if (*c >= 'A' && *c <= 'Z') *c = (char)(*c - 'A' + 'a');
+  }
 }
 
 static void servers_add_step(menu_state *m, const menu_in *in) {

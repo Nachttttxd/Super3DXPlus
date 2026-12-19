@@ -264,8 +264,8 @@ def vs_words(tg, title, sub, font):
     big = Image.new("RGBA", (tg.size[0] * SS, tg.size[1] * SS), (0, 0, 0, 0))
     lines = title.split("\n")
     f = min((vsdiscs.fit_font(font, l, 44 * SS, 176 * SS) for l in lines), key=lambda f: f.size)
-    lh = f.size * 1.05
-    top = 140 * SS - (lh * len(lines) + (30 * SS if sub else 0)) / 2
+    lh = f.size * 0.87  # (the lines close together and the block on the disc's middle: the user's mockup of Dec 19)
+    top = 128 * SS - (lh * len(lines) + (30 * SS if sub else 0)) / 2
     for i, l in enumerate(lines):
         vsdiscs.text_edge(big, (128 * SS, top + lh * (i + 0.5)), l, f, width=int(2.5 * SS))
     if sub:

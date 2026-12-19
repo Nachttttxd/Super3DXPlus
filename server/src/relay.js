@@ -82,13 +82,15 @@ export function relayBlock(env, s) {
 }
 
 async function body(req) {
+  if (Number(req.headers.get("content-length") || 0) > 512) fail(413, "too big");
   const t = await req.text();
   if (t.length > 512) fail(413, "too big");
+  let v;
   try {
-    return JSON.parse(t);
-  } catch {
-    fail(400, "bad JSON");
-  }
+    v = JSON.parse(t);
+  } catch {}
+  if (!v || typeof v !== "object") fail(400, "bad JSON"); // (null, a number, a string: not a call)
+  return v;
 }
 function addr(b, env) {
   const ip = String(b.ip || ""),

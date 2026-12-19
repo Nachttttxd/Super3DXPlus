@@ -173,6 +173,11 @@ int lobby_poll(lobby_row *rows, int *n, char code[24], char why[48]) {
   /* the list */
   const char *e = body + len, *p = strstr(body, "\"lobbies\"");
   *n = 0;
+  if (!p) { /* (not the server's list: a Wi-Fi sign-in page, a proxy's error page; said as such, not as an empty list) */
+    snprintf(why, 48, "THE SERVER'S ANSWER WAS NOT A LIST");
+    fprintf(stderr, "lobby: the list failed (the answer was not a list, %u bytes)\n", (unsigned)len);
+    return LOBBY_FAILED;
+  }
   while (p && *n < LOBBY_MAX && (p = memchr(p, '{', (size_t)(e - p))) != NULL) {
     const char *end = memchr(p, '}', (size_t)(e - p));
     if (!end) break;

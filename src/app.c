@@ -1905,6 +1905,7 @@ static int garage_unknown(const char *line, const char *label) {
   return 1;
 }
 
+static void garage_keys_load(void);
 static void garage_load(void) {
   char path[1100], line[256], label[200];
   free(GARAGE_KEPT), GARAGE_KEPT = NULL, GARAGE_KEPT_LEN = 0, GARAGE_KEPT_OWN = 0;
@@ -2135,12 +2136,66 @@ static void garage_load(void) {
     }
     if (!marked[mk][sl] && G.menu.dress_lv[mk][sl] < 63) G.menu.dress_lv[mk][sl] = 63, G.menu.garage_changed = 1;
   }
+  garage_keys_load();
   /* the cars' own names: a car from before them is called by the player's name, and */
   for (int k = 0; k < G.menu.n_own; ++k)
     if (G.menu.own[k].name[0] < 0) memcpy(G.menu.own[k].name, G.menu.name, sizeof G.menu.own[k].name);
   menu_own_sort(&G.menu);
   /* (a garage from before the classes: each car's from its results) */
   menu_class_update(&G.menu);
+}
+
+/* The cards' online keys are in the garage (ckey lines) and also in garage<n>.keys, with each card's birth time: a build from before the online
+ * services (1.2.4 and older) writes the garage without the lines it does not know, so going back to one and racing would drop every key, and the
+ * cards would come back to the servers as new players (their crowns, ghosts and name gone). That file it never touches; a card without a key in
+ * the garage takes its own back from there (the same car AND the same birth: a card deleted and bought again is a new card). */
+static void garage_keys_path(char *path, size_t n) { snprintf(path, n, "%s/garage%d.keys", G.save_dir, G.menu.save_slot); }
+static void garage_keys_load(void) {
+  char path[1100], line[400], hx[72], label[200];
+  long long born;
+  if (!G.menu.save_slot) return;
+  garage_keys_path(path, sizeof path);
+  FILE *f = fopen(path, "r");
+  if (!f) return;
+  int back = 0;
+  while (fgets(line, sizeof line, f)) {
+    if (sscanf(line, "key %64s %lld %199[^\n]", hx, &born, label) != 3 || strlen(hx) != 64) continue;
+    int mk, c, sl;
+    if (!car_by_label(label, &mk, &c, &sl)) continue;
+    const int k = menu_own_find(&G.menu, mk, c, (sl - c) / MENU_GARAGE_CARS);
+    if (k < 0 || G.menu.own[k].has_key || G.menu.own[k].born != born) continue;
+    if (cardkey_unhex(hx, G.menu.own[k].key)) G.menu.own[k].has_key = 1, ++back, G.menu.garage_changed = 1;
+  }
+  fclose(f);
+  if (back) fprintf(stderr, "garage%d: %d card key(s) taken back from garage%d.keys (the garage was written by an older build)\n", G.menu.save_slot, back, G.menu.save_slot);
+}
+static void garage_keys_save(void) {
+  char path[1100], tmp[1110];
+  int any = 0;
+  for (int k = 0; k < G.menu.n_own; ++k) any |= G.menu.own[k].has_key;
+  if (!any || !G.menu.save_slot) return; /* (no key yet: nothing to keep; an old file stays, matched by birth) */
+  garage_keys_path(path, sizeof path);
+  snprintf(tmp, sizeof tmp, "%s.tmp", path);
+  FILE *f = fopen(tmp, "w");
+  if (!f) return;
+  for (int k = 0; k < G.menu.n_own; ++k) {
+    const menu_own *o = &G.menu.own[k];
+    if (!o->has_key) continue;
+    char lb[220], hx[65];
+    const char *label = card_label(o, lb, sizeof lb);
+    cardkey_hex(o->key, 32, hx);
+    fprintf(f, "key %s %lld %s\n", hx, o->born, label);
+  }
+  int bad = fflush(f) != 0 || ferror(f);
+  bad |= fclose(f) != 0;
+  if (bad) {
+    remove(tmp);
+    return;
+  }
+#ifdef _WIN32
+  remove(path);
+#endif
+  rename(tmp, path);
 }
 
 /* The garage file is written whole to garage<n>.tmp, checked, and moved over the old one; the file it replaces is kept as
@@ -2260,6 +2315,7 @@ static void garage_save(void) {
   remove(path); /* (Windows' rename does not replace) */
 #endif
   if (rename(tmp, path) != 0) fprintf(stderr, "garage%d: could not move the new file in\n", G.menu.save_slot);
+  garage_keys_save();
 }
 
 /* ---- the port's saves (menu.c's SAVE DATA screen): save n (1..MENU_SAVES) is
@@ -2353,6 +2409,11 @@ static void save_erase(int n) {
   for (int i = 0; i < 2; ++i) {
     char path[1100];
     snprintf(path, sizeof path, "%s/%s%d", G.save_dir, WHAT[i], n);
+    remove(path);
+  }
+  { /* (and its cards' online keys) */
+    char path[1100];
+    snprintf(path, sizeof path, "%s/garage%d.keys", G.save_dir, n);
     remove(path);
   }
   { /* (and the bests in the records folder) */
@@ -4907,10 +4968,11 @@ static void gate_frame(void) {
   const int r = http_poll(GATE_SLOT, &st, &body, NULL);
   if (r == 0) return;
   asked = 0, next = t + 120.0;
-  http_drop(GATE_SLOT);
-  if (r != 1 || st != 200 || !body) return; /* (no answer: the services find out themselves) */
-  const char *d = strstr(body, "\"disabled\":"), *mb = strstr(body, "\"min_build\":");
+  const int ok = r == 1 && st == 200 && body;
+  const char *d = ok ? strstr(body, "\"disabled\":") : NULL, *mb = ok ? strstr(body, "\"min_build\":") : NULL;
   const int off = d && !strncmp(d + 11, "true", 4), min = mb ? atoi(mb + 12) : 0;
+  http_drop(GATE_SLOT); /* (only now: the answer is the request's, freed with it) */
+  if (!ok) return; /* (no answer: the services find out themselves) */
   gate_set(off ? MENU_GATE_DISABLED : min > VS_BUILD ? MENU_GATE_OUTDATED : MENU_GATE_NONE, off ? 0 : min);
 }
 
@@ -5132,7 +5194,9 @@ static void vs_traverse_frame(void) {
       lan_at = now;
       if (nat_local_ip(lan) != 0) lan[0] = 0;
     }
-    if (key[0] && m->vs.state == MENU_VS_LOBBY && m->vs.n < NET_PLAYERS && vs_host_mapped(mip, &mport)) punch_host(key, mip, mport, lan, vs_host_port());
+    /* (in the lobby, and through the host's own PRACTICE, where the lobby goes on and the game stays in the server browser: a joiner behind a carrier's NAT,
+     * or joining one, gets in only through the server, which forgot the game when it was let go at PRACTICE's start) */
+    if (key[0] && (m->vs.state == MENU_VS_LOBBY || m->vs.practice) && m->vs.n < NET_PLAYERS && vs_host_mapped(mip, &mport)) punch_host(key, mip, mport, lan, vs_host_port());
     else punch_unhost();
     char jip[16];
     int jport;

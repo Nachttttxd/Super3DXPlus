@@ -179,10 +179,15 @@ async function inflate(z, max) {
   const s = new Blob([z]).stream().pipeThrough(new DecompressionStream("deflate")); // (zlib's format)
   const out = [];
   let n = 0;
-  for await (const part of s) {
-    n += part.length;
-    if (n > max) fail(400, "run too long");
-    out.push(part);
+  try {
+    for await (const part of s) {
+      n += part.length;
+      if (n > max) fail(400, "run too long");
+      out.push(part);
+    }
+  } catch (e) {
+    if (e instanceof Answer) throw e;
+    fail(400, "run damaged"); // (not deflate data: the sender's fault, not the server's)
   }
   const b = new Uint8Array(n);
   let at = 0;
@@ -578,12 +583,7 @@ async function taPut(req, env, card) {
   let cut = b.indexOf(0);
   const hasRun = cut >= 0;
   if (!hasRun) cut = b.length;
-  let g;
-  try {
-    g = JSON.parse(new TextDecoder().decode(b.subarray(0, cut)));
-  } catch {
-    fail(400, "bad JSON");
-  }
+  const g = parseJson(b.subarray(0, cut));
   const z = hasRun ? b.subarray(cut + 1) : null;
   const course = int(g.course, 0, COURSES - 1, "course");
   const ms = int(g.ms, 10000, 3600000, "time");
@@ -671,12 +671,7 @@ const ROOM_CODE = /^[0-9A-Za-z.:-]{4,21}$/;
 async function lobbyPut(req, env, card) {
   if (!card.known) fail(403, "say hello first");
   if (card.banned) fail(403, "banned");
-  let b;
-  try {
-    b = JSON.parse(new TextDecoder().decode(await body(req, 2048)));
-  } catch {
-    fail(400, "bad JSON");
-  }
+  const b = parseJson(await body(req, 2048));
   let name = String(b.name || "").trim();
   if (!LOBBY_NAME.test(name)) fail(400, "bad name");
   if (rude(name)) name = "PLAYER"; // (the card's name is looked at too, below: a flagged one shows as PLAYER)

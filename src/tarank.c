@@ -128,7 +128,7 @@ static int parse_all(const char *b, size_t len) {
         char *x;
         long v = strtol(nm, &x, 10);
         if (x == nm) break;
-        r.name[i] = (short)v;
+        r.name[i] = (short)(v >= 0 && v < 256 ? v : -1); /* (namedb.h's NAMEDB_N: a server's answer, not trusted) */
         nm = x;
         while (*nm == ',' || *nm == ' ') ++nm;
       }
