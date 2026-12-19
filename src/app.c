@@ -309,7 +309,8 @@ static struct {
    * may go back up to, the frames since it last went up */
   int gov_frames, gov_slow, gov_level, gov_floor, gov_since_up;
   int gov_fixed; /* the level stays (app_gpu_lost) */
-  int gov_mali;  /* a Mali: no steps in a race (issue 117: its driver lost the GPU right after one; MT3DX_MALI_STEPS=1 allows them) */
+  int gov_mali;  /* a Mali: no size steps in a race, only effects (issue 117: its driver lost the GPU right after one; MT3DX_MALI_STEPS=1 allows them) */
+  int gov_fx;    /* render_hq_fixed as hq_apply last set it (a Mali, or DYNAMIC RESOLUTION off) */
   int gov_off;   /* DYNAMIC RESOLUTION off, as hq_apply last had it */
   double present_ms; /* the last frame's wait in presentRenderbuffer (app_frame_done) */
   double seg[8];     /* the race frame's render, by part (perf_frame) */
@@ -581,14 +582,16 @@ static void perf_frame(float dt, int steps, double phys, double render, int warm
       at = -1.0f;
     }
   }
-  if (G.console && !G.gov_fixed && !G.gov_off && !G.gov_mali) {
-    G.gov_slow += dt > 1.25f / 60.0f && !rp->new_chunks && !warmed;
+  if (G.console && !G.gov_fixed) { /* (render_hq_fixed: effects alone) */
+    static float fake = -1.0f; /* (test: MT3DX_GOV_SLOW=<s> every frame counted slow until the race's second s) */
+    if (fake < 0.0f) fake = getenv("MT3DX_GOV_SLOW") ? (float)atof(getenv("MT3DX_GOV_SLOW")) : 0.0f;
+    G.gov_slow += (dt > 1.25f / 60.0f && !rp->new_chunks && !warmed) || G.race_time < fake;
     if (G.gov_since_up) G.gov_since_up++; /* (0: never went up) */
     int window = G.gov_slow ? 120 : 1200, level = G.gov_level;
     if (++G.gov_frames >= window) {
       if (G.gov_slow > 3) {
-        if (G.gov_since_up && G.gov_since_up < 1800) G.gov_floor = level + 1; /* (it went up too soon) */
-        level++;
+        if (G.gov_since_up && G.gov_since_up < 1800 && level < render_hq_top()) G.gov_floor = level + 1; /* (it went up too soon) */
+        if (level < render_hq_top()) level++;
       } else if (!G.gov_slow && level > G.gov_floor) {
         level--, G.gov_since_up = 1;
       }
@@ -1591,8 +1594,13 @@ static void hq_apply(void) {
   if (G.gov_off != !G.menu.dyn_res) { /* (off: back to what the settings ask, and no steps from there; a GPU lost before keeps its level) */
     G.gov_off = !G.menu.dyn_res;
     G.gov_frames = G.gov_slow = G.gov_since_up = 0;
-    if (G.gov_off && !G.gov_fixed && G.gov_level) G.gov_level = G.gov_floor = render_hq_level(0);
-    fprintf(stderr, "render_hq: dynamic resolution %s, level %d\n", G.gov_off ? "off" : "on", G.gov_level);
+    fprintf(stderr, "render_hq: dynamic resolution %s\n", G.gov_off ? "off" : "on");
+  }
+  if ((G.gov_off || G.gov_mali) != G.gov_fx && !G.gov_fixed) { /* (the size as asked, and the steps give up effects alone; back to level 0) */
+    G.gov_fx = G.gov_off || G.gov_mali;
+    G.gov_level = G.gov_floor = render_hq_fixed(G.gov_fx);
+    G.gov_frames = G.gov_slow = G.gov_since_up = 0;
+    fprintf(stderr, "render_hq: frame rate steps %s\n", G.gov_fx ? "give up effects alone" : "lower the size too");
   }
   if (G.menu.hd_tex != G.hd_maps) {
     G.hd_maps = G.menu.hd_tex;
@@ -8326,7 +8334,7 @@ static void app_frame_body(float dt) {
   if (!movie && G.vs_race) junction_draw(&proj, &view, &G.rp);
   render_blend_pass(0);
   /* the fake bloom (clFlare): the map's flare models blurred and added over the frame, last of the 3D as clGraphicFrame::drawHigh has it */
-  if (G.menu.glow_on) render_flare(&G.track, &vp, c->cam_pos, &G.rp); /* (GRAPHICS > NEON GLOW) */
+  if (G.menu.glow_on && render_hq_glow()) render_flare(&G.track, &vp, c->cam_pos, &G.rp); /* (GRAPHICS > NEON GLOW, unless the frame rate's steps gave it up) */
   SEG_END(SEG_LIGHTS);
   /* the first race frame draws all it can see; after it, whatever the menus left cold that
    * comes into reach, for WARM_MS a frame */

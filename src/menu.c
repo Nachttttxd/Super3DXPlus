@@ -2696,7 +2696,7 @@ static int page_rows(menu_state *m, int page, orow r[16]) {
       r[n++] = (orow){ "SCREEN RESOLUTION", "Draws the whole picture, HUD included, smaller and lets the phone scale it up.\nLower is faster on phones that can't hold 60fps. 100%: the screen's own.", OK_STEP, &m->out_scale, MENU_OUT_SCALES - 1, OUT_NAME };
     }
     if (m->fps_row) r[n++] = (orow){ "60 FPS LOCK", "Asks for a 60hz screen - helps on 90/120hz phones with VSync issues (Android 11+)", OK_SWITCH, &m->lock60 };
-    if (m->hq_rows && m->dynres_row) r[n++] = (orow){ "DYNAMIC RESOLUTION", "Lowers the resolution and effects during a race when the game can't hold 60fps.\nTurn this off if the picture glitches or freezes mid-race.", OK_SWITCH, &m->dyn_res };
+    if (m->hq_rows && m->dynres_row) r[n++] = (orow){ "DYNAMIC RESOLUTION", "Lowers the resolution during a race when the game can't hold 60fps.\nOff keeps the resolution and lowers effects instead.", OK_SWITCH, &m->dyn_res };
     if (m->win_row) r[n++] = (orow){ "BLACK LEVEL", "Adjust the picture if it looks too dark or washed out.", OK_DISPLAY, NULL };
   } else {
     r[n++] = (orow){ "TEXTURES", "How sharp the road and scenery looks in the distance (mipmaps)", OK_MIP, &m->mip };

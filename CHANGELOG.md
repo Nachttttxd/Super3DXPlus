@@ -2,6 +2,11 @@
 
 What Super3DX+ adds or changes compared with [Re3DX+](NOTICE.md). Longer explanations are in `docs/`.
 
+## Unreleased
+
+- **Android: smoother night races on slower phones (issues 133, 135).** When a race can't hold 60 fps, the game now also turns NEON GLOW off for a while. On Mali GPUs, and with DYNAMIC RESOLUTION off, the resolution stays as it is and the game turns effects off one at a time instead (ambient occlusion, NEON GLOW, bloom, reflections), then back on once the frame rate recovers. Before, nothing was lowered there.
+- `tools/perf_summary.py` sums up a perf.log and log.txt for reading an issue's logs.
+
 ## 1.3.0
 
 **Versus: protocol 180** (the story rivals' cars, PRACTICE, passwords and kicks): it does not race 1.2.4 or older. **Updating:** the setup converts the game data in full again, from any earlier version (the time a first setup takes): the turbo gauge, the ghost battle's pictures and the makers' numbers changed, and a whole conversion leaves nothing half updated.

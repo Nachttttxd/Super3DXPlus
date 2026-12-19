@@ -26,6 +26,8 @@ Copy `wrangler.example.toml` to `wrangler.toml` (it is not committed) and choose
 
 It answers at `https://<your-worker-name>.<your account>.workers.dev`. `SERVER_NAME` in `wrangler.toml` is the name the game shows for it.
 
+On the free Workers plan the server stops answering for the rest of the day (UTC) after 100,000 requests. Most of them come from players hosting online versus games while they wait for others to join, then from open lobby browsers; ghost battles and time attack use far fewer. If the requests run high, raise the host poll and the lobby times on the admin page first (Relay tab, Limits), or switch online versus off there for a while: LAN and direct connect keep working.
+
 ## The admin page
 
 Signing in is guarded: 5 wrong keys from one client lock it out for 15 minutes (twice as long each time after, up to a day); 50 wrong keys from everyone in 10 minutes close signing in for 10 minutes; every admin call is limited to 30 a minute per client. Clients are told apart by a keyed hash of their address that changes daily; no address is kept. Locks are in the `admin_fail` table (`DELETE FROM admin_fail` with `wrangler d1 execute --remote` opens it again).

@@ -1579,6 +1579,7 @@ static struct {
   /* render_hq_level's: what has been given up for the frame rate, and as asked: the share
    * of the screen's size the 3D is drawn at, the samples and the bloom */
   int level, samples0;
+  int fixed; /* render_hq_fixed's: the size and samples stay level 0's, and the levels give up effects alone (HQ_FX) */
   float user_scale; /* the RESOLUTION SCALE option's share, on top of the level's */
   float scale, bloom0;
   int opt_bloom, opt_ao, opt_paint, opt_wet; /* render_hq_options' (the settings' switches) */
@@ -2006,12 +2007,19 @@ void render_ssao(float k) {
 }
 
 /* the levels' frame scale, samples (0 as asked), bloom (as asked or none), occlusion, the
- * last frame's reflections */
-static const struct { float scale; int samples, bloom, ao, env; } HQ_LEVEL[HQ_LEVELS_N] = {
-  { 1.0f, 0, 1, 1, 1 },   { 1.0f, 0, 1, 0, 1 },   { 0.9f, 0, 1, 0, 1 },   { 0.84f, 0, 1, 0, 1 },
-  { 0.84f, 2, 1, 0, 1 },  { 0.75f, 2, 1, 0, 1 },  { 0.75f, 2, 0, 0, 1 },  { 0.75f, 2, 0, 0, 0 },
-  { 0.66f, 2, 0, 0, 0 },  { 0.58f, 2, 0, 0, 0 }, /* (a weak GPU's last resorts: a Mali-G52 sat at 38 fps on level 7) */
+ * last frame's reflections, NEON GLOW (as asked or none) */
+typedef struct { float scale; int samples, bloom, ao, env, glow; } hq_level_t;
+static const hq_level_t HQ_LEVEL[HQ_LEVELS_N] = {
+  { 1.0f, 0, 1, 1, 1, 1 },   { 1.0f, 0, 1, 0, 1, 1 },   { 0.9f, 0, 1, 0, 1, 1 },   { 0.84f, 0, 1, 0, 1, 1 },
+  { 0.84f, 2, 1, 0, 1, 1 },  { 0.75f, 2, 1, 0, 1, 1 },  { 0.75f, 2, 0, 0, 1, 0 },  { 0.75f, 2, 0, 0, 0, 0 },
+  { 0.66f, 2, 0, 0, 0, 0 },  { 0.58f, 2, 0, 0, 0, 0 }, /* (a weak GPU's last resorts: a Mali-G52 sat at 38 fps on level 7) */
 };
+/* render_hq_fixed's levels: nothing made again, only passes left out (the occlusion, NEON GLOW, the bloom, the reflections) */
+#define HQ_FX_N 5
+static const hq_level_t HQ_FX[HQ_FX_N] = {
+  { 1.0f, 0, 1, 1, 1, 1 }, { 1.0f, 0, 1, 0, 1, 1 }, { 1.0f, 0, 1, 0, 1, 0 }, { 1.0f, 0, 0, 0, 1, 0 }, { 1.0f, 0, 0, 0, 0, 0 },
+};
+static const hq_level_t *hq_lv(void) { return hq.fixed ? &HQ_FX[hq.level < HQ_FX_N ? hq.level : HQ_FX_N - 1] : &HQ_LEVEL[hq.level]; }
 
 /* a Mali (or VKGL_MALI=1 as one): 1 */
 int render_is_mali(void) {
@@ -2025,18 +2033,30 @@ int render_is_mali(void) {
 
 int render_hq_level(int level) {
   if (!hq.on) return 0;
-  level = level < 0 ? 0 : level >= HQ_LEVELS_N ? HQ_LEVELS_N - 1 : level;
+  const int top = hq.fixed ? HQ_FX_N - 1 : HQ_LEVELS_N - 1;
+  level = level < 0 ? 0 : level > top ? top : level;
   hq.level = level;
-  int samples = HQ_LEVEL[level].samples && HQ_LEVEL[level].samples < hq.samples0 ? HQ_LEVEL[level].samples : hq.samples0;
-  float scale = HQ_LEVEL[level].scale * hq.user_scale;
+  const hq_level_t *l = hq_lv();
+  int samples = l->samples && l->samples < hq.samples0 ? l->samples : hq.samples0;
+  float scale = l->scale * hq.user_scale;
   if (samples != hq.samples || scale != hq.scale) {
     hq.samples = samples;
     hq.scale = scale;
     blur.w = blur.h = 0; /* the targets again, at the new size */
   }
-  hq.bloom = HQ_LEVEL[level].bloom && hq.opt_bloom ? hq.bloom0 : 0.0f;
+  hq.bloom = l->bloom && hq.opt_bloom ? hq.bloom0 : 0.0f;
   return level;
 }
+
+int render_hq_fixed(int on) {
+  if (!hq.on || hq.fixed == !!on) return hq.level;
+  hq.fixed = !!on;
+  return render_hq_level(0);
+}
+
+int render_hq_top(void) { return hq.fixed ? HQ_FX_N - 1 : HQ_LEVELS_N - 1; }
+
+int render_hq_glow(void) { return !hq.on || hq_lv()->glow; }
 
 /* the RESOLUTION SCALE option: the share of the screen's size the 3D is drawn at (0.4 to 1), under the frame rate's own steps */
 void render_hq_scale(float scale) {
@@ -2074,7 +2094,7 @@ static void hq_resolve_bloom(void) {
     fprintf(stderr, "render_hq: %dx%d in %s\n", blur.w, blur.h, names[hq.fmt]);
     hq_said = 1;
   }
-  int ao = hq.ssao_ok && hq.view_set && HQ_LEVEL[hq.level].ao && hq.opt_ao;
+  int ao = hq.ssao_ok && hq.view_set && hq_lv()->ao && hq.opt_ao;
   if (!hq.msrt) {
     glBindFramebuffer(GL_READ_FRAMEBUFFER_, hq.ms_fbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER_, blur.fbo);
@@ -2205,12 +2225,16 @@ int render_blur_begin(float amount, int w, int h) {
   glBindFramebuffer(GL_FRAMEBUFFER, !hq.on ? blur.fbo : hq.msrt ? hq.rt_fbo : hq.ms_fbo);
   blur.amount = amount > 1.0f ? 1.0f : amount < 0.0f ? 0.0f : amount;
   const GLuint last = blur.kept ? blur.kept : blur.tex;
-  if (hq.on && frame_env && HQ_LEVEL[hq.level].env && (hq.opt_paint || hq.opt_wet)) { /* the last frame for the paint and the wet road */
+  if (hq.on && frame_env && hq_lv()->env && (hq.opt_paint || hq.opt_wet)) { /* the last frame for the paint and the wet road */
     glActiveTexture(GL_TEXTURE0 + FRAME_UNIT);
     glBindTexture(GL_TEXTURE_2D, last);
     glActiveTexture(GL_TEXTURE0);
     frame_k = hq.opt_paint ? 0.9f : 0.0f;
     frame_wet = hq.opt_wet;
+  } else if (hq.on && frame_env) { /* (the reflections given up: not the last frame's texture left bound there, stale or being drawn to) */
+    glActiveTexture(GL_TEXTURE0 + FRAME_UNIT);
+    glBindTexture(GL_TEXTURE_2D, white_tex);
+    glActiveTexture(GL_TEXTURE0);
   }
   if (hq.on) { /* the last frame as the cars' environment */
     glActiveTexture(GL_TEXTURE0 + OVER_UNIT);

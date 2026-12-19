@@ -357,6 +357,11 @@ void render_hq_blits(void);
  * ambient occlusion; the 3D at 90%, then 84% of the screen's size; 2x multisampling; 75%;
  * no bloom; no reflections of the last frame); the level set. */
 int render_hq_level(int level);
+/* 1: the 3D's size and samples stay as asked whatever the level (a Mali, or DYNAMIC RESOLUTION off), and the levels 0 to 4 give up
+ * passes alone: the occlusion, NEON GLOW, the bloom, the reflections; nothing is made again. Back to level 0; the level set. */
+int render_hq_fixed(int on);
+int render_hq_top(void);  /* the highest level, as render_hq_fixed has it */
+int render_hq_glow(void); /* NEON GLOW at this level (1 without render_hq) */
 int render_is_mali(void);
 #define RENDER_CAGE_COLORS 10 /* the roll cage's colours: the body's, black, gray, white, red, orange, yellow, green, light teal, light purple (extrapack.py's names) */ /* a Mali GPU (VKGL_MALI=1: as one): 1 */
 /* The settings' switches for render_hq (each 1 on, as render_hq starts): the bloom, the

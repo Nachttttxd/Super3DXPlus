@@ -136,5 +136,6 @@ Worker: set `S3DX_URL`.
 - **The relay's monthly traffic.** It isn't watched: a self-hosted relay's traffic is your own. Use coturn's own quotas (`total-quota`, `max-bps`).
 - **The game asks Cloudflare's STUN server** for its address while hole punching, whatever server it uses. A STUN server of your own would need
   a game setting.
-- **One database connection.** Every request takes its turn. That's plenty for a community server; a very busy one would want more.
+- **One database connection.** Every request takes its turn. That's plenty for a community server; a very busy one would want more. Until then,
+  raising the host poll and lobby times on the admin page (Relay tab, Limits) cuts most of the load: most requests are hosts waiting for joiners.
 - **A Docker image and Windows service notes.**
