@@ -9,6 +9,9 @@ This is an accessibility-focused native port of *Wangan Midnight Maximum Tune 3D
 
 The goal of this project is to allow you to play the game natively, and access its features like car saving/loading without needing to run several additional programs and compatibility layers to do so.
 
+Join the Discord community here:
+https://discord.com/invite/khk4RWWpEj
+
 Showcase videos: 
 
 https://www.youtube.com/watch?v=WwAjkctDoF4 (Solo play)
