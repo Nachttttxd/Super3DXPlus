@@ -37,6 +37,12 @@ name = "WRITE_LIMIT"
 namespace_id = "1003"
 simple = { limit = 30, period = 60 }
 
+# every card: 120 calls a minute (src/index.js auth; was a database write per call)
+[[ratelimits]]
+name = "CARD_LIMIT"
+namespace_id = "1004"
+simple = { limit = 120, period = 60 }
+
 # every 5 minutes: the relay's use read and capped, old addresses swept (src/relay.js watch)
 [triggers]
 crons = ["*/5 * * * *"]

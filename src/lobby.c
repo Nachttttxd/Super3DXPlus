@@ -9,7 +9,7 @@
 #include "http.h"
 
 #define SLOT 11
-#define REFRESH_S 30
+#define REFRESH_S 30 /* (a hosted game's listing refreshed this often, till the server says its own pace: its answer's "refresh") */
 
 enum { IDLE, HELLO, HOST, UNHOST, LIST, JOIN };
 static struct {
@@ -23,7 +23,8 @@ static struct {
   time_t sent;
   int unhost_due, list_due, list_build, join_due;
   char join_id[17];
-} L;
+  int refresh, pace_list, pace_press; /* the server's pace: the listing's refresh (0: REFRESH_S); the browser's own refresh and REFRESH gap (-1: not said) */
+} L = { .pace_list = -1, .pace_press = -1 };
 
 void lobby_server(const char *url, const char *token, const short name[5], int maker, int car) {
   const char *u = url && url[0] ? url : "";
@@ -39,7 +40,7 @@ void lobby_host(const char *name, const char *code, int players, int max, int lo
   if (!L.url[0]) return;
   const int changed = !L.host_on || strcmp(name, L.name) || strcmp(code, L.code) || players != L.players || max != L.max || locked != L.locked || build != L.build;
   L.host_on = 1, L.unhost_due = 0;
-  if (changed || time(NULL) - L.sent >= REFRESH_S) {
+  if (changed || time(NULL) - L.sent >= (L.refresh >= 20 && L.refresh <= 80 ? L.refresh : REFRESH_S)) {
     if (changed) snprintf(L.name, sizeof L.name, "%s", name), snprintf(L.code, sizeof L.code, "%s", code), L.players = players, L.max = max, L.locked = locked, L.build = build;
     L.host_due = 1;
   }
@@ -50,6 +51,11 @@ void lobby_unhost(void) {
 }
 
 void lobby_refresh(int build) { L.list_due = 1, L.list_build = build; }
+
+void lobby_pace(int *list_s, int *refresh_s) {
+  if (list_s) *list_s = L.pace_list;
+  if (refresh_s) *refresh_s = L.pace_press;
+}
 
 void lobby_join(const char *id) {
   snprintf(L.join_id, sizeof L.join_id, "%s", id);
@@ -107,6 +113,7 @@ static void say_failed(char why[48], int r, int st, const char *body) {
   else if (st == 404) snprintf(why, 48, "THAT GAME HAS CLOSED");
   else if (st == 409) snprintf(why, 48, "THAT GAME IS FULL");
   else if (st == 426) snprintf(why, 48, "UPDATE THE GAME TO USE THE SERVER BROWSER");
+  else if (st == 503 && !strcmp(err, "off")) snprintf(why, 48, "ONLINE VERSUS IS OFF ON THIS SERVER FOR NOW");
   else snprintf(why, 48, "THE SERVER SAID NO (%d%s%s)", st, err[0] ? ": " : "", err);
   for (char *c = why; *c; ++c)
     if (*c >= 'a' && *c <= 'z') *c = (char)(*c - 32);
@@ -158,6 +165,8 @@ int lobby_poll(lobby_row *rows, int *n, char code[24], char why[48]) {
     if (ok && !L.listed) fprintf(stderr, "lobby: listed in the server browser\n");
     else if (!ok) fprintf(stderr, "lobby: listing failed (%d)\n", r == 1 ? st : 0);
     L.listed = ok;
+    int v;
+    if (ok && j_num(body, body + len, "refresh", &v) && v != L.refresh) L.refresh = v, fprintf(stderr, "lobby: the listing refreshed every %d s (the server's pace)\n", v);
     return LOBBY_NONE;
   }
   if (phase == UNHOST) {
@@ -192,6 +201,9 @@ int lobby_poll(lobby_row *rows, int *n, char code[24], char why[48]) {
     }
     p = end + 1;
   }
+  int v;
+  if (j_num(body, e, "list_s", &v)) L.pace_list = v;
+  if (j_num(body, e, "refresh_s", &v)) L.pace_press = v;
   fprintf(stderr, "lobby: %d games listed\n", *n);
   return LOBBY_LIST;
 }

@@ -1350,7 +1350,7 @@ static void records_goal(int course, const car_race *race, menu_result *res, int
     if (shown || kept) ranking_save();
     /* and to the server's ranking while the online services are on */
     char tok[65];
-    if (MENU_SRV_TA(&G.menu) && !G.menu.srv.gate && G.menu.srv.list[G.menu.srv.sel].url[0] && app_card_token(G.menu.own_sel, tok)) {
+    if (MENU_SRV_TA(&G.menu) && !MENU_GATED(&G.menu, MENU_OFF_TA) && G.menu.srv.list[G.menu.srv.sel].url[0] && app_card_token(G.menu.own_sel, tok)) {
       tarank_run tr;
       memset(&tr, 0, sizeof tr);
       tr.course = course, tr.ms = ms, tr.top_kmh = res->top_speed;
@@ -4801,6 +4801,7 @@ static void online_load(void) {
   const char *ou = getenv("MT3DX_ONLINE_URL");
   m->srv.n = 1, m->srv.sel = 0, m->srv.on = 0, m->srv.asked = 0;
   m->srv.vs = m->srv.gb = m->srv.ta = 1;
+  m->srv.off = 0, m->srv.list_s = 30, m->srv.refresh_s = 5, m->srv.lobby_s = 30, m->srv.link_s = 20; /* (until a server says otherwise) */
   snprintf(m->srv.list[0].name, sizeof m->srv.list[0].name, "%s", ONLINE_OFFICIAL_NAME);
   snprintf(m->srv.list[0].url, sizeof m->srv.list[0].url, "%s", ou ? ou : ONLINE_OFFICIAL_URL);
   m->srv.list[0].state = m->srv.list[0].url[0] ? MENU_SRV_CHECK : MENU_SRV_NONE;
@@ -4886,7 +4887,7 @@ static int json_str(const char *j, const char *key, char *out, size_t n) {
 /* time attack's online ranking, each frame in the menus and the races: the server in use while the services are on, its answers */
 static void ta_online_frame(void) {
   menu_state *m = &G.menu;
-  tarank_set(MENU_SRV_TA(m) && !m->srv.gate && m->srv.sel >= 0 && m->srv.sel < m->srv.n ? m->srv.list[m->srv.sel].url : NULL);
+  tarank_set(MENU_SRV_TA(m) && !MENU_GATED(m, MENU_OFF_TA) && m->srv.sel >= 0 && m->srv.sel < m->srv.n ? m->srv.list[m->srv.sel].url : NULL);
   {
     const tarank_row *tr;
     int tn = 0;
@@ -4931,6 +4932,35 @@ static void gate_set(int g, int need) {
   fprintf(stderr, "online: server %d %s\n", m->srv.sel + 1, g == MENU_GATE_DISABLED ? "is online but disabled (its panic switch)" : g == MENU_GATE_OUTDATED ? "needs a newer game" : "lets this game in");
   if (g == MENU_GATE_OUTDATED) fprintf(stderr, "online: the server takes build %d and up, this is %d\n", need, VS_BUILD);
 }
+/* the server's own switches for each service (MENU_OFF_*): from its /api/info, or a call answered "off" */
+static void off_set(int bits) {
+  menu_state *m = &G.menu;
+  if (bits == m->srv.off) return;
+  if ((m->srv.off & MENU_OFF_GB) && !(bits & MENU_OFF_GB) && !m->srv.gate) m->srv.gate_offline = 0; /* (ghost battles back on: online again) */
+  fprintf(stderr, "online: server %d switches: versus %s, ghost battles %s, time attack %s\n", m->srv.sel + 1, bits & MENU_OFF_VS ? "OFF" : "on",
+          bits & MENU_OFF_GB ? "OFF" : "on", bits & MENU_OFF_TA ? "OFF" : "on");
+  m->srv.off = bits;
+}
+/* a number in an answer ("key":n), or d */
+static int json_int(const char *body, const char *key, int d) {
+  char k[32];
+  snprintf(k, sizeof k, "\"%s\":", key);
+  const char *p = strstr(body, k);
+  if (!p) return d;
+  p += strlen(k);
+  while (*p == ' ') ++p;
+  return *p == '-' || (*p >= '0' && *p <= '9') ? atoi(p) : d;
+}
+/* the pace a server asks for (bounded here as well) */
+static void pace_set(const char *body) {
+  menu_state *m = &G.menu;
+  const int l = json_int(body, "list_s", m->srv.list_s), r = json_int(body, "refresh_s", m->srv.refresh_s), k = json_int(body, "link_s", m->srv.link_s),
+            h = json_int(body, "lobby_s", m->srv.lobby_s);
+  const int L = l <= 0 ? 0 : l < 10 ? 10 : l > 600 ? 600 : l, R = r < 2 ? 2 : r > 120 ? 120 : r, K = k < 10 ? 10 : k > 600 ? 600 : k, H = h < 20 ? 20 : h > 80 ? 80 : h;
+  if (L != m->srv.list_s || R != m->srv.refresh_s || K != m->srv.link_s || H != m->srv.lobby_s)
+    fprintf(stderr, "online: the server's pace: browser %d s (0: REFRESH only), REFRESH gap %d s, listing %d s, ghost race check %d s\n", L, R, H, K);
+  m->srv.list_s = L, m->srv.refresh_s = R, m->srv.link_s = K, m->srv.lobby_s = H;
+}
 static void gate_frame(void) {
   menu_state *m = &G.menu;
   static int asked = -1, sel_was = -1;
@@ -4938,14 +4968,17 @@ static void gate_frame(void) {
   int need = 0;
   const int k = http_gate(&need);
   if (k) gate_set(k == HTTP_GATE_DISABLED ? MENU_GATE_DISABLED : MENU_GATE_OUTDATED, need);
+  const int o = http_off();
+  if (o) off_set(m->srv.off | (o & HTTP_OFF_VS ? MENU_OFF_VS : 0) | (o & HTTP_OFF_GB ? MENU_OFF_GB : 0) | (o & HTTP_OFF_TA ? MENU_OFF_TA : 0));
   { /* a screen that uses the server open while the server turns the game away (the server browser, the ghost battle online): the notice, once a visit */
     static int shown_on = -1;
-    const int here = (m->screen == MENU_GHOST && m->gb.online) || (m->screen == MENU_VS && m->vs.browse && m->vs.state == MENU_VS_OFF) ? m->screen : -1;
+    const int here = (m->screen == MENU_GHOST && m->gb.online && !m->srv.gate_offline) || (m->screen == MENU_VS && m->vs.browse && m->vs.state == MENU_VS_OFF) ? m->screen : -1;
+    const int bit = here == MENU_GHOST ? MENU_OFF_GB : MENU_OFF_VS;
     if (here < 0) shown_on = -1;
-    else if (m->srv.gate && !m->srv.gate_open && shown_on != here) {
+    else if (MENU_GATED(m, bit) && !m->srv.gate_open && shown_on != here) {
       shown_on = here;
-      m->srv.gate_open = here == MENU_GHOST ? MENU_GATE_ASK_GHOST : MENU_GATE_ASK_RETURN, m->srv.gate_btn = 0;
-      fprintf(stderr, "online: the server notice (%s)\n", here == MENU_GHOST ? "ghost battle" : "server browser");
+      m->srv.gate_open = here == MENU_GHOST ? MENU_GATE_ASK_GHOST : MENU_GATE_ASK_RETURN, m->srv.gate_btn = 0, m->srv.gate_why = m->srv.gate ? 0 : bit;
+      fprintf(stderr, "online: the server notice (%s%s)\n", here == MENU_GHOST ? "ghost battle" : "server browser", m->srv.gate ? "" : ", switched off");
     }
   }
   const int on = m->srv.on && m->srv.sel >= 0 && m->srv.sel < m->srv.n && m->srv.list[m->srv.sel].url[0];
@@ -4953,11 +4986,12 @@ static void gate_frame(void) {
     if (asked == 1) http_drop(GATE_SLOT);
     asked = -1, sel_was = m->srv.sel, next = 0;
     if (m->srv.gate) gate_set(MENU_GATE_NONE, 0);
+    off_set(0);
     if (!on) return;
   }
   const double t = now_ms() * 1e-3;
   if (asked != 1) {
-    if (asked == 0 && (!m->srv.gate || t < next)) return; /* (checked: again every 2 minutes while the server turns the game away) */
+    if (asked == 0 && ((!m->srv.gate && !m->srv.off) || t < next)) return; /* (checked: again every 2 minutes while the server turns the game away, 5 while a service is off) */
     char url[100];
     snprintf(url, sizeof url, "%s/api/info", m->srv.list[m->srv.sel].url);
     if (http_start(GATE_SLOT, url, NULL, NULL, 0) == 0) asked = 1;
@@ -4970,10 +5004,25 @@ static void gate_frame(void) {
   asked = 0, next = t + 120.0;
   const int ok = r == 1 && st == 200 && body;
   const char *d = ok ? strstr(body, "\"disabled\":") : NULL, *mb = ok ? strstr(body, "\"min_build\":") : NULL;
-  const int off = d && !strncmp(d + 11, "true", 4), min = mb ? atoi(mb + 12) : 0;
+  const int off = d && !strncmp(d + 11 + (d[11] == ' '), "true", 4), min = mb ? atoi(mb + 12) : 0;
+  int bits = 0; /* (each service's switch: "vs":false and so on; an older server says nothing: all on) */
+  if (ok) {
+    static const char *const KEY[3] = { "\"vs\":", "\"ghosts\":", "\"ta\":" };
+    for (int i = 0; i < 3; ++i) {
+      const char *p = strstr(body, KEY[i]);
+      if (p) {
+        p += strlen(KEY[i]);
+        while (*p == ' ') ++p;
+        if (!strncmp(p, "false", 5)) bits |= 1 << i;
+      }
+    }
+    pace_set(body);
+  }
   http_drop(GATE_SLOT); /* (only now: the answer is the request's, freed with it) */
   if (!ok) return; /* (no answer: the services find out themselves) */
   gate_set(off ? MENU_GATE_DISABLED : min > VS_BUILD ? MENU_GATE_OUTDATED : MENU_GATE_NONE, off ? 0 : min);
+  off_set(bits);
+  if (!m->srv.gate && m->srv.off) next = t + 300.0;
 }
 
 static void online_frame(void) {
@@ -5159,7 +5208,7 @@ static void vs_off(void) {
 #define RELAY_AFTER 6.0
 static void vs_traverse_frame(void) {
   menu_state *m = &G.menu;
-  const int on = MENU_SRV_VS(m) && !m->srv.gate && m->srv.sel >= 0 && m->srv.sel < m->srv.n && m->srv.list[m->srv.sel].url[0];
+  const int on = MENU_SRV_VS(m) && !MENU_GATED(m, MENU_OFF_VS) && m->srv.sel >= 0 && m->srv.sel < m->srv.n && m->srv.list[m->srv.sel].url[0];
   char tok[65];
   if (on && app_card_token(m->own_sel, tok)) punch_server(m->srv.list[m->srv.sel].url, tok, m->name, m->maker + CARDB_MAKER0, m->car);
   else punch_server(NULL, NULL, m->name, m->maker + CARDB_MAKER0, m->car);
@@ -5276,16 +5325,29 @@ static void vs_traverse_frame(void) {
  * its host has it PUBLIC */
 static void vs_lobby_frame(void) {
   menu_state *m = &G.menu;
-  const int on = MENU_SRV_VS(m) && !m->srv.gate && m->srv.sel >= 0 && m->srv.sel < m->srv.n && m->srv.list[m->srv.sel].url[0];
+  const int on = MENU_SRV_VS(m) && !MENU_GATED(m, MENU_OFF_VS) && m->srv.sel >= 0 && m->srv.sel < m->srv.n && m->srv.list[m->srv.sel].url[0];
   char tok[65];
   const int keyed = on && app_card_token(m->own_sel, tok);
   if (keyed) lobby_server(m->srv.list[m->srv.sel].url, tok, m->name, m->maker + CARDB_MAKER0, m->car);
   else lobby_server(NULL, NULL, m->name, m->maker + CARDB_MAKER0, m->car);
-  { /* the list again every 15 s while it is up; test: MT3DX_VSPUBLIC=1 a hosted game PUBLIC, MT3DX_VSAUTO=join in the browser joins its first game */
-    static double asked;
+  { /* the list again every srv.list_s while it is up (the server's pace: 0 only on REFRESH), but not once nobody has pressed anything for
+     * BROWSE_IDLE s; REFRESH pressed again sooner than srv.refresh_s after the last list asked: asked when that gap is over, once.
+     * Test: MT3DX_VSPUBLIC=1 a hosted game PUBLIC, MT3DX_VSAUTO=join in the browser joins its first game */
+    enum { BROWSE_IDLE = 180 };
+    static double asked = -1e9, input_t;
+    static unsigned input_was;
+    static int pending;
     const double now = now_ms() * 1e-3;
+    if (!input_t || m->input_n != input_was) input_was = m->input_n, input_t = now;
+    int pl, pr;
+    lobby_pace(&pl, &pr); /* (the last list's own word on the pace: newer than /api/info's) */
+    if (pl >= 0) m->srv.list_s = pl <= 0 ? 0 : pl < 10 ? 10 : pl > 600 ? 600 : pl;
+    if (pr >= 0) m->srv.refresh_s = pr < 2 ? 2 : pr > 120 ? 120 : pr;
+    const double every = m->srv.list_s, gap = m->srv.refresh_s >= 2 ? m->srv.refresh_s : 5;
     const int up = m->screen == MENU_VS && m->vs.browse && m->vs.kind == MENU_VS_NET && !m->vs.hosting && m->vs.state == MENU_VS_OFF;
-    if (up && m->vs.browse_state == 1 && now - asked > 15.0) m->vs.browse_refresh = 1;
+    if (up && m->vs.browse_state == 1 && every > 0 && now - asked > every && now - input_t < BROWSE_IDLE) m->vs.browse_refresh = 1;
+    if (m->vs.browse_refresh && now - asked < gap) m->vs.browse_refresh = 0, pending = 1; /* (too soon after the last: later, once) */
+    if (pending && now - asked >= gap) pending = 0, m->vs.browse_refresh = m->vs.browse;
     if (m->vs.browse_refresh) asked = now;
     if (getenv("MT3DX_VSPUBLIC") && m->vs.hosting) m->vs.public_game = 1;
     static int auto_joined;
@@ -5297,7 +5359,8 @@ static void vs_lobby_frame(void) {
     if (keyed) lobby_refresh(VS_BUILD), m->vs.browse_state = 0;
     else m->vs.browse_state = 2, snprintf(m->vs.browse_note, sizeof m->vs.browse_note, "%s", !m->srv.on ? "TURN ON ONLINE SERVICES IN SETTINGS FIRST" : !m->srv.vs ? "TURN ON ONLINE VERSUS IN NETWORK OPTIONS FIRST"
                                          : on ? "CHOOSE A CARD FIRST" /* (no card in hand: no key to ask with, so no answer would come) */
-                                         : m->srv.gate == MENU_GATE_DISABLED ? "THE SERVER IS DISABLED. TRY AGAIN LATER" : m->srv.gate ? "UPDATE THE GAME TO USE THIS SERVER" : "NO SERVER CHOSEN");
+                                         : m->srv.gate == MENU_GATE_DISABLED ? "THE SERVER IS DISABLED. TRY AGAIN LATER" : m->srv.gate ? "UPDATE THE GAME TO USE THIS SERVER"
+                                         : m->srv.off & MENU_OFF_VS ? "ONLINE VERSUS IS OFF ON THIS SERVER FOR NOW" : "NO SERVER CHOSEN");
   }
   if (m->vs.browse_join) {
     const int k = m->vs.browse_join - 1;
@@ -6319,14 +6382,14 @@ static void ghost_notice(const char *s) {
  * No answer in LINK_WAIT s: the notice that the race may not count online (no crown; its coins and gauge are kept here if the result cannot go),
  * and when it answers again, that it is back. Test: MT3DX_LINK_EVERY=s asks more often */
 #define LINK_SLOT 15 /* (http.h's: the server list 0-7, ghosts 9, rankings 10, lobbies 11, punching 12, card crowns 13, the gate 14) */
-#define LINK_EVERY 20.0
+#define LINK_EVERY (getenv("MT3DX_LINK_EVERY") ? atof(getenv("MT3DX_LINK_EVERY")) : (double)(G.menu.srv.link_s >= 10 ? G.menu.srv.link_s : 20)) /* (the server's pace) */
 #define LINK_WAIT 8.0
 static void ghost_link_frame(void) {
   menu_state *m = &G.menu;
   static int asked, lost;
   static double at, next;
   if (!G.vs_race && G.vs_left_t && ++G.vs_left_t > 180) G.vs_left_t = 0;
-  const int on = m->gb.online && MENU_SRV_GB(m) && !m->srv.gate && m->srv.sel >= 0 && m->srv.sel < m->srv.n && m->srv.list[m->srv.sel].url[0] &&
+  const int on = m->gb.online && MENU_SRV_GB(m) && !MENU_GATED(m, MENU_OFF_GB) && m->srv.sel >= 0 && m->srv.sel < m->srv.n && m->srv.list[m->srv.sel].url[0] &&
                  G.car.race.state == CAR_RACE_RUN && !m->finish;
   const double t = now_ms() * 1e-3;
   if (!on) {
@@ -6335,7 +6398,7 @@ static void ghost_link_frame(void) {
     return;
   }
   if (!asked) {
-    if (!next) next = t + (getenv("MT3DX_LINK_EVERY") ? atof(getenv("MT3DX_LINK_EVERY")) : LINK_EVERY);
+    if (!next) next = t + LINK_EVERY;
     if (t < next) return;
     char url[100];
     snprintf(url, sizeof url, "%s/api/info", m->srv.list[m->srv.sel].url);
@@ -6344,10 +6407,12 @@ static void ghost_link_frame(void) {
     return;
   }
   int st = 0;
-  const int r = http_poll(LINK_SLOT, &st, NULL, NULL);
+  const char *body = NULL;
+  const int r = http_poll(LINK_SLOT, &st, &body, NULL);
   if (r == 0 && t - at < LINK_WAIT) return;
+  if (r == 1 && st == 200 && body) pace_set(body); /* (the server's pace, while the answer is still the request's) */
   http_drop(LINK_SLOT), asked = 0;
-  next = t + (getenv("MT3DX_LINK_EVERY") ? atof(getenv("MT3DX_LINK_EVERY")) : LINK_EVERY);
+  next = t + LINK_EVERY;
   const int there = r == 1 && st > 0 && st < 500;
   if (!there && !lost) lost = 1, ghost_notice("CONNECTION LOST: THIS RACE MAY NOT COUNT ONLINE");
   else if (there && lost) lost = 0, ghost_notice("CONNECTION BACK: THIS RACE COUNTS ONLINE");

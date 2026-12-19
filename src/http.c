@@ -20,7 +20,7 @@ typedef struct {
   int orphan; /* the slot let go of it: the thread frees it */
   int gated;  /* its answer looked at for the server's gate (http_gate) */
 } req;
-static int build_hdr, gate_kind, gate_need; /* (http_set_build; http_gate) */
+static int build_hdr, gate_kind, gate_need, off_bits; /* (http_set_build; http_gate; http_off) */
 
 static void out_add(req *r, const void *p, size_t n) {
   if (r->out_len + n > HTTP_MAX) n = HTTP_MAX - r->out_len;
@@ -321,6 +321,12 @@ void http_drop(int slot) {
 
 void http_set_build(int build) { build_hdr = build; }
 
+int http_off(void) {
+  const int k = off_bits;
+  off_bits = 0;
+  return k;
+}
+
 int http_gate(int *need) {
   const int k = gate_kind;
   if (need) *need = gate_need;
@@ -367,6 +373,12 @@ int http_poll(int slot, int *status, const char **body, size_t *len) {
       gate_kind = r->status == 503 ? HTTP_GATE_DISABLED : HTTP_GATE_OUTDATED;
       const char *nb = strstr(b, "\"min_build\":");
       gate_need = nb ? atoi(nb + 12) : 0;
+    } else if (r->status == 503 && strstr(b, "\"off\"")) { /* (one service switched off: its name after "service", spaces or not) */
+      const char *s = strstr(b, "\"service\"");
+      if (s && (s = strchr(s + 9, ':')) != NULL) {
+        while (*++s == ' ' || *s == '"') {}
+        off_bits |= !strncmp(s, "versus", 6) ? HTTP_OFF_VS : !strncmp(s, "ghosts", 6) ? HTTP_OFF_GB : !strncmp(s, "ta\"", 3) ? HTTP_OFF_TA : 0;
+      }
     }
   }
   if (status) *status = r->status;

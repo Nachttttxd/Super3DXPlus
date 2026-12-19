@@ -192,6 +192,15 @@ async function showRelay() {
       r.panic_env ? " (set by the PANIC variable in Cloudflare: remove it there to turn it off)" : ""),
     el("p", {}, r.panic ? el("button", { ...(r.panic_env ? { disabled: "" } : {}), on: { click: () => set({ panic: false }, "Turn the online services back on? (The relay stays off until you turn it on.)") } }, "Turn services back on")
       : el("button", { class: "danger", on: { click: () => set({ panic: true }, "PANIC: turn every online service off now? Ghosts, time attack, lobbies and punching stop; the relay goes off and its credentials are revoked. Players can still race on LAN and by direct connect.") } }, "PANIC: turn everything off")),
+    el("h3", {}, "Services"),
+    el("p", { class: "note" }, "Each one off on its own: its calls are refused before any database work, and players see that service as switched off on this server (the others keep working). The game notices within a few minutes."),
+    el("table", {}, [
+      ["vs_on", "Online versus", "the lobby browser, PUBLIC games' listing, hole punching and the relay. Most of the requests: browsers refreshing and hosts asking for joiners. LAN and direct connect still work.", "the lobby browser empties and hosts stop being listed"],
+      ["ghosts_on", "Online ghost battles", "a few requests a race. Players can still race their own ghosts (OFFLINE MODE).", "online ghost battles stop"],
+      ["ta_on", "Online time attack", "a few requests a race, and the rankings every 5 minutes on the course select. Players keep their own records.", "time attack rankings and uploads stop"],
+    ].map(([k, label, note, off]) => el("tr", {}, el("td", {}, label), el("td", {}, el("b", { class: r[k] ? "" : "err" }, r[k] ? "ON" : "OFF")),
+      el("td", {}, r[k] ? el("button", { class: "danger", on: { click: () => set({ [k]: false }, "Turn " + label.toLowerCase() + " off? " + off.charAt(0).toUpperCase() + off.slice(1) + ".") } }, "Turn off")
+        : el("button", { on: { click: () => set({ [k]: true }) } }, "Turn on")), el("td", { class: "note" }, note)))),
     el("h3", {}, "Switches"),
     el("p", {}, "Hole punching (free): ", el("b", {}, r.punch_on ? "ON" : "OFF"), " ",
       el("button", { on: { click: () => set({ punch_on: !r.punch_on }) } }, r.punch_on ? "Turn off" : "Turn on"), " ", el("span", { class: "note" }, r.hosts + " games registered now")),
@@ -225,6 +234,10 @@ async function showRelay() {
       field("relay_hour_max", "Sessions an hour, everyone", r.hour_max, "past it new sessions are refused (with a warning)"),
       field("relay_ttl", "Credential life (s)", r.ttl, "600 to 172800"),
       field("poll_s", "Host poll every (s)", r.poll_s, "raise it if the server's requests run high"),
+      field("list_s", "Lobby browser refresh (s)", r.list_s, "how often an open lobby browser reloads its list by itself; 0 = only when REFRESH is pressed (10 to 600). It also stops after 3 minutes without a key press"),
+      field("refresh_s", "REFRESH press gap (s)", r.refresh_s, "the least time between two lists asked for by pressing REFRESH (2 to 120)"),
+      field("lobby_s", "Lobby listing refresh (s)", r.lobby_s, "how often a PUBLIC game refreshes its listing (20 to 80; a listing goes after 90 s without one)"),
+      field("link_s", "Ghost race check (s)", r.link_s, "how often an online ghost race checks the server is still there (10 to 600)"),
       field("min_build", "Oldest game let in", r.min_build, "the versus protocol (VS_BUILD in src/app.c); older games are told to update. 0 lets every game in")),
     el("h3", {}, "Last 24 hours"),
     el("p", {}, r.sessions_day + " relay sessions by " + r.cards_day + " cards; " + r.sessions_hour + " in the last hour; " + r.live + " credentials live"),

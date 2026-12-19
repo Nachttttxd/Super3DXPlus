@@ -41,7 +41,8 @@ On your PC, put `ADMIN_KEY=...` in `server/.dev.vars` instead (it is not committ
 - **To look at:** names with a word on the list (`src/names.js`; mild swearing is left alone) and cards a moderator reported. A name passed as fine isn't flagged again unless it changes.
 - **Cards:** search by name or id; a card's ghosts, races and crowns. Delete all its runs (and its crowns and challenges), ban or unban it.
 - **Lobbies:** the server browser's games now (name, host, players, build); the owner can take one off the list. Room codes are never shown.
-- **Relay** (the owner's): hole punching and the relay's switches, the month's relay traffic against its cap, the limits, the last day's sessions and the warnings sent. Setting it up: [RELAY.md](RELAY.md).
+- **Relay** (the owner's): the panic switch; each service's own switch (online versus, online ghost battles, online time attack: one off is refused before any database work, and players see it as switched off while the others keep working); hole punching and the relay's switches, the month's relay traffic against its cap, the limits, the last day's sessions and the warnings sent. Setting it up: [RELAY.md](RELAY.md).
+- **The game's pace** (Relay tab, Limits): how often an open lobby browser reloads by itself (0: only on REFRESH; it also stops after 3 minutes without a key press), the least gap between two REFRESH presses, a PUBLIC game's listing refresh, an online ghost race's check, and the host's poll for joiners. Sent in `/api/info` and in the answers that use them; games pick a change up within a few minutes. Raise them when the requests run high.
 - **Moderators:** the owner makes them; each gets a key shown once. A moderator can look at everything, download runs, pass names and report cards, but can't remove crowns, delete runs, ban or see the log.
 - **Log:** everything done on the page, by whom.
 

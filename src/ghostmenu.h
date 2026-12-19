@@ -185,7 +185,7 @@ static void gb_enter(menu_state *m) {
   ghost_card(&m->gb.me, m->save_slot);
   /* the online services on: the server's store, as this card (its key made the first time); else this machine's */
   m->gb.online = m->gb.fail = m->gb.taken = 0;
-  if (MENU_SRV_GB(m) && !m->srv.gate && !m->srv.gate_offline && m->srv.sel >= 0 && m->srv.sel < m->srv.n && m->srv.list[m->srv.sel].url[0]) {
+  if (MENU_SRV_GB(m) && !MENU_GATED(m, MENU_OFF_GB) && !m->srv.gate_offline && m->srv.sel >= 0 && m->srv.sel < m->srv.n && m->srv.list[m->srv.sel].url[0]) {
     const int k = menu_own_find(m, m->maker, m->car, menu_slot(m) / MENU_GARAGE_CARS);
     char tok[65];
     if (k >= 0 && app_card_token(k, tok)) {

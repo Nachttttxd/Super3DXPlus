@@ -11699,7 +11699,7 @@ static int vs_visible(const menu_state *m, int b) {
     case VS_CONNECT: return 1;
     case VS_SHOWIP: return m->vs.addr[0] != 0 && !m->vs.via_browser;
     case VS_COPY: return m->clip_ok && m->vs.invite[0] != 0 && !m->vs.via_browser;
-    case VS_PUBLIC: return m->vs.hosting && MENU_SRV_VS(m) && !m->srv.gate && !m->vs.area_go;
+    case VS_PUBLIC: return m->vs.hosting && MENU_SRV_VS(m) && !MENU_GATED(m, MENU_OFF_VS) && !m->vs.area_go;
     case VS_RULES: return vs_host(m) && !m->vs.area_go;
     case VS_AUTO: return lobby && m->vs.me != m->vs.host;
     case VS_GARAGE: case VS_START: case VS_PRACTICE: return lobby;
@@ -14017,10 +14017,14 @@ static void draw_gate(const menu_state *m, float screen_w, float screen_h) {
   const char *name = m->srv.sel >= 0 && m->srv.sel < m->srv.n ? m->srv.list[m->srv.sel].name : "";
   char need[80];
   snprintf(need, sizeof need, "needs a newer version of Super3DX+ (%d, this is %d).", m->srv.gate_need, app_vs_build());
-  const int off = m->srv.gate == MENU_GATE_DISABLED;
+  const int off = m->srv.gate == MENU_GATE_DISABLED, why = m->srv.gate ? 0 : m->srv.gate_why; /* (why: one service switched off by the server's owner) */
   const char *line[5] = { off ? "The server" : "Your game is out of date. The server", name, off ? "Is online, but currently disabled." : need,
                           off ? "Please try again later." : "Get the latest: github.com/smolderyguest/Super3DXPlus",
                           off ? "" : "LAN and direct connect versus still work." };
+  if (why) {
+    line[0] = "The server", line[2] = why == MENU_OFF_GB ? "Has online ghost battles switched off for now." : "Has online versus switched off for now.";
+    line[3] = "Please try again later.", line[4] = why == MENU_OFF_GB ? "Your own ghosts can still be raced (OFFLINE MODE)." : "LAN and direct connect versus still work.";
+  }
   for (int i = 0; i < 5; ++i) {
     if (!line[i][0]) continue;
     const float px = i == 1 ? 3.2f : 2.4f;
@@ -14105,6 +14109,7 @@ static void step(menu_state *m) {
   /* the input as the migrated screens read it: the controls, and the pointer turned into the same (menu_pointer) */
   menu_in in = { .dx = key, .dy = down - up, .select = -1, .tab = -1, .ok = ok, .back = back, .view = view,
                  .any = tap || key };
+  if (tap || key || back || ok || up || down || view || left || right || option) m->input_n++;
   if (m->act_interrupt && m->screen == MENU_CARD) in.aux = 1; /* (the interrupt switch, HEADLIGHT FLASH's: the card's time attack list stops or goes on, as the arcade's) */
   m->act_interrupt = 0;
   if (m->screen == MENU_NAME) { /* the steering moves the cursor; the bottom keys (touch) take the neighbouring page */
@@ -14372,7 +14377,7 @@ static void step(menu_state *m) {
         snd_menu(SND_CURSOR);
         m->card_page = (m->card_page + (in.dx < 0 ? CP_N - 1 : 1)) % CP_N;
         m->card_row = 0, m->card_ask = 0;
-        if (m->card_page == CP_GHOST && MENU_SRV_GB(m) && !m->srv.gate && m->srv.sel >= 0 && m->srv.sel < m->srv.n && m->srv.list[m->srv.sel].url[0]) {
+        if (m->card_page == CP_GHOST && MENU_SRV_GB(m) && !MENU_GATED(m, MENU_OFF_GB) && m->srv.sel >= 0 && m->srv.sel < m->srv.n && m->srv.list[m->srv.sel].url[0]) {
           char tok[65]; /* (the crowns this card holds on the server: asked now, not before) */
           if (app_card_token(m->own_sel >= 0 ? m->own_sel : 0, tok)) ghost_crowns_ask(m->srv.list[m->srv.sel].url, tok); /* (the card shown: cp_of's) */
         }
@@ -14953,8 +14958,8 @@ int menu_update(menu_state *m, float dt) {
         m->game = game_at(m->sel);
         if (m->game == MENU_GAME_STORY) {
           st_level_enter(m);
-        } else if (m->game == MENU_GAME_GHOST && MENU_SRV_GB(m) && m->srv.gate && !m->srv.gate_offline) {
-          m->srv.gate_open = MENU_GATE_ASK_GHOST, m->srv.gate_btn = 0, fprintf(stderr, "online: the server notice (ghost battle)\n"); /* (the server turns the game away: RETURN, or OFFLINE MODE) */
+        } else if (m->game == MENU_GAME_GHOST && MENU_SRV_GB(m) && MENU_GATED(m, MENU_OFF_GB) && !m->srv.gate_offline) {
+          m->srv.gate_open = MENU_GATE_ASK_GHOST, m->srv.gate_btn = 0, m->srv.gate_why = m->srv.gate ? 0 : MENU_OFF_GB, fprintf(stderr, "online: the server notice (ghost battle)\n"); /* (the server turns the game away: RETURN, or OFFLINE MODE) */
         } else if (m->game == MENU_GAME_GHOST) {
           gb_enter(m);
         } else if (m->game == MENU_GAME_TEN) {
@@ -14966,8 +14971,8 @@ int menu_update(menu_state *m, float dt) {
         selmenu_decide(m);
       } else if (m->screen == MENU_VS_SEL) {
         const int kd = MENU_VS_DISC_KIND(m->sel);
-        if (kd == MENU_VS_BROWSE && MENU_SRV_VS(m) && m->srv.gate) { /* (the server turns the game away: its notice, and the versus select stays) */
-          m->srv.gate_open = MENU_GATE_ASK_RETURN, m->srv.gate_btn = 0;
+        if (kd == MENU_VS_BROWSE && MENU_SRV_VS(m) && MENU_GATED(m, MENU_OFF_VS)) { /* (the server turns the game away: its notice, and the versus select stays) */
+          m->srv.gate_open = MENU_GATE_ASK_RETURN, m->srv.gate_btn = 0, m->srv.gate_why = m->srv.gate ? 0 : MENU_OFF_VS;
           return 0;
         }
         m->vs.browse = kd == MENU_VS_BROWSE; /* (the server browser: the online screens, their join screen a list) */
@@ -15691,7 +15696,7 @@ static void menu_draw_screen(const menu_state *m, float screen_w, float screen_h
   draw_bottom(bars, fade);
   if (!m->deciding) hud_draw_menu_keys(screen_w, screen_h, m->key_held, 1, 1);
   if (!m->deciding && m->screen == MENU_COURSE && m->from < 0) draw_traffic(m, screen_w, screen_h);
-  if (m->screen == MENU_COURSE && MENU_SRV_TA(m) && !m->srv.gate && m->srv.sel >= 0 && m->srv.sel < m->srv.n && m->srv.list[m->srv.sel].url[0]) {
+  if (m->screen == MENU_COURSE && MENU_SRV_TA(m) && !MENU_GATED(m, MENU_OFF_TA) && m->srv.sel >= 0 && m->srv.sel < m->srv.n && m->srv.list[m->srv.sel].url[0]) {
     hud_ui_begin(screen_w, screen_h); /* (time attack's records go to that server: under the top bar's title, as Ghost Versus Battle's) */
     draw_connected(m);
     hud_ui_end();

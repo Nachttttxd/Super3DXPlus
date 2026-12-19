@@ -25,8 +25,20 @@ const DEFAULTS = {
   panic: "0", // the panic switch: every /api/ call answered "disabled" (the game shows the server as online but disabled), nothing else done
   req_warn: "70000,90000", // warnings at these Worker requests in a day (UTC; the free plan stops answering at 100,000)
   min_build: "180", // the oldest game (its versus protocol, src/app.c VS_BUILD, sent as X-S3DX-Build) let in; older ones are told to update
+  // each service's own switch (the admin page): off, its calls answer 503 {"error":"off","service":...} before anything is read or written, and the
+  // game shows that service as switched off (the others keep working). versus: the lobby browser, listing, punching and the relay
+  vs_on: "1",
+  ghosts_on: "1",
+  ta_on: "1",
+  // the game's pace, sent in /api/info and the answers that use them (src/app.c gate_frame, src/lobby.c): the server browser's own refresh (s,
+  // 0 = only when REFRESH is pressed), the least time between two REFRESH presses, a hosted lobby's listing refresh, an online ghost race's check
+  list_s: "30",
+  refresh_s: "5",
+  lobby_s: "30",
+  link_s: "20",
 };
-const HOST_FRESH = 30;
+const HOST_FRESH = 45; // (a host refreshes its registration every 30 s, and its polls mark it seen at most every 20)
+const SEEN_EVERY = 20;
 const JOIN_KEEP = 60;
 const USAGE_STALE = 3600;
 const CODE = /^[A-Za-z0-9]{8,15}$/;
@@ -44,25 +56,48 @@ export async function setSetting(env, k, v) {
   await env.DB.prepare("INSERT INTO settings (k, v) VALUES (?1, ?2) ON CONFLICT (k) DO UPDATE SET v = ?2").bind(k, String(v)).run();
 }
 // the panic switch and the oldest build let in (the admin page's Relay tab; PANIC=1 as a Worker variable too, for when the database itself is
-// the cost): read at most every 30 s per Worker instance, so a server under a flood does one small read, not one a request
-let gate = { at: 0, panic: false, min_build: 0 };
+// the cost), and the other settings with them (gate.s: the switches, the pace, punching): read at most every 30 s per Worker instance, so a server
+// under a flood does one small read, not one a request
+let gate = { at: 0, panic: false, min_build: 0, s: { ...DEFAULTS } };
 export async function gateNow(env) {
   const t = Date.now();
   if (t - gate.at > 30000) {
-    let s = { panic: "0", min_build: "0" };
+    let s = { ...gate.s, panic: "0", min_build: "0" };
     if (env.PANIC !== "1") {
       try {
         s = await settings(env);
       } catch (e) {
-        s = { panic: gate.panic ? "1" : "0", min_build: String(gate.min_build) }; // (the database not answering: as last read)
+        s = { ...gate.s, panic: gate.panic ? "1" : "0", min_build: String(gate.min_build) }; // (the database not answering: as last read)
       }
     }
-    gate = { at: t, panic: env.PANIC === "1" || s.panic === "1", min_build: Number(s.min_build) || 0 };
+    gate = { at: t, panic: env.PANIC === "1" || s.panic === "1", min_build: Number(s.min_build) || 0, s };
   }
   return gate;
 }
 export function gateForget() {
   gate.at = 0;
+}
+const live = async (env) => (await gateNow(env)).s;
+
+// which service a call belongs to (its switch: SERVICE_KEY), "" for none (/api/info, /api/hello)
+const SERVICE_KEY = { versus: "vs_on", ghosts: "ghosts_on", ta: "ta_on" };
+export function serviceOf(p) {
+  if (p === "/api/lobbies" || p.startsWith("/api/lobby") || p.startsWith("/api/punch/") || p === "/api/relay") return "versus";
+  if (p === "/api/ta" || p.startsWith("/api/ta/")) return "ta";
+  if (["/api/ghost", "/api/ghosts", "/api/run", "/api/race", "/api/top", "/api/history", "/api/rematch", "/api/challenge", "/api/met", "/api/name", "/api/player", "/api/searched"].includes(p)) return "ghosts";
+  return "";
+}
+export const serviceOn = (s, service) => !service || s[SERVICE_KEY[service]] !== "0";
+// the pace the game is told (bounded again here: a hand-edited setting can't make it ask more often than this)
+const clampNum = (v, lo, hi, d) => (Number.isFinite(Number(v)) && v !== "" ? Math.min(hi, Math.max(lo, Math.round(Number(v)))) : d);
+export function pace(s) {
+  const l = clampNum(s.list_s, 0, 600, 30);
+  return {
+    list_s: l > 0 && l < 10 ? 10 : l,
+    refresh_s: clampNum(s.refresh_s, 2, 120, 5),
+    lobby_s: clampNum(s.lobby_s, 20, 80, 30),
+    link_s: clampNum(s.link_s, 10, 600, 20),
+  };
 }
 
 const num = (s, k) => Number(s[k]) || 0;
@@ -129,7 +164,7 @@ export async function punchHost(req, env, card) {
     c = code(b),
     a = addr(b, env);
   if (!a) fail(400, "bad address");
-  const s = await settings(env);
+  const s = await live(env);
   if (s.punch_on !== "1") return json({ ok: false, off: true, next: 60 });
   const t = now();
   const other = await env.DB.prepare("SELECT card FROM punch_hosts WHERE code = ?1 AND seen >= ?2").bind(c, t - HOST_FRESH).first();
@@ -145,10 +180,12 @@ export async function punchHost(req, env, card) {
 export async function punchPoll(req, env, card) {
   const c = code(await body(req));
   const t = now();
-  const h = await env.DB.prepare("UPDATE punch_hosts SET seen = ?3 WHERE code = ?1 AND card = ?2 RETURNING code").bind(c, card.id, t).first();
-  if (!h) fail(404, "not registered");
+  // (the host's row marked seen only every SEEN_EVERY s: a poll every few seconds is then a read, not a write)
+  const h = await env.DB.prepare("SELECT card, seen FROM punch_hosts WHERE code = ?1").bind(c).first();
+  if (!h || h.card !== card.id) fail(404, "not registered");
+  if (h.seen < t - SEEN_EVERY) await env.DB.prepare("UPDATE punch_hosts SET seen = ?3 WHERE code = ?1 AND card = ?2").bind(c, card.id, t).run();
   const { results } = await env.DB.prepare("DELETE FROM punch_joins WHERE code = ?1 RETURNING ip, port, at").bind(c).all();
-  const s = await settings(env);
+  const s = await live(env);
   return json({ joins: results.filter((r) => r.at >= t - JOIN_KEEP).map((r) => ({ ip: r.ip, port: r.port })), next: num(s, "poll_s") || 2 });
 }
 
@@ -442,6 +479,10 @@ export async function relayStatus(env) {
     hour_max: num(s, "relay_hour_max"),
     ttl: num(s, "relay_ttl"),
     poll_s: num(s, "poll_s"),
+    vs_on: s.vs_on !== "0",
+    ghosts_on: s.ghosts_on !== "0",
+    ta_on: s.ta_on !== "0",
+    ...pace(s),
     panic: s.panic === "1" || env.PANIC === "1",
     panic_env: env.PANIC === "1",
     min_build: num(s, "min_build"),
@@ -462,7 +503,12 @@ const LIMITS = {
   relay_ttl: [600, 172800],
   poll_s: [1, 120],
   min_build: [0, 100000],
+  list_s: [0, 600],
+  refresh_s: [2, 120],
+  lobby_s: [20, 80],
+  link_s: [10, 600],
 };
+const SWITCHES = { vs_on: "online versus (lobby browser, listing, punching, relay)", ghosts_on: "online ghost battles", ta_on: "online time attack" };
 export async function relaySet(env, b, log) {
   if ("alert_email" in b) {
     const e = String(b.alert_email || "").trim();
@@ -471,6 +517,13 @@ export async function relaySet(env, b, log) {
     await log(e ? "set the warnings email" : "cleared the warnings email");
   }
   if ("punch_on" in b) await setSetting(env, "punch_on", b.punch_on ? "1" : "0"), await log(`punching ${b.punch_on ? "on" : "off"}`);
+  for (const [k, what] of Object.entries(SWITCHES))
+    if (k in b) {
+      await setSetting(env, k, b[k] ? "1" : "0");
+      if (k === "vs_on" && !b[k]) await env.DB.prepare("DELETE FROM lobbies").run(); // (the browser's list emptied: nothing listed while it is off)
+      await log(`${what} ${b[k] ? "on" : "off"}`);
+    }
+  if ("list_s" in b && Number(b.list_s) > 0 && Number(b.list_s) < 10) fail(400, "bad list_s (0, or 10 and up)");
   if ("relay_on" in b) {
     await setSetting(env, "relay_on", b.relay_on ? "1" : "0");
     await setSetting(env, "auto_off", "");

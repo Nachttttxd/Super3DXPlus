@@ -8,14 +8,13 @@
 import { admin } from "./admin.js";
 import { AREAS, Answer, fail, ghostRow, json, sha256hex, COURSES, taBoard, taKey } from "./common.js";
 import { nameText, rude } from "./names.js";
-import { punchClose, punchHost, punchJoin, punchPoll, gateNow, relayGet, watch } from "./relay.js";
+import { punchClose, punchHost, punchJoin, punchPoll, gateNow, pace, relayGet, serviceOf, serviceOn, watch } from "./relay.js";
 
 const UPDATE_URL = "https://github.com/smolderyguest/Super3DXPlus/releases/latest";
 
 const API = 1;
 const LEVELS = 9;
 const SAMPLE = 48; // bytes per sample of a run, 20 a second, after its header (src/car.c car_run_ok)
-const RATE_PER_MIN = 120;
 const RUN_MAX = 4 << 20; // a run's bytes, inflated
 const ZRUN_MAX = 2 << 20; // as sent
 
@@ -45,14 +44,18 @@ async function route(req, env, ctx) {
   const g = await gateNow(env);
   await ipLimit(req, env, p);
   if (p === "/api/info" && req.method === "GET")
-    return json({ game: "super3dx", name, api: API, min_build: g.min_build, disabled: g.panic, update: UPDATE_URL });
+    return json({ game: "super3dx", name, api: API, min_build: g.min_build, disabled: g.panic, update: UPDATE_URL,
+      vs: serviceOn(g.s, "versus"), ghosts: serviceOn(g.s, "ghosts"), ta: serviceOn(g.s, "ta"), ...pace(g.s) });
   // the panic switch: nothing done, the game told the server is disabled (503 "disabled", src/http.c); then a build too old (426 "outdated")
   if (g.panic) return json({ error: "disabled", name }, 503);
   const build = Number(req.headers.get("X-S3DX-Build") || 0);
   if (g.min_build > 0 && !(build >= g.min_build)) return json({ error: "outdated", name, min_build: g.min_build, build, update: UPDATE_URL }, 426);
+  // a service switched off on the admin page: answered before the card is looked at, so it costs no database work (the game shows it as off)
+  const service = serviceOf(p);
+  if (!serviceOn(g.s, service)) return json({ error: "off", service, name }, 503);
 
   if (p === "/api/ta/all" && req.method === "GET") return taAll(req, env, ctx);
-  if (p === "/api/lobbies" && req.method === "GET") return lobbyList(req, url, env); // (no card needed: the browser's list)
+  if (p === "/api/lobbies" && req.method === "GET") return lobbyList(req, url, env, g.s); // (no card needed: the browser's list)
 
   const card = await auth(req, env);
   if (p === "/api/hello" && req.method === "POST") return hello(req, env, card);
@@ -68,7 +71,7 @@ async function route(req, env, ctx) {
   if (p === "/api/name" && req.method === "GET") return byName(url, env, card);
   if (p === "/api/player" && req.method === "GET") return player(url, env, card);
   if (p === "/api/searched" && req.method === "GET") return searched(env, card);
-  if (p === "/api/lobby" && req.method === "POST") return lobbyPut(req, env, card);
+  if (p === "/api/lobby" && req.method === "POST") return lobbyPut(req, env, card, g.s);
   if (p === "/api/lobby/close" && req.method === "POST") return lobbyClose(env, card);
   if (p === "/api/lobby/join" && req.method === "GET") return lobbyJoin(url, env, card);
   if (p === "/api/ta" && req.method === "POST") return taPut(req, env, card);
@@ -99,14 +102,8 @@ async function auth(req, env) {
   const m = /^Card ([0-9a-f]{64})$/.exec(req.headers.get("authorization") || "");
   if (!m) fail(401, "no card");
   const id = await sha256hex(m[1]);
-  const minute = Math.floor(Date.now() / 60000);
-  const r = await env.DB.prepare(
-    "INSERT INTO rate (card, minute, n) VALUES (?1, ?2, 1) ON CONFLICT (card, minute) DO UPDATE SET n = n + 1 RETURNING n"
-  )
-    .bind(id, minute)
-    .first();
-  if (r && r.n > RATE_PER_MIN) fail(429, "too many requests");
-  if (r && r.n === 1 && Math.random() < 0.05) await env.DB.prepare("DELETE FROM rate WHERE minute < ?1").bind(minute - 5).run(); // (old minutes swept now and then)
+  // the card's rate: Cloudflare's in-memory counter (CARD_LIMIT, wrangler.toml: 120 a minute), not a database write per call
+  if (env.CARD_LIMIT && !(await env.CARD_LIMIT.limit({ key: id })).success) fail(429, "too many requests");
   const c = await env.DB.prepare("SELECT banned FROM cards WHERE id = ?1").bind(id).first();
   return { id, known: !!c, banned: c ? !!c.banned : false };
 }
@@ -668,7 +665,7 @@ const LOBBY_NAME = /^[ -~]{1,24}$/; // (the game's font: plain characters)
 const ROOM_CODE = /^[0-9A-Za-z.:-]{4,21}$/;
 
 // POST /api/lobby {name, code, players, max, locked, build}: the card's lobby listed, or refreshed
-async function lobbyPut(req, env, card) {
+async function lobbyPut(req, env, card, s) {
   if (!card.known) fail(403, "say hello first");
   if (card.banned) fail(403, "banned");
   const b = parseJson(await body(req, 2048));
@@ -692,7 +689,7 @@ async function lobbyPut(req, env, card) {
     .run();
   if (Math.random() < 0.1) await env.DB.prepare("DELETE FROM lobbies WHERE seen < ?1").bind(now - LOBBY_TTL).run(); // (the gone ones swept now and then)
   const row = await env.DB.prepare("SELECT id FROM lobbies WHERE card = ?1").bind(card.id).first();
-  return json({ ok: true, id: row.id, refresh: 30 });
+  return json({ ok: true, id: row.id, refresh: pace(s).lobby_s });
 }
 
 async function lobbyClose(env, card) {
@@ -721,7 +718,7 @@ function pingGuess(a, b) {
 }
 
 // GET /api/lobbies?build=: the lobbies of that build (a game of another can't join them), the lowest estimated ping first, full ones last; no codes
-async function lobbyList(req, url, env) {
+async function lobbyList(req, url, env, s) {
   const build = Number(url.searchParams.get("build"));
   if (!Number.isInteger(build)) fail(400, "bad build");
   if (build < VS_BUILD_NOW) fail(426, "update the game");
@@ -740,7 +737,8 @@ async function lobbyList(req, url, env) {
     const ka = key(a), kb = key(b);
     return ka[0] - kb[0] || ka[1] - kb[1];
   });
-  return json({ lobbies: rows.slice(0, 50) });
+  const { list_s, refresh_s } = pace(s);
+  return json({ lobbies: rows.slice(0, 50), list_s, refresh_s });
 }
 
 // GET /api/lobby/join?id=: the room code to join a listed lobby by

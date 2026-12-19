@@ -20,6 +20,9 @@ enum { MENU_PC_PACE_AUTO, MENU_PC_PACE_HOLD, MENU_PC_PACE_GPU_WAIT, MENU_PC_PACE
 #define MENU_SRV_VS(m) ((m)->srv.on && (m)->srv.vs)
 #define MENU_SRV_GB(m) ((m)->srv.on && (m)->srv.gb)
 #define MENU_SRV_TA(m) ((m)->srv.on && (m)->srv.ta)
+/* a service the server turns away now: all of them by its gate (panic, too old), or this one by its own switch (srv.off, MENU_OFF_*) */
+enum { MENU_OFF_VS = 1, MENU_OFF_GB = 2, MENU_OFF_TA = 4 };
+#define MENU_GATED(m, f) ((m)->srv.gate || ((m)->srv.off & (f)))
 #define MENU_CAGE_COLORS 10 /* (the roll cage's colours: render.h RENDER_CAGE_COLORS) */
 #define MENU_OUT_SCALES 6 /* (Android's SCREEN RESOLUTION: app.c MENU_OUT_PCT[]) */
 extern const int MENU_OUT_PCT[MENU_OUT_SCALES];
@@ -324,7 +327,13 @@ typedef struct {
      * oldest build it takes), MENU_GATE_DISABLED switched off (its owner's panic switch); the notice over the menus (gate_open: MENU_GATE_ASK_RETURN, or
      * MENU_GATE_ASK_GHOST with OFFLINE MODE too), its button, a tap on it; the ghost battle taken offline for now (gate_offline, till the gate lifts) */
     int gate, gate_need, gate_open, gate_btn, gate_tap, gate_offline;
+    /* the server's own switches for each service (its /api/info, or a call answered 503 "off"): MENU_OFF_* bits; the notice open for one of them
+     * (gate_why, 0 for the gate); the pace it asks for (s; app.c gate_frame, lobby.c): the browser's own refresh (0 only on REFRESH), the least
+     * time between two REFRESH presses, a hosted game's listing, an online ghost race's check */
+    int off, gate_why;
+    int list_s, refresh_s, lobby_s, link_s;
   } srv;
+  unsigned input_n; /* presses so far (any key, button or tap on a menu): the server browser stops refreshing itself when nobody is there */
   int fw_row; /* the Windows player's rows in the network options: the firewall and the log folder (app_firewall_row) */
   int win_row, fullscreen; /* the PC player's WINDOW MODE row (win_row), and the mode: 0 windowed, 1 fullscreen */
   /* the gear key pressed; the maker under the cursor meanwhile; the screen it was pressed on

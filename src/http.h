@@ -27,6 +27,9 @@ void http_set_build(int build);
  * *need the oldest build it takes); 0 none */
 enum { HTTP_GATE_NONE, HTTP_GATE_OUTDATED, HTTP_GATE_DISABLED };
 int http_gate(int *need);
+/* the services a server's answers since the last call said are switched off on it (503 {"error":"off","service":...}): HTTP_OFF_* bits */
+enum { HTTP_OFF_VS = 1, HTTP_OFF_GB = 2, HTTP_OFF_TA = 4 };
+int http_off(void);
 /* the slot's request forgotten (its thread finishes on its own) */
 void http_drop(int slot);
 

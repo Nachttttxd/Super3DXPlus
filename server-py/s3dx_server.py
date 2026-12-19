@@ -67,7 +67,41 @@ DEFAULTS = {
     # (the Worker's relay_cap_gb / relay_warn_gb: a self-hosted relay's traffic is the host's own, not watched here)
     "relay_cap_gb": "0",
     "relay_warn_gb": "",
+    # each service's own switch, and the game's pace (as the Worker's, server/src/relay.js)
+    "vs_on": "1",
+    "ghosts_on": "1",
+    "ta_on": "1",
+    "list_s": "30",
+    "refresh_s": "5",
+    "lobby_s": "30",
+    "link_s": "20",
 }
+SERVICE_KEY = {"versus": "vs_on", "ghosts": "ghosts_on", "ta": "ta_on"}
+GHOST_CALLS = {"/api/ghost", "/api/ghosts", "/api/run", "/api/race", "/api/top", "/api/history", "/api/rematch", "/api/challenge", "/api/met", "/api/name",
+               "/api/player", "/api/searched"}
+
+
+def service_of(p):
+    if p == "/api/lobbies" or p.startswith("/api/lobby") or p.startswith("/api/punch/") or p == "/api/relay":
+        return "versus"
+    if p == "/api/ta" or p.startswith("/api/ta/"):
+        return "ta"
+    return "ghosts" if p in GHOST_CALLS else ""
+
+
+def service_on(s, service):
+    return not service or s.get(SERVICE_KEY[service]) != "0"
+
+
+def pace(s):
+    def c(k, lo, hi, d):
+        try:
+            v = float(s.get(k))
+        except (TypeError, ValueError):
+            return d
+        return int(min(hi, max(lo, round(v)))) if math.isfinite(v) else d
+    lst = c("list_s", 0, 600, 30)
+    return {"list_s": 10 if 0 < lst < 10 else lst, "refresh_s": c("refresh_s", 2, 120, 5), "lobby_s": c("lobby_s", 20, 80, 30), "link_s": c("link_s", 10, 600, 20)}
 
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
@@ -338,7 +372,7 @@ class Server:
             if col not in [r[1] for r in self.db.execute("PRAGMA table_info(%s)" % table)]:  # (a database from an older version)
                 self.db.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, col, kind))
         self.lock = threading.RLock()
-        self.gate = {"at": 0.0, "panic": False, "min_build": 0}
+        self.gate = {"at": 0.0, "panic": False, "min_build": 0, "s": dict(DEFAULTS)}
         self.ta_cache = None  # (time, bytes)
         self.admin_hits = {}  # tag -> [minute, n]
         self.day = [time.strftime("%Y-%m-%d", time.gmtime()), 0, 0]  # requests and errors today (UTC)
@@ -367,7 +401,7 @@ class Server:
         t = time.time()
         if t - self.gate["at"] > 30:
             s = self.settings()
-            self.gate = {"at": t, "panic": bool(self.cfg.get("panic")) or s.get("panic") == "1", "min_build": int(float(s.get("min_build") or 0))}
+            self.gate = {"at": t, "panic": bool(self.cfg.get("panic")) or s.get("panic") == "1", "min_build": int(float(s.get("min_build") or 0)), "s": s}
         return self.gate
 
     # -- the runs, as files: runs/<card>/<area>, ta/<card>/<course>/<maker>-<car>
@@ -466,7 +500,8 @@ class Server:
             raise Answer(404, b"Super3DX+ server\n", "text/plain")
         g = self.gate_now()
         if path == "/api/info" and method == "GET":
-            ok({"game": "super3dx", "name": self.name, "api": API, "min_build": g["min_build"], "disabled": g["panic"], "update": UPDATE_URL})
+            ok(dict({"game": "super3dx", "name": self.name, "api": API, "min_build": g["min_build"], "disabled": g["panic"], "update": UPDATE_URL,
+                     "vs": service_on(g["s"], "versus"), "ghosts": service_on(g["s"], "ghosts"), "ta": service_on(g["s"], "ta")}, **pace(g["s"])))
         if g["panic"]:
             fail(503, "disabled", name=self.name)
         try:
@@ -475,6 +510,9 @@ class Server:
             build = 0
         if g["min_build"] > 0 and not build >= g["min_build"]:
             fail(426, "outdated", name=self.name, min_build=g["min_build"], build=build, update=UPDATE_URL)
+        service = service_of(path)
+        if not service_on(g["s"], service):
+            fail(503, "off", service=service, name=self.name)
 
         if path == "/api/ta/all" and method == "GET":
             return self.ta_all()
@@ -861,7 +899,7 @@ class Server:
         if random.random() < 0.1:
             self.run("DELETE FROM lobbies WHERE seen < ?1", t - LOBBY_TTL)
         row = self.one("SELECT id FROM lobbies WHERE card = ?1", card["id"])
-        ok({"ok": True, "id": row["id"], "refresh": 30})
+        ok({"ok": True, "id": row["id"], "refresh": pace(self.gate_now()["s"])["lobby_s"]})
 
     def lobby_close(self, card):
         self.run("DELETE FROM lobbies WHERE card = ?1", card["id"])
@@ -879,7 +917,8 @@ class Server:
         out = [{"id": r["id"], "name": "PLAYER" if r["flagged"] == 1 else r["name"], "players": r["players"], "max": r["max"], "locked": bool(r["locked"]), "ping": None}
                for r in rows]
         out.sort(key=lambda x: 1 if x["players"] >= x["max"] else 0)
-        ok({"lobbies": out[:50]})
+        p = pace(self.gate_now()["s"])
+        ok({"lobbies": out[:50], "list_s": p["list_s"], "refresh_s": p["refresh_s"]})
 
     def lobby_join(self, q, card):
         if not card["known"]:
@@ -1197,11 +1236,14 @@ class Server:
             "req_day": "%s %d %d %d" % (d[0], d[1], d[2], t), "req_warn": s.get("req_warn") or "",
             "usage_bytes": 0, "usage_at": 0, "usage_month": "", "cap_gb": nm("relay_cap_gb"), "warn_gb": s.get("relay_warn_gb") or "",
             "card_day": nm("relay_card_day"), "hour_max": nm("relay_hour_max"), "ttl": nm("relay_ttl"), "poll_s": nm("poll_s"),
+            "vs_on": s.get("vs_on") != "0", "ghosts_on": s.get("ghosts_on") != "0", "ta_on": s.get("ta_on") != "0", **pace(s),
             "panic": s.get("panic") == "1" or bool(self.cfg.get("panic")), "panic_env": bool(self.cfg.get("panic")), "min_build": nm("min_build"),
             "sessions_day": day["n"], "cards_day": day["cards"], "sessions_hour": hour["n"], "live": live["n"], "hosts": hosts["n"], "tops": tops, "alerts": alerts,
         }
 
-    LIMITS = {"relay_card_day": (0, 1000), "relay_hour_max": (0, 100000), "relay_ttl": (600, 172800), "poll_s": (1, 120), "min_build": (0, 100000)}
+    LIMITS = {"relay_card_day": (0, 1000), "relay_hour_max": (0, 100000), "relay_ttl": (600, 172800), "poll_s": (1, 120), "min_build": (0, 100000),
+              "list_s": (0, 600), "refresh_s": (2, 120), "lobby_s": (20, 80), "link_s": (10, 600)}
+    SWITCHES = {"vs_on": "online versus (lobby browser, listing, punching, relay)", "ghosts_on": "online ghost battles", "ta_on": "online time attack"}
 
     def relay_set(self, b, log):
         if "alert_email" in b:
@@ -1213,6 +1255,18 @@ class Server:
         if "punch_on" in b:
             self.set_setting("punch_on", "1" if b["punch_on"] else "0")
             log("punching " + ("on" if b["punch_on"] else "off"))
+        for k, what in self.SWITCHES.items():
+            if k in b:
+                self.set_setting(k, "1" if b[k] else "0")
+                if k == "vs_on" and not b[k]:
+                    self.run("DELETE FROM lobbies")
+                log(what + (" on" if b[k] else " off"))
+        if "list_s" in b:
+            try:
+                if 0 < float(b["list_s"]) < 10:
+                    fail(400, "bad list_s (0, or 10 and up)")
+            except (TypeError, ValueError):
+                fail(400, "bad list_s")
         if "relay_on" in b:
             self.set_setting("relay_on", "1" if b["relay_on"] else "0")
             self.set_setting("auto_off", "")

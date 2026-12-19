@@ -22,6 +22,8 @@ void lobby_host(const char *name, const char *code, int players, int max, int lo
 void lobby_unhost(void);
 /* the list fetched again for this build */
 void lobby_refresh(int build);
+/* the pace the server's last list asked for: the browser's own refresh (s, 0: only on REFRESH) and the least gap between two REFRESH presses; -1 not said */
+void lobby_pace(int *list_s, int *refresh_s);
 /* a listed game's code asked for */
 void lobby_join(const char *id);
 
