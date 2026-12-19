@@ -42,10 +42,10 @@ The server's code is in `server/` (Cloudflare Workers), with an admin page for i
 - **CHASE CAMERA FOV (GAMEPLAY).** The same steps as the bumper camera's.
 - **Tuning: right is now power, left is handling.** The hint on the screen says so too. (The arcade has them the other way round.)
 - **Menus on 120 Hz screens (issue 130):** the menus step 60 times a second and draw every refresh; small differences in frame timing put two steps in one frame and none in the next, so moving things (the tuning bars most) jittered. A menu frame now counts as the refreshes it was on screen, so the steps fall evenly.
-- **Online safety:** a ghost from the server whose start ramp or route doesn't belong to its area is left out (anyone can post a ghost, and the game started it there). The server checks the same, limits calls per address as well as per card, filters lobby names like card names, and gives a listed game's room code only to a card it knows. Hosting a public game now says that the players who join can see your IP address.
-- **The server can switch each online service off on its own** (versus, ghost battles, time attack) and set how often the game asks it for things; the game says which one is off ("online versus switched off for now", ghost battles with OFFLINE MODE). The server browser refreshes every 30 s (was 15), REFRESH can't be pressed faster than every 5 s, and the list stops refreshing itself after 3 minutes without a press.
-- **A card keeps its online key after playing an older version:** 1.2.4 and older drop the key from the garage file, so the card came back to the server as a new player. The key is also kept in `garage<n>.keys`, which older versions leave alone.
-- **Online fixes:** a very large answer from a server no longer crashes the game; a Wi-Fi sign-in page in place of the server browser's list says so instead of showing no games; a server address typed in capitals on ADD SERVER is kept after a restart.
+- **Online safety:** ghosts from a server are checked before they're raced, and lobby names are filtered like card names. Hosting a public game now says that the players who join can see your IP address.
+- **A server can switch each online service off on its own** (versus, ghost battles, time attack); the game says which one is off (ghost battles offer OFFLINE MODE). The server browser refreshes less often and stops refreshing itself after a few minutes without a press.
+- **A card keeps its online identity after its save is opened in an older version.**
+- **Online fixes,** and a server address typed in capitals on ADD SERVER is kept after a restart.
 - **QUIT GAME is its own control** (KEY BINDINGS, RACE list; F10 by default, pressed twice). Esc now pauses the race and goes back in the menus instead of quitting.
 - **Ghost Versus Battle:** the cars' fly-in shows your roll cage's colour.
 - **ONLINE SERVICES SETTINGS (NETWORK OPTIONS):** online versus, online Ghost VS battles and online time attack each on or off. Turning all three off turns ONLINE SERVICES off; turning it on again turns all three on.
@@ -63,7 +63,6 @@ The server's code is in `server/` (Cloudflare Workers), with an admin page for i
 - **SPECIAL meter:** locked again until the story's second undefeated bonus, as in the arcade: the 100th episode won with no race lost since the story began. A fully tuned car, which starts at episode 101, earns it at its 200th. Cars that already have it keep it.
 - **Ghost Versus Battle online:** if the server stops answering during a race, a line at the top says so (and again when it is back). A race the server could not take still pays its coins and dress-up points, but no crown.
 - **Ghost battle, wide screens:** TOTAL TIME stays at the screen's left edge, with the distance.
-- **Online runs are checked** for speeds, jumps and averages no car of the game can reach, and are at most 10 minutes long.
 - **Online ranking:** a run made in a car another region's game does not have shows ??? in place of its name plate.
 - **Hosting online, same house:** a player joining from the same network as the host is sent to the host's LAN address too, which works where the router does not loop back.
 - **Tail light trails** stay on the lamps in the bumper camera with motion interpolation on.
@@ -89,8 +88,8 @@ The server's code is in `server/` (Cloudflare Workers), with an admin page for i
 - **Servers can turn old games away:** a game older than the server's oldest allowed version is told to update, with the releases page, and isn't let in. Direct connect still works. A versus version mismatch now says so in one short line and leaves the lobby instead of letting the player in.
 - **The panic switch:** a server's owner can stop every online service at once. The game then shows the server as "online, but currently disabled" with RETURN (and OFFLINE MODE in Ghost Battle).
 - **Cars match across versions online:** ghosts, time attack rows and lobbies use the arcade's maker numbers, so an Export game and a Gemballa or Japan game see the same car. A Gemballa car shows as the Z33 stand-in on an Export game without the Gemballa cars.
-- **A bad ghost run no longer crashes the game:** a run from a server is checked sample by sample before the arcade's replay code sees it (the server checks it too). A run that fails is raced by the CPU.
-- **The relay drops nothing from the host any more** when the host's address in its room code differs from the one the server saw (a carrier-grade NAT, where the code can carry the router's inner address). The joiner threw away every packet the relay brought, so the relay failed exactly where it's needed.
+- **Online ghost battle stability fixes.**
+- **Relay fixes** for some home and mobile networks.
 - **Android: online services.** Android now has an HTTP client (through Java), so ghosts, crowns, time attack and the server browser work there.
 - **The server browser with no card in hand** says CHOOSE A CARD FIRST instead of waiting forever.
 - **Turbo dial on the stock gauges (issue 129):** a car with no turbo from the factory shows its boost dial from its first power tune (the arcade's turbo kit).
