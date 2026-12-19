@@ -14,13 +14,14 @@ sprite, menu.c falls back to its drawn discs and text.
 
     python3 tools/extrapack.py <the build's game folder> <out menu_extra.bin> [font.otf]
 """
+import json
 import math
 import os
 import struct
 import sys
 import zlib
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import headline  # noqa: E402
@@ -32,14 +33,52 @@ EX_DISC_BASE, EX_TITLE_BASE, OPTION_TEXT_BASE, NAME_GLYPH1_BASE = 116000, 116100
 DISCS = ["Play", "Settings", "Exit", "Game", "Controls", "Sound", "Stock", "Hell's\nTuning",
          # the mode select (8..10), the car's settings (11..14) and the delete question (15, 16)
          "Solo", "Versus\nbattle", "Car\nsettings", "Transmission", "Customize", "Meter\n& BGM", "Delete\ncar", "Keep", "Delete",
-         # the customize select (17, 18)
-         "Dress-up\nparts", "Paint\ncolor"]
+         # the customize select (17, 18), the online lobby's GARAGE (19, 20), the PAINT discs (21..23, issue 120)
+         "Dress-up\nparts", "Paint\ncolor", "Change\ncar", "Customize\ncar", "Body color\n(Factory)", "Body color\n(Special)", "Roll cage\ncolor"]
 # index = menu.c's sel_menu - 1 (main, settings, starting point, transmission, mode, car settings, delete), then the solo game select's
 TITLES = ["Please select an option", "Settings", "Select your starting point", "Select transmission", "Please select an option", "Car settings",
           "Delete this car?", "Customize", "Select game mode"]
+# the versus select's three discs (menu.c VS_DISC, VS_DISC_LINE): LAN, Direct connect (a room code, the old "Server"), Server browser (the online
+# services' list of public games), in vsdiscs.py's style, and the line under each; EX_DISC_BASE + 40 + k and + 50 + k
+# (text only, left to right: menu.h MENU_VS_DISC_KIND)
+VS_DISCS = [("LAN\nversus", 1, "Race players on the same Wi-Fi network."),
+            ("Server\nbrowser", 4, "Find a public game online and join it."),
+            ("Direct\nconnect", 3, "Host a game, or join one by its room code.")]
 CLASS_BASE = 107200  # (menu.c CARD_CLASS; CARD_CLASSP is 100 on)
 TEN_BGM_BASE = 116200  # (the 10 out run's soundtracks' names, menu.c EX_TENBGM)
 OPTION_TITLE_ID = OPTION_TEXT_BASE + 10
+# the roll cage's colours (issue 120: src/menu.c EX_CAGE_NAME, EX_CAGE_SWATCH; render.c CAGE_RGB, the same order): names in font 0 as the colour select's,
+# swatches the arcade's silver chip (the Evo III's third colour) in each colour, or the arcade's own chip of the R32 special paint it is; the first is the
+# body's own (its swatch the car's colour)
+CAGE_NAME_BASE, CAGE_SWATCH_BASE = 116300, 116320
+CAGE_COLORS = [("Body color", None), ("Black", (22, 22, 24)), ("Gray", (115, 118, 122)), ("White", (228, 228, 226)), ("Red", (172, 18, 20)),
+               ("Orange metallic", (255, 143, 18), "menu_p_car_col_bnr32_09.png"), ("Yellow", (226, 176, 12)),
+               ("Green 3 metallic", (42, 162, 116), "menu_p_car_col_bnr32_13.png"), ("Light teal", (0, 255, 234)),
+               ("Light purple", (114, 5, 176), "menu_p_car_col_bnr32_11.png")]
+CAGE_CHIP = "menu_p_car_col_ce9a_03.png"
+
+
+def cage_swatch(src, rgb):
+    """the silver chip recoloured: its shading about its body's middle grey kept, the highlights toward white"""
+    path = os.path.join(src, CAGE_CHIP)
+    if not os.path.isfile(path):  # (a dump without it: a plain rounded chip)
+        im = Image.new("RGBA", (128, 64), (0, 0, 0, 0))
+        ImageDraw.Draw(im).rounded_rectangle((32, 17, 95, 48), radius=5, fill=rgb + (255,))
+        return im
+    chip = Image.open(path).convert("RGBA")
+    lum = sorted((p[0] + p[1] + p[2]) / 3 for p in list(zip(*[iter(chip.tobytes())] * 4)) if p[3] > 250)
+    mid = lum[len(lum) // 2] if lum else 150.0
+    out = Image.new("RGBA", chip.size)
+    px = []
+    for r, g, b, a in list(zip(*[iter(chip.tobytes())] * 4)):
+        L = (r + g + b) / 3
+        if L <= mid:
+            px.append(tuple(min(255, round(c * L / mid)) for c in rgb) + (a,))
+        else:
+            t = (L - mid) / max(1.0, 255 - mid)
+            px.append(tuple(min(255, round(c + (255 - c) * t)) for c in rgb) + (a,))
+    out.putdata(px)
+    return out
 OPTION_TITLE = "Game options"
 SS = vsdiscs.SS
 
@@ -132,11 +171,16 @@ def disc(tg, kind, title, font):
     if kind >= 6:  # (the starting point's discs: no picture, the words centred in the disc)
         lines = title.split("\n")
         big = Image.new("RGBA", (tg.size[0] * SS, tg.size[1] * SS), (0, 0, 0, 0))
-        f = min((vsdiscs.fit_font(font, t, (52 if len(lines) == 1 else 44) * SS, 176 * SS) for t in lines), key=lambda ft: ft.size)
+        # (a line in brackets, the PAINT discs' "(Factory)", a size smaller under its words)
+        f = min((vsdiscs.fit_font(font, t, (52 if len(lines) == 1 else 44) * SS, 176 * SS) for t in lines if not t.startswith("(")), key=lambda ft: ft.size)
+        small = ImageFont.truetype(font, int(f.size * 0.74))
         step = (46 if len(lines) == 1 else 39) * SS
+        ys = [0.0]
+        for i in range(1, len(lines)):
+            ys.append(ys[-1] + (step * 0.86 if lines[i].startswith("(") else step))
         for i, t in enumerate(lines):
-            y = 128 * SS + (i - (len(lines) - 1) / 2) * step
-            vsdiscs.text_edge(big, (128 * SS, y), t, f, width=2 * SS)
+            y = 128 * SS + ys[i] - ys[-1] / 2
+            vsdiscs.text_edge(big, (128 * SS, y), t, small if t.startswith("(") else f, width=2 * SS)
         # the words' ink centred in the disc whatever the font's metrics (the baseline offsets of one font sat them low)
         bb = big.getchannel("A").getbbox()
         if bb:
@@ -156,6 +200,88 @@ def disc(tg, kind, title, font):
     big = Image.new("RGBA", (tg.size[0] * SS, tg.size[1] * SS), (0, 0, 0, 0))
     vsdiscs.text_edge(big, (128 * SS, 99 * SS), title, vsdiscs.fit_font(font, title, 40 * SS, 170 * SS), width=2 * SS)
     out.alpha_composite(big.resize(tg.size, Image.LANCZOS))
+    return out
+
+
+def vs_picto(kind, w, h):
+    """vsdiscs.picto, and two more: 3 two devices joined straight across a globe (Direct connect), 4 a list of games, one locked (Server browser)"""
+    if kind < 3:
+        return vsdiscs.picto(kind, w, h)
+    im = Image.new("L", (w, h), 255)
+    d = ImageDraw.Draw(im)
+    lw, cy = int(3.2 * SS), h / 2
+    if kind == 3:
+        cx, r = w / 2, h * 0.30
+        d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=0, width=lw)
+        d.ellipse((cx - r * 0.45, cy - r, cx + r * 0.45, cy + r), outline=0, width=int(2.2 * SS))
+        for k in (-0.5, 0.5):
+            hw = r * math.sqrt(1 - k * k)
+            d.line([(cx - hw, cy + k * r), (cx + hw, cy + k * r)], fill=0, width=int(2.2 * SS))
+        for side in (-1, 1):
+            vsdiscs.device(d, cx + side * w * 0.38, cy, w * 0.13, h * 0.62, int(2.2 * SS))
+            d.line([(cx + side * r, cy), (cx + side * w * 0.30, cy)], fill=0, width=int(2.6 * SS))
+        return im
+    # 4: three rows, each a name bar and a player count; the last with a padlock
+    x0, x1, rh = w * 0.10, w * 0.90, h * 0.20
+    for i in range(3):
+        y = h * 0.16 + i * h * 0.26
+        d.rounded_rectangle((x0, y, x1, y + rh), radius=rh * 0.2, outline=0, width=int(2.2 * SS))
+        d.rectangle((x0 + rh * 0.4, y + rh * 0.38, x0 + (x1 - x0) * 0.52, y + rh * 0.62), fill=0)
+        for p in range(4):
+            px = x1 - rh * (0.55 + 0.42 * p)
+            pr = rh * 0.13
+            (d.ellipse if p >= i + 1 else d.rectangle)((px - pr, y + rh / 2 - pr, px + pr, y + rh / 2 + pr), fill=0)
+    lx, ly, lr = x1 - w * 0.02, h * 0.16 + 2 * h * 0.26 - h * 0.05, h * 0.07
+    d.rectangle((lx - lr, ly, lx + lr, ly + lr * 1.4), fill=0)
+    d.arc((lx - lr * 0.7, ly - lr * 0.9, lx + lr * 0.7, ly + lr * 0.5), 180, 360, fill=0, width=int(2.0 * SS))
+    return im
+
+
+def vs_icon(tg, kind, title, sub, font):
+    """vsdiscs.icon with vs_picto's pictures"""
+    out = Image.new("RGBA", tg.size, (0, 0, 0, 0))
+    x0, y0, x1, y1 = vsdiscs.BOX
+    big = Image.new("RGBA", (tg.size[0] * SS, tg.size[1] * SS), (0, 0, 0, 0))
+    ImageDraw.Draw(big).rounded_rectangle((x0 * SS, y0 * SS, x1 * SS - 1, y1 * SS - 1), radius=6 * SS,
+                                          fill=(255, 255, 255, 255), outline=(40, 40, 40, 255), width=2 * SS)
+    out.alpha_composite(big.resize(tg.size, Image.LANCZOS))
+    inner = (x0 + 4, y0 + 4, x1 - 4, y1 - 4)
+    w, h = inner[2] - inner[0], inner[3] - inner[1]
+    p = vs_picto(kind, w * SS, h * SS).resize((w, h), Image.LANCZOS)
+    out.paste(Image.new("RGBA", (w, h), (0, 0, 0, 255)), inner[:2], Image.eval(p, lambda v: 255 - v))
+    big = Image.new("RGBA", (tg.size[0] * SS, tg.size[1] * SS), (0, 0, 0, 0))
+    vsdiscs.text_edge(big, (128 * SS, vsdiscs.TITLE_Y * SS), title, vsdiscs.fit_font(font, title, 36 * SS, 170 * SS), width=2 * SS)
+    from PIL import ImageFont
+    vsdiscs.text_edge(big, (128 * SS, vsdiscs.SUB_Y * SS), sub, ImageFont.truetype(font, 21 * SS), width=int(1.5 * SS))
+    out.alpha_composite(big.resize(tg.size, Image.LANCZOS))
+    return out
+
+
+def vs_words(tg, title, sub, font):
+    """a disc with words only (no picture box): the title's lines (and sub under them, smaller, if any), in the middle of the disc"""
+    from PIL import ImageFont
+    out = Image.new("RGBA", tg.size, (0, 0, 0, 0))
+    big = Image.new("RGBA", (tg.size[0] * SS, tg.size[1] * SS), (0, 0, 0, 0))
+    lines = title.split("\n")
+    f = min((vsdiscs.fit_font(font, l, 44 * SS, 176 * SS) for l in lines), key=lambda f: f.size)
+    lh = f.size * 1.05
+    top = 140 * SS - (lh * len(lines) + (30 * SS if sub else 0)) / 2
+    for i, l in enumerate(lines):
+        vsdiscs.text_edge(big, (128 * SS, top + lh * (i + 0.5)), l, f, width=int(2.5 * SS))
+    if sub:
+        vsdiscs.text_edge(big, (128 * SS, top + lh * len(lines) + 16 * SS), sub, ImageFont.truetype(font, 22 * SS), width=int(1.5 * SS))
+    out.alpha_composite(big.resize(tg.size, Image.LANCZOS))
+    return out
+
+
+def vs_select(src, tg, font):
+    """the versus select's discs and their lines (VS_DISCS)"""
+    out = [(EX_DISC_BASE + 40 + k, vs_words(tg, title, None, font)) for k, (title, kind, _) in enumerate(VS_DISCS)]
+    band = os.path.join(src, "menu_p_mode_txt_tg.png")
+    if os.path.isfile(band):
+        band = Image.open(band).convert("RGBA")
+        f = min((vsdiscs.fit_font(font, line, 18 * SS, vsdiscs.LINE_W * SS) for _, _, line in VS_DISCS), key=lambda f: f.size)
+        out += [(EX_DISC_BASE + 50 + k, vsdiscs.txt(band, line, f)) for k, (_, _, line) in enumerate(VS_DISCS)]
     return out
 
 
@@ -216,6 +342,22 @@ EXTRA_ANIMS = [
     "menu_g_cardcheck_8_waku", "menu_g_cardcheck_8_title_volume", "menu_g_cardcheck_8_sel_volume", "menu_g_cardcheck_8_title_sound",
     "menu_g_cardcheck_8_sound_sel", "menu_g_cardcheck_8_sound_sel_2", "menu_g_cardcheck_8_sound_sel_no", "menu_g_cardcheck_8_title_password",
     "menu_g_cardcheck_8_sel_password",
+    # Ghost Versus Battle (src/ghostmenu.h): the search, the strips of levels, areas and rivals, the rival's data, the race's title page and what follows it
+    "menu_layout_tg_search", "menu_layout_tg_search_2", "menu_layout_tg_search_3", "menu_layout_tg_search_grayout", "menu_layout_tg_tutorial",
+    "menu_layout_tg_lv", "menu_layout_tg_lv_arrow", "menu_layout_tg_lv_yourlv", "menu_layout_tg_rival", "menu_layout_tg_rival_ring", "menu_layout_tg_rival_ring2",
+    "menu_layout_tg_vs_sel", "menu_layout_tg_rival_sel", "menu_layout_tg_area_sel", "menu_layout_tg_rireki", "menu_layout_tg_revenge_sel", "menu_layout_tg_vs_sel_saikyo",
+    "menu_layout_tg_rival_3D", "menu_layout_tg_rival_crown", "menu_layout_tg_rival_challenge",
+    "menu_layout_tg_vs", "menu_layout_tg_area", "menu_layout_tg_name", "menu_layout_tg_vs_course", "menu_layout_tg_vs_course2",
+    "menu_layout_car_tg_decide", "menu_g_car_tg_decide_crown", "menu_g_car_tg_decide_startramp", "menu_g_topbar_mes_tg_decide",
+    "menu_layout_challenge_bg", "menu_layout_challenge_mail", "menu_layout_tg_revenge_yn", "menu_layout_tg_revenge_yn_area", "menu_layout_tg_revenge_yn_car",
+    "menu_layout_tg_revenge_yn_crown", "menu_layout_tg_revenge_yn_ring",
+    "menu_layout_pre_tg", "menu_p_pre_tg_rival_vs", "menu_p_pre_tg_rival_vs_2", "menu_p_pre_tg_rival_vs_3", "menu_p_pre_tg_rival_crown", "menu_p_pre_tg_rival_revenge", "menu_p_pre_tg_rival_car",
+    "menu_g_finish_tg_result", "menu_g_finish_tg_result_2", "menu_g_finish_tg_bar", "menu_g_finish_tg_moji", "menu_g_tg_bar_1", "menu_g_finish_tg_revenge_title",
+    "menu_g_crown_bg", "menu_g_crown_waku", "menu_g_crown_get_title", "menu_layout_crown_get_a", "menu_layout_crown_get_b", "menu_layout_crown_saikyo", "menu_layout_crown_saikyo_all",
+    "menu_g_mx_coin_bg", "menu_g_mx_coin_finish_1", "menu_g_mx_coin_finish_100", "menu_g_mx_coin_finish_1000", "menu_g_mx_coin_finish_10000", "menu_g_mx_coin_keta_b_1",
+    "menu_layout_mx_coin_title", "menu_layout_mx_coin_logo", "menu_layout_mx_coin_car",
+    "cons_g_R_tg", "cons_g_R_tg_crown", "menu_layout_tg_target_make", "menu_p_tutorial_bunsin00", "menu_p_tutorial_bunsin01_07", "menu_p_tutorial_bunsin_txt",
+    "menu_layout_name_tg_bar", "menu_layout_name_tg_bar_name", "menu_layout_name_tg_gaito", "menu_layout_name_tg_name",
 ]
 # sprites to take whole from the arcade (over menu.bin's: the card check's title with its page number, which menu.bin has without)
 # (950: menu_p_yn_waku, the black disc the pause menu's grey EXIT is made of)
@@ -233,10 +375,25 @@ EXTRA_NAMED = ["menu_p_setting_step", "menu_g_topbar_step", "menu_p_topbar_mes_s
                "menu_p_card_4_lv_gold", "menu_p_card_4_lv_none", "menu_p_card_4_lv_bronze", "menu_p_card_4_lv_silver", "menu_p_card_2_chara_xxx_00",
                "menu_p_card_2_chara_waku", "menu_p_card_2_chara_hatena", "menu_p_card_2_clear_kai", "menu_p_card_2_clear", "menu_p_card_2_clear_shu",
                "menu_p_card_2_clear_wa", "menu_p_card_2_chara_ramp_12", "menu_p_card_2_chara_ramp_14"] + ["menu_p_milage_bg", "menu_p_milage_title_bar", "menu_p_milage_km", "menu_p_milage_comma"] + ["cons_p_last_remaining"] + ["menu_p_demo_14_continued", "menu_p_demo_14_continued2"] + [  # (issue 73's three cards: their pictures, names, pre-race pictures and names)
-    "menu_p_course_image_06A", "menu_p_course_image_11A", "menu_p_course_image_13A", "menu_p_course_name_05", "menu_p_course_name_07", "menu_p_course_name_10", "menu_p_course_name_11",
+    "menu_p_course_image_03B", "menu_p_course_image_06A", "menu_p_course_image_11A", "menu_p_course_image_13A", "menu_p_course_name_05", "menu_p_course_name_07", "menu_p_course_name_10", "menu_p_course_name_11",
     "menu_p_pre_back_06A", "menu_p_pre_back_06A_n", "menu_p_pre_back_11A", "menu_p_pre_back_11A_n", "menu_p_pre_back_13A", "menu_p_pre_back_13A_n",
     "menu_p_pre_course_s05", "menu_p_pre_course_s08", "menu_p_pre_course_s10", "menu_p_pre_course_s11"] + ["menu_p_milage_%d" % k for k in range(10)] + ["menu_p_card_2_st%02d" % k for k in range(1, 100)] + ["menu_p_card_2_st%d" % k for k in range(100, 111)] + [
-    "menu_p_card_2_chara_ramp_" + k for k in ("01A", "02A", "03A", "04A", "05A", "06A", "07A", "08A", "09A", "10A", "11A", "13A", "13B", "13c")] + ["menu_p_card_4_lv%02d" % k for k in range(1, 11)] + ["menu_p_card_4_stage%02d" % k for k in range(1, 16)]
+    "menu_p_card_2_chara_ramp_" + k for k in ("01A", "02A", "03A", "04A", "05A", "06A", "07A", "08A", "09A", "10A", "11A", "13A", "13B", "13c")] + ["menu_p_card_4_lv%02d" % k for k in range(1, 11)] + ["menu_p_card_4_stage%02d" % k for k in range(1, 16)] + [
+    # (what src/ghostmenu.h swaps into the ghost battle's layouts)
+    "menu_p_tg_%s" % k for k in ("bariki_300", "bariki_400", "bariki_500", "bariki_600", "bariki_700", "bariki_800", "bariki_810", "bariki_815", "bariki_820", "lv_great", "lvhatena", "lv_lock",
+                                 "lv_lock_tut1", "lv_lock_tut2", "lv_lock_tut3", "tut_lock", "crown_lock", "yourself", "rireki", "name", "omakase", "revenge", "lv", "com")] + [
+    "menu_p_tg_lv%02d" % k for k in range(1, 11)] + ["menu_p_tg_yourlv_%d" % k for k in range(5)] + ["menu_p_tg_saikyo_area_" + k for k in ("c1", "sk", "wg", "yk", "ng", "os", "hk", "fk")] + [
+    "menu_p_%s_%s" % (a, k) for a in ("R_crown", "crown_L", "crown_M", "crown_S", "crown_S_waku", "card_crown_S", "crown_mes", "crown_atract") for k in ("C1", "c1", "sk", "wg", "yk", "ng", "os", "hk", "fk")] + [
+    "cons_p_R_crown_" + k for k in ("c1", "sk", "wg", "yk", "ny", "os", "hk", "fk")] + ["menu_p_car_date_" + k for k in (*map(str, range(10)), "period", "colon")] + [
+    "menu_p_yn_coin_%d" % k for k in range(10)] + ["menu_p_area_%d" % k for k in range(1, 9)] + ["menu_p_finish_%d" % k for k in range(10)] + ["menu_p_finish_minus"] + [
+    "menu_p_topbar_mes_" + k for k in ("tg_search", "tg_lv", "tg_area", "tg_area_2", "tg_rival", "tg_great", "tg_rireki", "tg_revenge", "tg_revenge_yn", "tg_decide", "name_tg", "name_tg2")] + [
+    "menu_p_pre_day_morning", "menu_p_pre_day_night", "menu_p_pre_title_target", "menu_p_mx_coin_1", "menu_p_mx_coin_L_1", "menu_p_mx_coin_100", "menu_p_mx_coin_L_100",
+    "menu_p_mx_coin_1000", "menu_p_mx_coin_L_1000", "menu_p_mx_coin_10000", "menu_p_mx_coin_L_10000", "coinflare", "coinflare02", "kirakira01",  # (the Maxi Coin screen: the coins held, the drop's flash and sparks)
+    "menu_p_mode_icon_tg", "menu_p_mode_image_tg", "menu_p_mode_txt_tg", "menu_p_mode_txt_tg_r35", "menu_p_crown_mes", "menu_p_crown_mes1", "menu_p_crown_mes2", "menu_p_crown_mes_all"] + [
+    "menu_p_pre_decide_area_%d" % k for k in range(1, 10)] + ["menu_p_pre_%sramp_%s" % (a, k) for a in ("", "decide_") for k in (
+        "01ab", "02a", "03b", "04a", "05b", "06a", "07b", "08ab", "09b", "10a", "11ab", "12", "13a", "13b", "14", "15", "16", "17", "18")] + [
+    "menu_p_tutorial_bunsin%s" % k for k in ("01", "02", "03", "04", "05", "06", "07", "08", "09", "09_r35", "0a", "0b", "10", "11", "12", "13", "14")] + [
+    "bg_fire_%02d" % k for k in range(1, 91)]  # (the ghost battle's re-match: the fire behind the cars coming in, a picture a frame)
 # the arcade's own fonts as ASCII glyphs (src/menu.c EXF): id EXF_BASE + 100 * font + (char - 32)
 EXF_BASE, EXF_FONTS = 120000, (1, 2, 5)
 
@@ -326,6 +483,10 @@ PAUSE_TITLE_ID = 123013  # (src/menu.c T_PAUSE_TITLE: "Paused" over the pause me
 PAUSE_TITLE = "Paused"
 STEP_TEXT_BASE = 123020  # (src/menu.c STEP_TEXT: an R35's tune on its card, nsMenuCheck::getStepHandleStr's words, in font 2)
 STEP_WORDS = ("ＳＴＥＰ", "Ｐ：", " ／ Ｈ：")
+TUNE_GLYPH_BASE = 123030  # (src/menu.c TUNE_GLYPH: a car's tune in the result screens' title row, "760HP/B" and "P:18/H:16", in font 3 at full width)
+TUNE_GLYPHS = "０１２３４５６７８９ＨＰＤＢＧ／："
+# the story rivals' cars (tools/cars.json "rivals"): their drivers' names where a colour's name is, in the car and colour selects and on the card
+# (menupack.py TEXT_BASE + 2 and CARD_COLOR_BASE, from cars.json's rival_text on), and the name plates menu.bin has not (the Devil Z's, the Blackbird's)
 QMARK_ID = 123000  # (src/menu.c T_QMARK: the Special Vehicles button's logo)
 BLACKREF_ID = 123001  # (src/menu.c T_BLACKREF: the display options' reference picture, tools/media/black_level_ref.jpg)
 
@@ -475,18 +636,20 @@ def main():
                if os.path.isfile(os.path.join(d, "menu_p_mode_icon_tg.png")))
     tg = Image.open(os.path.join(src, "menu_p_mode_icon_tg.png")).convert("RGBA")
     sprites = [(EX_DISC_BASE + k, disc(tg, k, t, font)) for k, t in enumerate(DISCS)]
+    sprites += vs_select(src, tg, font)
     sprites += [(EX_TITLE_BASE + k, headline.render_title_sprite(t)) for k, t in enumerate(TITLES)]
     sprites.append((OPTION_TITLE_ID, headline.render_title_sprite(OPTION_TITLE)))
     # the top bars of the port's own screens (menu.c draw_title_bar: 0 key bindings, 1 volume, 2 meter and BGM, 3 HUD options, 4 information, 5 debug options, 6 vibration, 7 display options, 8 network options, 9 graphics, 10 gameplay, 11 music: a data folder from before it has none, and the page has its name in letters)
-    sprites += [(EX_TITLE_BASE + 20 + k, headline.render_title_sprite(t)) for k, t in enumerate(("Key bindings", "Volume", "Meter & BGM", "HUD options", "Information", "Debug options", "Vibration", "Display options", "Network options", "Graphics", "Gameplay", "Music"))]
-    # the card check's pages ("Card data confirmed (n/5)": the arcade's nine, less the settings pages the discs replaced and the two ghost battle pages, hidden; the ids are the seven pages', the ghosts' unused)
-    page_no = [1, 2, 0, 0, 3, 4, 5]
-    sprites += [(EX_TITLE_BASE + 9 + k, headline.render_title_sprite("Card data confirmed (%d/5)" % page_no[k])) for k in range(7)]
+    sprites += [(EX_TITLE_BASE + 20 + k, headline.render_title_sprite(t)) for k, t in enumerate(("Key bindings", "Volume", "Meter & BGM", "HUD options", "Information", "Debug options", "Vibration", "Display options", "Network options", "Graphics", "Gameplay", "Music", "Garage", "Server selection", "Online services", "Server browser", "Paint color", "Roll cage color"))]
+    # the card check's pages ("Card data confirmed (n/8)": the arcade's nine, less the settings pages the discs replaced, and the port's
+    # own page 8, the story's progress and the parts: cardpages.h cp_tools)
+    sprites += [(EX_TITLE_BASE + 9 + k, headline.render_title_sprite("Card data confirmed (%d/8)" % (k + 1))) for k in range(8)]
     import menupack as mp
     elf = mp.Elf(os.path.join(root, "main"))
     names = mp.sprite_names(elf)
     sprites += registration_labels(elf, names, root)
     sprites += [(STEP_TEXT_BASE + k, mp.render_text(elf, names, root, 2, w)) for k, w in enumerate(STEP_WORDS)]
+    sprites += [(TUNE_GLYPH_BASE + k, mp.render_text(elf, names, root, 3, c)) for k, c in enumerate(TUNE_GLYPHS)]
     sprites.append((QMARK_ID, qmark()))
     sprites += [(PAUSE_TEXT_BASE + k, pause_word(w, font)) for k, w in enumerate(PAUSE_WORDS)]
     sprites.append((PAUSE_TITLE_ID, headline.render_title_centred(PAUSE_TITLE, 160, 32, 24)))
@@ -501,6 +664,11 @@ def main():
     for k, song in enumerate((80, 86, 55, 64, 72)):
         sprites.append((TEN_BGM_BASE + k, mp.render_text(elf, names, root, 0, elf.wstr(elf.u32(mp.BGM_MUSIC + 12 * song + 8)))))
     sprites += [(NAME_GLYPH1_BASE + k, mp.render_text(elf, names, root, 1, c)) for k, c in enumerate(mp.name_chars(elf))]
+    sprites += [(CAGE_NAME_BASE + k, mp.render_text(elf, names, root, 0, c[0])) for k, c in enumerate(CAGE_COLORS)]
+    for k, c in enumerate(CAGE_COLORS):
+        chip = os.path.join(src, c[2]) if len(c) > 2 else ""
+        if c[1]:
+            sprites.append((CAGE_SWATCH_BASE + k, Image.open(chip).convert("RGBA") if os.path.isfile(chip) else cage_swatch(src, c[1])))
     have = menu_bin_ids(os.path.join(os.path.dirname(os.path.abspath(out)), "menu.bin"))
     import sprids
     for jid in EXTRA_WHOLE:  # (whole, over menu.bin's: the card check's titles with their page numbers)
@@ -513,6 +681,14 @@ def main():
         sid = by_name.get(nm)
         im = arcade_sprite(mp, elf, names, root, sid) if sid is not None else None
         if im is not None and sid not in have:
+            sprites.append((sid, im))
+    cars = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "cars.json"), encoding="utf-8"))
+    for k, car in enumerate(cars["rivals"]):  # (the story rivals' cars: see RIVALS in cardb.py)
+        sprites.append((mp.TEXT_BASE + 2 + cars["rival_text"] + k, mp.render_text(elf, names, root, 0, car["name"])))
+        sprites.append((mp.CARD_COLOR_BASE + cars["rival_text"] + k, mp.render_text(elf, names, root, 2, car["name"])))
+    for sid in sorted({car["plate"] for car in cars["rivals"]}):
+        im = arcade_sprite(mp, elf, names, root, sid) if sid not in have else None
+        if im is not None:
             sprites.append((sid, im))
     for font in EXF_FONTS:
         sprites += [(EXF_BASE + 100 * font + (ord(c) - 32), mp.render_text(elf, names, root, font, c)) for c in map(chr, range(33, 127))]

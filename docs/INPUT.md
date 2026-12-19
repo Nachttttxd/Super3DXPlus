@@ -15,7 +15,7 @@ same seven actions (`src/menu.h`):
 
 In a race the same keys drive the car (`app_key`): Left/Right steer, Up/Down accelerate and brake (pad: A / right trigger gas,
 B / left trigger brake, the stick or d-pad steer), Z/X (pad bumpers) shift down and up, C (Y) the camera, R (X) reset, T the
-transmission, P (Start) pause. Esc quits (pressed twice within two seconds: the first shows PRESS ESC AGAIN TO QUIT). Which meaning a control has is decided by `app_racing()`; the table is `CTL` in
+transmission, P or Esc (Start) pause; Esc is BACK in the menus too. F10 is QUIT GAME (pressed twice within two seconds: the first shows PRESS F10 AGAIN TO QUIT). Which meaning a control has is decided by `app_racing()`; the table is `CTL` in
 `platform/sdl2/main_sdl.c`, which also keeps the d-pad auto-repeat and the stick and trigger thresholds.
 
 ## How it is wired
@@ -139,7 +139,7 @@ Axes are not bindable yet (the stick's four directions and the triggers are, as 
 Defaults (what the port was tested with): menus: arrows, D-pad and left stick move; Enter, Space, A, Start and RT are OK; Backspace, X, B and
 LT are back; Tab, C, Y and Back are the view button. Race: Left / Right steer; Up gas, Down brake (A / RT and B / LT); X and RB shift up,
 Z and LB shift down (the D-pad and stick up and down too); C, Tab, Y and Back the camera; R and pad X reset; T AT / MT; P and Start pause.
-Esc twice within two seconds always quits (the first press shows PRESS ESC AGAIN TO QUIT; it cancels while the binding screen waits). Z is no longer an OK in the menus (it shifts down in a race).
+QUIT GAME (the RACE list's last action, F10 by default) twice within two seconds quits, in the menus and the race alike (the first press shows PRESS F10 AGAIN TO QUIT). Esc is the pause's second key; while it is, it is also BACK in the menus (it cancels while the binding screen waits). A bindings file from before QUIT GAME gets Esc on the pause and F10 on QUIT GAME, where they are free. Z is no longer an OK in the menus (it shifts down in a race).
 
 The OPTION screen shows the touch screen's own settings (steering, gyro sensitivity, slider pedals, TOUCH LAYOUT) only with the touch HUD
 (`--hud touch`, `hud_style`); with the arcade HUD it has KEY BINDINGS and the graphics. The row the controls are on has an orange bar at its

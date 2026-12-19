@@ -8,6 +8,7 @@
 #include <zlib.h>
 
 #include "gl.h"
+#include "spriteids.h" /* PIC_<name>: the picture's id in this build (tools/sprids.py) */
 
 typedef struct {
   uint16_t sprite, blend; /* 0 alpha, 1 added, 2 subtracted (clDrawBuffer::draw's modes 1, 3) */
@@ -342,17 +343,20 @@ void anm_draw_ex(int anim, int frame, float alpha, float dx, float dy, const anm
  * both its ends; the bottom bar (menu_p_bottom_bar, a capsule wider than the screen, its
  * pattern two pixels across) takes its two ends out by the edge and its middle in between;
  * the time plate (menu_p_time_plate, cut by the 4:3's right edge) and what sits on it go
- * out to the screen's right. Records of a frame that turn or skew are drawn as they are. */
-enum { WIDE_NONE, WIDE_RIGHT, WIDE_TITLE_BAR, WIDE_BOTTOM_BAR };
+ * out to the screen's right; the black title row of the mileage and result screens (menu_p_milage_title_bar) is the same all
+ * across but for its ends just outside the 4:3: its middle drawn out to the edges. Records of a frame that turn or skew are drawn as they are. */
+enum { WIDE_NONE, WIDE_RIGHT, WIDE_TITLE_BAR, WIDE_BOTTOM_BAR, WIDE_ROW };
 
 static int wide_kind(int sprite) {
   switch (A.ids[sprite]) {
-  case 1908: case 1573: case 1905: case 1906: case 1907:
+  case PIC_menu_p_time_plate: case PIC_menu_p_time_time: case PIC_menu_p_time_dot_1: case PIC_menu_p_time_dot_2: case PIC_menu_p_time_dot_3:
     return WIDE_RIGHT;
-  case 1574:
+  case PIC_menu_p_title_bar:
     return WIDE_TITLE_BAR;
-  case 1748:
+  case PIC_menu_p_bottom_bar:
     return WIDE_BOTTOM_BAR;
+  case PIC_menu_p_milage_title_bar:
+    return WIDE_ROW;
   default:
     return WIDE_NONE;
   }
@@ -394,6 +398,14 @@ static int wide_pieces(const anm_rec *r, int sprite, int plain, wide_piece pc[WI
     if (x0 <= 0.5f) pc[n++] = (wide_piece){ 8, 24, (-e - r->x) / r->a, 4.0f / r->a, 1 }; /* (over its lit end) */
     if (x1 >= 640.0f - 64.0f) pc[n++] = (wide_piece){ 8, 24, w, w + (640.0f + e - x1) / r->a, 1 };
     return n;
+  }
+  case WIDE_ROW: {
+    float l = (-e - r->x) / r->a, rr = (640.0f + e - r->x) / r->a;
+    A.wide_clock = A.clock + 1;
+    pc[0] = (wide_piece){ 300, 700, 300, 700, 1 };
+    pc[1] = (wide_piece){ 300, 310, l, 300, 1 };
+    pc[2] = (wide_piece){ 690, 700, 700, rr, 1 };
+    return 3;
   }
   case WIDE_BOTTOM_BAR: {
     A.wide_clock = A.clock + 1;
@@ -650,7 +662,7 @@ void anm_draw_part_col(int sprite, const float src[4], const float dst[4], const
   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
-void anm_draw_sprite_xf(int sprite, const float xf[6], float alpha) {
+static void sprite_xf(int sprite, const float xf[6], float alpha, int add) {
   if (sprite < 0 || (uint32_t)sprite >= A.nsprites || alpha <= 0.0f) return;
   use_prog();
   glUniform1i(A.u_tex, 0);
@@ -658,7 +670,7 @@ void anm_draw_sprite_xf(int sprite, const float xf[6], float alpha) {
   glDisable(GL_DEPTH_TEST);
   glDisable(GL_CULL_FACE);
   glEnable(GL_BLEND);
-  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  glBlendFunc(GL_SRC_ALPHA, add ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
   glBindBuffer(GL_ARRAY_BUFFER, 0);
   glEnableVertexAttribArray(0);
   glEnableVertexAttribArray(1);
@@ -679,6 +691,9 @@ void anm_draw_sprite_xf(int sprite, const float xf[6], float alpha) {
   glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 16, v + 2);
   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
+
+void anm_draw_sprite_xf(int sprite, const float xf[6], float alpha) { sprite_xf(sprite, xf, alpha, 0); }
+void anm_draw_sprite_add(int sprite, const float xf[6], float alpha) { sprite_xf(sprite, xf, alpha, 1); }
 
 void anm_fill(float r, float g, float b, float a) {
   static int white = -2;

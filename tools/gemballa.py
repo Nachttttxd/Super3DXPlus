@@ -179,6 +179,7 @@ def patch_rivaldb(ours_path, jp_path, characar):
     _, block = _chara_list(out)
     out = out[:block.start(1)] + "\n".join('  "%s",' % c for c in chara) + out[block.end(1):]
     out = re.sub(r"#define RIVALDB_NCHARA \d+", "#define RIVALDB_NCHARA %d" % len(chara), out)
+    out = re.sub(r"#define RIVALCHAR_\w+ \d+\n", "", out).replace("\n#endif", "".join("#define RIVALCHAR_%s %d\n" % (c, k) for k, c in enumerate(chara)) + "\n#endif")
     _write(ours_path, out)
     print("gemballa: %d story rivals back in their Gemballa (%s), %d rival models" %
           (len(changed), ", ".join(sorted({"%s for %s" % (b[6:], a[6:]) for _, a, b in changed})), len(chara)))

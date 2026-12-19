@@ -51,6 +51,50 @@ HIDDEN_COLOR = ({43: "Private taxi", 52: "Private taxi", 51: "Driving school car
 HIDDEN_TYPE = {43: 32}  # the Aristo taxi: the Aristo's
 # labels the saves tell apart (src/app.c car_by_label) from the cars they share a name with
 HIDDEN_LABEL = {50: "TOYOTA HIACE HIGH LIFT", 51: "Mazda Mazdaspeed Atenza [GG3P]（教習車仕様）"}
+# the story rivals' own cars, for the player to drive (the port's): after the hidden cars on their page (the page goes round, so the
+# first of them, the Devil Z, has the hidden cars on its left and the rest on its right). Each drives as its standard car: { its model
+# (data/characar, CHARA_* of the story's table), the standard car's folder, its label (the saves'), its driver (shown where a colour's
+# name is), which of the standard car's swatches (its colours, then the
+# special ones) is nearest to its own }. The Blackbird is the 3.8 RS where the Gemballa cars are, else
+# the Z33 the export build's story has for it: one car, one label.
+RIVAL_BLACKBIRD = 1  # its place among them
+RIVALS = [
+    ("nis_S30_Akio", "nis_S30", "Devil Z", "Devil Z", 5),
+    (("nis_Z33_Shima", "gem_964_38RS_Shima1st"), ("nis_Z33", "gem_964_38RS"), "Blackbird", "Blackbird", (4, 4)),
+    ("nis_bnr32_Reina2nd", "nis_BNR32", None, "Reina", 1),  # (the 10-in-a-row's and the story's second of hers)
+    ("maz_FC3S_Kijima", "maz_FC3S", None, "Kijima", 1),
+    ("maz_FC3S_Ko", "maz_FC3S", None, "Ko", 2),
+    ("maz_FD3S_Masaki", "maz_FD3S", None, "Masaki", 0),
+    ("maz_FD3S_Ogishima", "maz_FD3S", None, "Ogishima", 3),
+    ("maz_FD3S_Oki", "maz_FD3S", None, "Oki", 8),
+    ("maz_FD3S_Ota", "maz_FD3S", None, "Ota", 9),
+    ("mit_CP9A5_Eiji", "mit_CP9A5_GSR", None, "Eiji", 6),
+    ("mit_CP9A6_Maki", "mit_CP9A6_GSR", None, "Maki", 1),
+    ("nis_S15_Rikako", "nis_S15", None, "Rikako", 12),
+    ("nis_Z31_Akio", "nis_Z31", None, "Akio", 2),
+    ("nis_Z31_Harada", "nis_Z31", None, "Harada", 3),
+    ("nis_Z32_Makoto", "nis_Z32", None, "Makoto", 2),
+    ("nis_Z32_Yamashita", "nis_Z32", None, "Yamashita", 0),
+    ("toy_JZA80_Aizawa", "toy_JZA80", None, "Aizawa", 0),
+    ("toy_UCF10_Gachan", "toy_UCF10", None, "Gacchan", 4),
+    # (the 10-in-a-row's)
+    ("nis_BCNR33_Kuroki", "nis_BCNR33", None, "Kuroki", 3),
+    ("nis_BNR32_Tomoya", "nis_BNR32", None, "Tomoya", 1),
+    ("nis_BNR34_Goto", "nis_BNR34", None, "Goto", 2),
+    ("nis_BNR34_Yamamoto", "nis_BNR34", None, "Yamamoto", 5),
+    ("sub_GC8_Makoto", "sub_GC8", None, "Makoto", 1),
+]
+# the labels' car names, the same in both builds (a save's car is its label)
+RIVAL_CAR = {"maz_FC3S": "Mazda RX－7 [FC3S]", "maz_FD3S": "Mazda RX－7 [FD3S]", "mit_CP9A5_GSR": "MITSUBISHI LANCER EVOLUTION V [CP9A]",
+             "mit_CP9A6_GSR": "MITSUBISHI LANCER EVOLUTION VI [CP9A]", "nis_S15": "NISSAN SILVIA [S15]", "nis_Z31": "NISSAN FAIRLADY Z [Z31]",
+             "nis_Z32": "NISSAN FAIRLADY Z [Z32]", "toy_JZA80": "TOYOTA SUPRA [JZA80]", "toy_UCF10": "TOYOTA CELSIOR [UCF10]",
+             "nis_BCNR33": "NISSAN SKYLINE GT－R [BCNR33]", "nis_BNR32": "NISSAN SKYLINE GT－R [BNR32]", "nis_BNR34": "NISSAN SKYLINE GT－R [BNR34]",
+             "sub_GC8": "SUBARU IMPREZA [GC8]"}
+RIVAL_TEXT = 900  # their names: TEXT_FIRST + this + k (extrapack.py makes them, and the card's: menupack.py CARD_COLOR_BASE + this + k)
+RIVAL_PLATE = {0: "cons_p_rival_car_devilz_name_001", 1: "cons_p_rival_car_bb_name_001"}  # the race's name plates of these two's own
+# the arcade's models of them (emCarModelID, what a ghost's card has for a car; the Blackbird's second is the other build's)
+RIVAL_MODELS = [(282,), (247, 277), (273,), (255,), (256,), (250,), (292,), (252,), (251,), (260,), (259,), (283,), (280,), (281,), (278,), (279,), (286,), (287,),
+                (263,), (275,), (261,), (262,), (285,)]
 # the cars the Japan and the export builds name differently (a save's car is its label, src/app.c car_by_label): one build's
 # card found under the other's name (a garage moved between them, issue 79)
 LABEL_ALIASES = [("Mazda ROADSTER [NCEC]", "Mazda MX－5 [NCEC]"), ("Mazda Mazdaspeed Atenza [GG3P]", "Mazda Mazdaspeed6 [GG3P]"),
@@ -210,6 +254,28 @@ def main():
                      for i, c in enumerate(cars)]
             continue
         makers.append(dict(name=(MAKERS + ["HIDDEN"])[mk], cars=cars, **({"restored": True} if mk in restored else {})))
+    # the rivals' cars (apart from the makers in cars.json: menu.bin is made from those and stays as it is; menu_extra.bin has what they add)
+    import sprids
+    pic = sprids.table(sys.argv[1])[1]
+    gem = int(0 not in skip)
+    rs_place = next(i for i, k in enumerate(lists[0]) if folders[k] == "gem_964_38RS")
+    z33 = next(c for mk in makers if mk["name"] == "NISSAN" for c in mk["cars"] if c["folder"] == "nis_Z33")
+    rs = next((dict(type=g["type"], hp=g["hp"]) for g in gone if g["maker"] == 0 and g["car"] == rs_place), None)
+    if not rs:
+        c = makers[0]["cars"][rs_place]
+        rs = dict(type=c["colors"][0]["type"], hp=c["hp"])
+    blackbird = [(z33["colors"][0]["type"], z33["hp"]), (rs["type"], rs["hp"])]
+    rivals = []
+    for i, (model, base, label, name, shade) in enumerate(RIVALS):
+        if i == RIVAL_BLACKBIRD:
+            model, base, shade = model[gem], base[gem], shade[gem]
+        bm, bc = next((a, b) for a, mk in enumerate(makers[:-1]) for b, c in enumerate(mk["cars"]) if any(x["folder"] == base for x in c["colors"]))
+        std = makers[bm]["cars"][bc]
+        col = next(x for x in std["colors"] if x["folder"] == base)
+        rivals.append(dict(chara=model, base=[bm, bc], label=label or "%s (%s)" % (RIVAL_CAR[base], name), name=name, models=RIVAL_MODELS[i],
+                           logo=std["logo"], drive=std["drive"], speed=std["speed"], bglogo=std["bglogo"],
+                           plate=pic[RIVAL_PLATE[i]] if i in RIVAL_PLATE else std["plate"], hp=std["hp"],
+                           swatch=(std["colors"] + std["custom"])[shade]["swatch"], type=col["type"], gears=col["gears"]))
     n_std_texts = len(texts)
     for x in deferred:
         if x["name"] not in texts:
@@ -238,12 +304,13 @@ def main():
         wheel = next((w for w in wheel_list if w.get("name") == car["TireStatus"].get("wheel_name")), {})
         tyres[f] = [round(v, 1) for k in (0, 1) for v in (loc[k][0] * 100, TYRE_RADIUS * sc[k]["scale_zy"] * 100,
                                                           loc[k][1] * 100)] + [wheel.get("spoke", wheel.get("soke", 5))]
-    out = dict(makers=makers, texts=texts, std_texts=n_std_texts, packs={f: len(packs[f]) for f in folder_list})
+    out = dict(makers=makers, texts=texts, std_texts=n_std_texts, packs={f: len(packs[f]) for f in folder_list},
+               rivals=rivals, rival_first=len(makers[-1]["cars"]), rival_text=RIVAL_TEXT)
     here = os.path.dirname(os.path.abspath(__file__))
     json.dump(out, open(f"{here}/cars.json", "w"), ensure_ascii=False, indent=1)
 
     h = ["/* Generated by tools/cardb.py from the arcade's car select data: do not edit. */",
-         "#ifndef CARDB_H", "#define CARDB_H", "",
+         "#ifndef CARDB_H", "#define CARDB_H", "", '#include "rivaldb.h" /* (the story rivals\' models: RIVALCHAR_*) */', "",
          "typedef struct {",
          "  int swatch, name;  /* colour swatch sprite, colour name text sprite (menu.bin) */",
          "  int pack, paint;   /* the car model file (CARDB_PACKS) and its paint */",
@@ -262,13 +329,23 @@ def main():
          "  int ncustom;       /* its special colours (BodyCustomColorTexture): ten, none for the R35 */",
          "  cardb_custom custom[10];",
          "  int card;          /* its card name in menu.bin (CARD_CAR + 2 * card): the same with or without restored makers */",
+         "  int rival;         /* 1: a story rival's own car (cardb_is_rival) */",
+         "  int base_maker, base_car; /* the standard car such a one drives as */",
          "} cardb_car;", "",
          "#define CARDB_MAKERS %d  /* the maker select's */" % (len(makers) - 1),
          "#define CARDB_HIDDEN %d  /* the hidden cars' page, after them */" % (len(makers) - 1),
          "#define CARDB_ALL %d" % len(makers),
          "#define CARDB_MAKER0 %d  /* makers left out in front (no car data): the port's maker p is the arcade's p + this */"
          % len(skip),
-         "#define CARDB_MAX_CARS 12", ""]
+         "#define CARDB_MAX_CARS %d" % max(12, max(len(mk["cars"]) for mk in makers), len(makers[-1]["cars"]) + len(rivals)),
+         "/* the story rivals' own cars, on the hidden cars' page after them */",
+         "#define CARDB_RIVAL0 %d" % len(makers[-1]["cars"]),
+         "#define CARDB_NRIVALS %d" % len(rivals),
+         "#define CARDB_DEVILZ CARDB_RIVAL0",
+         "#define CARDB_BLACKBIRD (CARDB_RIVAL0 + %d)" % RIVAL_BLACKBIRD,
+         "#define CARDB_BLACKBIRD_RS %d /* 1 the Porsche 3.8 RS, 0 the Z33 of a build without the Gemballa cars */" % gem,
+         "static const int CARDB_BLACKBIRD_TYPE[2] = { %d, %d }, CARDB_BLACKBIRD_HP[2] = { %d, %d }; /* by CARDB_BLACKBIRD_RS (a versus player's may be the other) */"
+         % (blackbird[0][0], blackbird[1][0], blackbird[0][1], blackbird[1][1]), ""]
     h.append("static const char *const CARDB_PACKS[%d] = {" % len(folder_list))
     h += ['  "%s",' % f for f in folder_list]
     h.append("};")
@@ -279,7 +356,8 @@ def main():
     h += ["  { %s }, /* %s */" % (", ".join("%.1ff" % v for v in tyres[f]), f) for f in folder_list]
     h.append("};")
     h.append("")
-    h.append("static const int CARDB_NCARS[CARDB_ALL] = { %s };" % ", ".join(str(len(mk["cars"])) for mk in makers))
+    h.append("static const int CARDB_NCARS[CARDB_ALL] = { %s };" % ", ".join(
+        str(len(mk["cars"]) + (len(rivals) if mk is makers[-1] else 0)) for mk in makers))
     h.append("static const cardb_car CARDB_CARS[CARDB_ALL][CARDB_MAX_CARS] = {")
     for mk in makers:
         h.append("  { /* %s */" % mk["name"])
@@ -290,9 +368,47 @@ def main():
             h.append('    { "%s", %d, %d, %d, %d, %d, %d, %d, { %s }, %d, { %s }, %d },' % (
                 c["label"].replace('"', "'"), c["logo"], c["drive"], c["speed"], c["bglogo"], c["plate"], c["hp"],
                 len(c["colors"]), cols, len(c["custom"]), cust, c["card"]))
+        for i, r in enumerate(rivals if mk is makers[-1] else []):
+            h.append('    { "%s", %d, %d, %d, %d, %d, %d, 1, { { %d, %d, CARDB_NPACKS + RIVALCHAR_%s, 0, %d, %d } }, 0, { { 0 } }, %d, 1, %d, %d },' % (
+                r["label"], r["logo"], r["drive"], r["speed"], r["bglogo"], r["plate"], r["hp"], r["swatch"], TEXT_FIRST + RIVAL_TEXT + i, r["chara"],
+                r["type"], r["gears"], makers[r["base"][0]]["cars"][r["base"][1]]["card"], *r["base"]))
         h.append("  },")
     h.append("};")
     h.append("")
+    h += ["static inline int cardb_is_rival(int maker, int car) { return maker == CARDB_HIDDEN && car >= CARDB_RIVAL0 && car < CARDB_RIVAL0 + CARDB_NRIVALS; }",
+          "/* a car as the online servers have it (the arcade's makers: this build's maker + CARDB_MAKER0, the same in every build) into this build's: 1 done;",
+          " * a maker this build leaves out (the Gemballa cars of an Export build without them) is the Z33 standing in, as the versus has it; 0 no such car */",
+          "static inline int cardb_from_wire(int wire_maker, int car_in, int *maker, int *car) {",
+          "  const int m = wire_maker - CARDB_MAKER0;",
+          "  if (m < 0) {",
+          "    for (int i = 0; i < CARDB_ALL; ++i)",
+          "      for (int j = 0; j < CARDB_NCARS[i]; ++j)",
+          "        for (const char *s = CARDB_CARS[i][j].label; *s; ++s)",
+          "          if (s[0] == '[' && s[1] == 'Z' && s[2] == '3' && s[3] == '3' && s[4] == ']') {",
+          "            *maker = i, *car = j;",
+          "            return 1;",
+          "          }",
+          "    return 0;",
+          "  }",
+          "  if (m >= CARDB_ALL || car_in < 0 || car_in >= CARDB_NCARS[m]) return 0;",
+          "  *maker = m, *car = car_in;",
+          "  return 1;",
+          "}",
+          "/* the standard car of one (the tables by maker and car): itself unless a rival's */",
+          "static inline void cardb_base(int *maker, int *car) {",
+          "  if (!cardb_is_rival(*maker, *car)) return;",
+          "  const cardb_car *c = &CARDB_CARS[*maker][*car];",
+          "  *maker = c->base_maker, *car = c->base_car;",
+          "}",
+          "/* the standard car's model of a rival's (the tables by CARDB_PACKS): a pack of CARDB_PACKS itself, any other as it is */",
+          "static inline int cardb_base_pack(int pack) {",
+          "  if (pack < CARDB_NPACKS) return pack;",
+          "  for (int i = 0; i < CARDB_NRIVALS; ++i) {",
+          "    const cardb_car *c = &CARDB_CARS[CARDB_HIDDEN][CARDB_RIVAL0 + i];",
+          "    if (c->colors[0].pack == pack) return CARDB_CARS[c->base_maker][c->base_car].colors[0].pack;",
+          "  }",
+          "  return pack;",
+          "}", ""]
     h.append("/* 1: the maker in front is the Japan build's Gemballa, its data from a Japan dump (tools/gemballa.py, issue 79) */")
     h.append("#define CARDB_RESTORED %d" % (1 if restored else 0))
     h.append("")

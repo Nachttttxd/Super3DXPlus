@@ -7,7 +7,7 @@
   <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
   <application android:label="湾岸3DX+携带版" android:icon="@mipmap/icon" android:hasCode="true"
       android:extractNativeLibs="false" android:largeHeap="true" android:isGame="true"
-      android:appCategory="game" android:requestLegacyExternalStorage="true">
+      android:appCategory="game" android:requestLegacyExternalStorage="true" android:usesCleartextTraffic="true">
     <activity android:name=".MainActivity" android:exported="true"
         android:screenOrientation="sensorLandscape"
         android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|density"
@@ -18,5 +18,7 @@
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
     </activity>
+    <activity android:name="com.wmmt.port.MainActivity$Restart" android:exported="false" android:process=":restart"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true" android:noHistory="true" />
   </application>
 </manifest>

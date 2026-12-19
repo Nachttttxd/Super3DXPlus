@@ -6,6 +6,8 @@
 #ifndef CAR_H
 #define CAR_H
 
+#include <stddef.h>
+
 typedef struct {
   float steer;    /* -1 left .. +1 right */
   float throttle; /* 0..1 */
@@ -92,6 +94,8 @@ typedef struct {
   int place;
   float place_at;
   float map_x, map_z, map_angle; /* where the minimap looks (display units) and its heading */
+  int ghost_map;                 /* a ghost battle's ghost on the minimap (its car near enough to be drawn): ghost_map_x, _z, _angle as map_x's */
+  float ghost_map_x, ghost_map_z, ghost_map_angle;
   int map_text;      /* the road's name on the map (EMapText, S2DInfoMap +0x14; 0 none) */
   int sign;          /* E2DSign over the car (SAreaData::GetSign): 0 none, 1..14 (hud.c) */
   /* clGoalLine's rows of lights across the road: bit k of lines set while row k is there (0 the
@@ -436,5 +440,27 @@ void car_cutin_stop(void);
 /* A story race over (CSeq::End: its carry-over saved for the episode's next race), or with
  * first set, an episode started afresh (none carried) */
 void car_story_end(int first);
+
+/* Ghost battle (the arcade's "target" mode, EGameMode 8: clRaceThread::initTarget): the next car_start's race against another player's recorded
+ * run (yt::CTarget), on its ramp and route. A ghost with no run (run NULL) is driven by the arcade's CPU instead, as the arcade does for one whose run
+ * is missing. The ghost is rival 0 (rival_shown, rival_body ...), race.gap the metres it is behind and race.won the result. */
+typedef struct {
+  unsigned type;             /* ECarType */
+  float tyres[6];            /* as car_spec's */
+  int spokes;
+  int power, handling;       /* its tune */
+  int ramp;                  /* ERamp, 1..22 (src/ghostdb.h) */
+  float rate;                /* the route of the ramp, 0..1 */
+  int tutorial, crown, crown_hours; /* the tutorial's short race; the ghost holds its area's crown, and for how many hours */
+  const unsigned char *run;  /* the recorded run (the arcade's .trail file), the caller's until the race is started */
+  size_t run_len;
+} car_ghost;
+void car_set_ghost(const car_ghost *g); /* NULL: the next race is no ghost battle */
+/* Whether a recorded run's file is whole (its size, areas and checksum): the arcade's loader trusts it, so nothing else goes to it. */
+int car_run_ok(const unsigned char *run, size_t len);
+/* The player's own run of the ghost battle just driven, as such a file (NULL: none, or not at its end yet). Good until the next race is started. */
+const unsigned char *car_ghost_run(size_t *len);
+/* The same for a time attack (its run is recorded too): the run so far, saved once; NULL when there is none */
+const unsigned char *car_ta_run(size_t *len);
 
 #endif

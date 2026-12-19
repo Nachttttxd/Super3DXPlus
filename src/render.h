@@ -121,6 +121,7 @@ typedef struct {
   uint32_t stride; /* vertex bytes: 24, 32 lit */
   int two_sided; /* draw back faces too (the cars: their models mix both windings) */
   int has_flare; /* chunks of the WPK_FLARE group (a map's flare models): render_flare has something to blur */
+  int driver_tex; /* a car's: the texture of its DRIVER node alone (body04), -1 none */
   int solid;     /* opaque batches ignore the textures' alpha (the sky box's leave it empty) */
   unsigned char *warm; /* by chunk: drawn before (the driver finishes a texture's upload on first use) */
   int warm_chunk;       /* wpk_prewarm's chunk under way (-1 none) and its next batch */
@@ -179,16 +180,19 @@ typedef struct {
   int mirror, wing, bonnet;
   int emblem, glass, cleartail; /* the gold emblem (EMBLEM2), the glass (0 clear, 1 smoked, 2 smoked with the Mach sticker) and the clear tail lamps */
   int muffler, rollbar; /* the tuned exhaust (MUFFLER2 in place of MUFFLER1) and the roll cage (ROLLBAR) */
+  int cage; /* the roll cage's colour (issue 120): 0 the body's paint (the arcade's), 1..RENDER_CAGE_COLORS - 1 one of render.c's own, a solid colour in place of
+             * the paint's texture on the cage's batches */
   /* the lit scenes' lights (data/car_light.lua, the menu's lua): two directional lights,
    * each the direction its light travels in world space and its diffuse colour; the scene
    * ambient; the material the fixed-function parts take (car_light.lua material); and the
    * camera's view matrix for the sphere maps */
   float light_dir[2][3], light_diffuse[2][3], ambient[3];
   float material_diffuse[3], material_ambient[3];
-  /* the fixed-function parts' share of the menus' other lights (the third, from the camera): its ambient (all the lights' ambients times the
+  /* the fixed-function parts' share of the menus' last light (along fill_dir): its ambient (all the lights' ambients times the
    * material's) added, and its diffuse (ff_fill times the material's), 0 outside the menus */
-  float ff_ambient, ff_fill;
-  /* how much of the screen (render_screen_env) the windows take of their environment (the paint's is `over`), and a menu car's draw */
+  float ff_ambient, ff_fill, fill_dir[3];
+  /* how much of the screen (render_screen_env) the windows take of their environment (the paint's is `over`), and a menu car's draw
+   * (1; 2 with the driver at the wheel, as the race's cars) */
   float over_glass;
   int menu;
   mat4 view;
@@ -231,7 +235,7 @@ typedef struct {
 } render_look_set;
 typedef struct {
   render_look_set race, menu;
-  float menu_glass_screen, menu_ff_ambient, menu_ff_fill, menu_car_ambient; /* the menus' lights (app.c menu_draw3d) */
+  float menu_car_ambient; /* added to the menus' (app.c menu_draw3d) */
 } render_look;
 void render_look_load(const char *path);
 void render_look_poll(void); /* once a frame: reads the file again when it changed */
@@ -353,6 +357,8 @@ void render_hq_blits(void);
  * ambient occlusion; the 3D at 90%, then 84% of the screen's size; 2x multisampling; 75%;
  * no bloom; no reflections of the last frame); the level set. */
 int render_hq_level(int level);
+int render_is_mali(void);
+#define RENDER_CAGE_COLORS 10 /* the roll cage's colours: the body's, black, gray, white, red, orange, yellow, green, light teal, light purple (extrapack.py's names) */ /* a Mali GPU (VKGL_MALI=1: as one): 1 */
 /* The settings' switches for render_hq (each 1 on, as render_hq starts): the bloom, the
  * ambient occlusion (render_ssao on as well), the paint's reflection of the last frame and
  * the wet road's (render_params.wet its strength). The samples are render_hq's own (a

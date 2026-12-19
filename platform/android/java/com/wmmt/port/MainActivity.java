@@ -54,6 +54,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
   static native void nativePressStart();
   static native void nativeMemoryWarning();
   static native void nativeBack();
+  static native void nativeSavePicked(String name);
 
   private FrameLayout root;
   private SurfaceView game;
@@ -496,6 +497,95 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     });
   }
 
+  /* ---- SAVE DATA (src/savedata.h): the game's export copied where the player can see it, and an export picked to import ---- */
+  private static final int PICK_SAVE = 4711;
+  private String pickTo;
+
+  private static void copyStream(java.io.InputStream i, java.io.OutputStream o, long max) throws IOException {
+    byte[] b = new byte[65536];
+    long n = 0;
+    for (int k; (k = i.read(b)) > 0;) {
+      n += k;
+      if (n > max) throw new IOException("too big");
+      o.write(b, 0, k);
+    }
+  }
+
+  /* an export to Downloads/Super3DX (Android 10 and up: through the MediaStore, no permission asked); a toast says where it is */
+  void saveCopyOut(final String path) {
+    new Thread(() -> {
+      String msg;
+      try {
+        File f = new File(path);
+        if (Build.VERSION.SDK_INT >= 29) {
+          android.content.ContentValues v = new android.content.ContentValues();
+          v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, f.getName());
+          v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream");
+          v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/Super3DX");
+          android.net.Uri u = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+          if (u == null) throw new IOException("no place in Downloads");
+          try (java.io.OutputStream o = getContentResolver().openOutputStream(u); java.io.InputStream i = new java.io.FileInputStream(f)) {
+            copyStream(i, o, 256L << 20);
+          }
+          msg = "Saved to Downloads/Super3DX/" + f.getName();
+        } else
+          msg = "Saved in Android/data/" + getPackageName() + "/files/wmmt/exports";
+      } catch (Exception e) {
+        msg = "Not copied to Downloads (" + e.getMessage() + "). The export is in the game's exports folder.";
+      }
+      final String m = msg;
+      runOnUiThread(() -> Toast.makeText(this, m, Toast.LENGTH_LONG).show());
+    }).start();
+  }
+
+  /* the system's file picker; the file chosen copied into the exports folder, its name to the game (nativeSavePicked: "" none chosen, "?" not copied) */
+  void savePick(final String exportsDir) {
+    runOnUiThread(() -> {
+      pickTo = exportsDir;
+      android.content.Intent in = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+      in.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+      in.setType("*/*");
+      try {
+        startActivityForResult(in, PICK_SAVE);
+      } catch (Exception e) {
+        nativeSavePicked("?");
+      }
+    });
+  }
+
+  @Override protected void onActivityResult(int req, int res, android.content.Intent data) {
+    super.onActivityResult(req, res, data);
+    if (req != PICK_SAVE) return;
+    if (res != RESULT_OK || data == null || data.getData() == null || pickTo == null) {
+      nativeSavePicked("");
+      return;
+    }
+    final android.net.Uri u = data.getData();
+    final String to = pickTo;
+    new Thread(() -> {
+      String name = "imported";
+      try (android.database.Cursor c = getContentResolver().query(u, null, null, null, null)) {
+        if (c != null && c.moveToFirst()) {
+          int k = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+          if (k >= 0 && c.getString(k) != null) name = c.getString(k);
+        }
+      } catch (Exception e) { }
+      name = name.replaceAll("[^A-Za-z0-9._-]", "_");
+      if (name.length() > 80) name = name.substring(name.length() - 80);
+      if (!name.toLowerCase().endsWith(".s3dxsave")) name += ".s3dxsave";
+      File out = new File(to, name);
+      new File(to).mkdirs();
+      try (java.io.InputStream i = getContentResolver().openInputStream(u); java.io.OutputStream o = new java.io.FileOutputStream(out)) {
+        copyStream(i, o, 256L << 20);
+        out.setLastModified(System.currentTimeMillis());
+        nativeSavePicked(name);
+      } catch (Exception e) {
+        out.delete();
+        nativeSavePicked("?");
+      }
+    }).start();
+  }
+
   /* the main menu's EXIT: the activity closed and its task removed, and the process ended a moment after (the game thread runs on in it otherwise,
    * and a second start would find the game "going on" without a window) */
   void exitApp() {
@@ -503,6 +593,30 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
       finishAndRemoveTask();
       new Handler().postDelayed(() -> android.os.Process.killProcess(android.os.Process.myPid()), 400);
     });
+  }
+
+  /* SAVE DATA's RESTART NOW (an import waits for the next start): Restart, in a process of its own, ends this one and starts the game again in a new one */
+  void restartApp() {
+    runOnUiThread(() -> {
+      android.content.Intent i = new android.content.Intent(this, Restart.class);
+      i.putExtra("pid", android.os.Process.myPid());
+      startActivity(i);
+    });
+  }
+  public static class Restart extends Activity {
+    @Override
+    protected void onCreate(Bundle b) {
+      super.onCreate(b);
+      final int pid = getIntent().getIntExtra("pid", -1);
+      if (pid > 0 && pid != android.os.Process.myPid()) android.os.Process.killProcess(pid);
+      android.content.Intent i = getPackageManager().getLaunchIntentForPackage(getPackageName());
+      if (i != null) {
+        i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        startActivity(i);
+      }
+      finish();
+      Runtime.getRuntime().exit(0);
+    }
   }
 
   /* The refresh the game's window asks for (the 60 FPS LOCK: 60; smooth motion: the highest the screen has; 0: no preference): the window's preferred display mode, the one at
@@ -687,5 +801,44 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
   void fail(final String msg) {
     runOnUiThread(() -> new android.app.AlertDialog.Builder(this).setTitle("WMMT3DX").setMessage(msg)
         .setPositiveButton("OK", null).show());
+  }
+
+  /* An HTTP(S) request for src/http.c (its thread, attached to the VM): the answer's status in out[0] and its body (at most maxBytes), or null when
+   * no answer came (no network, a timeout, a bad address). The system's own client: its certificates, proxies and TLS */
+  static byte[] httpRequest(String url, String ctype, String auth, int build, byte[] body, int timeoutMs, int maxBytes, int[] out) {
+    java.net.HttpURLConnection c = null;
+    try {
+      c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+      c.setConnectTimeout(timeoutMs);
+      c.setReadTimeout(timeoutMs);
+      c.setUseCaches(false);
+      c.setRequestProperty("User-Agent", "Super3DX");
+      if (auth != null) c.setRequestProperty("Authorization", auth);
+      if (build > 0) c.setRequestProperty("X-S3DX-Build", Integer.toString(build));
+      if (body != null) {
+        c.setRequestMethod("POST");
+        c.setDoOutput(true);
+        if (ctype != null) c.setRequestProperty("Content-Type", ctype);
+        c.setFixedLengthStreamingMode(body.length);
+        java.io.OutputStream o = c.getOutputStream();
+        o.write(body);
+        o.close();
+      }
+      int st = c.getResponseCode();
+      out[0] = st;
+      java.io.InputStream in = st >= 400 ? c.getErrorStream() : c.getInputStream();
+      java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+      if (in != null) {
+        byte[] buf = new byte[16384];
+        int n;
+        while ((n = in.read(buf)) > 0 && b.size() < maxBytes) b.write(buf, 0, Math.min(n, maxBytes - b.size()));
+        in.close();
+      }
+      return b.toByteArray();
+    } catch (Exception e) {
+      return null;
+    } finally {
+      if (c != null) c.disconnect();
+    }
   }
 }

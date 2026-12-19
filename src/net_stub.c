@@ -34,6 +34,6 @@ int net_ping_ms(int pcb) { return (void)pcb, -1; }
 void net_set_flash(int off) { (void)off; }
 int net_flash_of(int pcb) { return (void)pcb, 0; }
 void net_log_force(int on) { (void)on; }
-void net_stats_text(char *out, int n) { snprintf(out, (size_t)n, ""); }
+int net_stats_text(char *out, int n) { return snprintf(out, (size_t)n, ""), 0; }
 int log_scrub_file(const char *path) { return (void)path, -1; }
 void log_mask_ip(const char *ip, char out[24]) { (void)ip, snprintf(out, 24, "[public ip hidden]"); }

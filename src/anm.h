@@ -53,6 +53,7 @@ void anm_draw_xy(int anim, int frame, float alpha, float dx, float dy, float sx,
 void anm_draw_sprite(int sprite, float x, float y, float alpha);
 /* A whole packed sprite through a record's transform: a point p of it goes to (x + a px + c py, y + b px + d py) on the 640x480 screen (xf = x, y, a, b, c, d). */
 void anm_draw_sprite_xf(int sprite, const float xf[6], float alpha);
+void anm_draw_sprite_add(int sprite, const float xf[6], float alpha); /* the same, added to what is behind it */
 /* The part src (x0, y0, x1, y1 in the sprite's pixels) of a packed sprite, stretched over dst
  * (x0, y0, x1, y1 on the 640x480 screen). */
 void anm_draw_part(int sprite, const float src[4], const float dst[4], float alpha);

@@ -26,7 +26,7 @@ int net_log_on(void);
 /* NETWORK OPTIONS' DETAILED NET LOG: the same log lines as MT3DX_NETLOG=1 */
 void net_log_force(int on);
 /* one line of the last race's packet statistics for the screen */
-void net_stats_text(char *out, int n);
+int net_stats_text(char *out, int n); /* 1 once a race gave statistics */
 /* the log's privacy (net.c): log_scrub_file takes the public IP addresses, room codes and user names in paths out of a log file in place; log_mask_ip is an address for a log
  * line (a private LAN one as it is, any other hidden) */
 int log_scrub_file(const char *path);

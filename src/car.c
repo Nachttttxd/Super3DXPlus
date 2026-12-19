@@ -57,6 +57,14 @@ void f_89fe784(void); /* clMovieSystem::clMovieSystem(unsigned int) */
 void f_89fd9d0(void); /* clMovieSystem::Init(eMovieType, ECarType x4), returning the movie's length in frames */
 void f_89fe890(void); /* clMovieSystem::UpDate(float frame) */
 void f_89fde9c(void); /* clMovieSystem::GetRTMovieCamera(SInfoCarCamera *) */
+void f_89924c8(void); /* yt::GetTargetRaceField(ERamp, float route, bool tutorial): a SConfigRaceField */
+void f_8982d44(void); /* yt::CSeq::Get2DInfoTarget(S2DInfoTarget *) */
+void f_89e1320(void); /* yt::CSampler::SetAreaPtAry: the areas its samples go through */
+void f_89e61dc(void); /* yt::CSampler::Save */
+void f_89e12d4(void); /* yt::CSampler::SetFileName(const char *) */
+void f_89e66ec(void); /* yt::SSampleInfo070426::Reset() */
+void f_89e1130(void); /* yt::CSampler::SamplingConfig(float, int, int) */
+void f_89e03e0(void); /* yt::CSampler::SamplingStart(EStage, int) */
 void f_89fdfe8(void); /* clMovieSystem::GetRTMovieCarDisp(int, SInfoCarDisp *) */
 
 /* arcade enums and data */
@@ -86,7 +94,18 @@ void f_89fdfe8(void); /* clMovieSystem::GetRTMovieCarDisp(int, SInfoCarDisp *) *
 #define CFG_TA_TRAFFIC 0xacu     /* clWorkSpace::isTaOtherCar: time attack with the traffic on */
 #define CFG_TEN_LEVEL 0xb8u      /* the 10-in-a-row's level (clRaceThread::initTen: 10 = extend) */
 #define MODE_TEN_FIGHT 7u        /* EGameMode of the 10-in-a-row */
+#define MODE_TARGET 8u           /* EGameMode of the ghost battle (clRaceThread::initTarget); its ghost's part of SConfigPlay: */
+#define CFG_TG_CAR 0xbcu         /* ECarType, then the power, the handling, the hours it has held the crown */
+#define CFG_TG_POWER 0xc0u
+#define CFG_TG_HANDLING 0xc4u
+#define CFG_TG_HOURS 0xc8u
+#define CFG_TG_RUN 0xccu         /* const char *: its recorded run's file (0: none, the CPU drives it) */
+#define CFG_TG_CROWN 0xd0u       /* a byte */
+#define CFG_TG_TUTORIAL 0xd1u    /* a byte */
+#define CFG_TG_RECORD 0x118u     /* a byte: the player's run is recorded */
+#define CFG_TG_RECORD_TO 0x11cu  /* const char *: the file it is saved to */
 /* CSeq's globals */
+#define SAMPLER_PTR RCA(9802880)   /* yt::CSampler *: the player's recorder */
 #define MACHINE_PTR RCA(98028e4)   /* CMachine */
 #define OTHER_GEN_PTR RCA(9802894) /* COtherGen, the traffic */
 #define LX_RIVALS RCA(980289c)     /* yt::CLxRival *[3]: a versus' link cars (rivals 1..3) */
@@ -107,6 +126,8 @@ void f_89fdfe8(void); /* clMovieSystem::GetRTMovieCarDisp(int, SInfoCarDisp *) *
 #define CUTIN_INFO RCA(9802860)
 #define TEN_RIVAL_NO RCA(9802acc)    /* CTenSeq: the rival on the road now, 0 the first */
 #define RIVAL_TIRE_HOOK RCA(898e699) /* and CRivalSetting::GetSettingPt the rival's, its 6th argument */
+#define TARGET_TIRE_HOOK RCA(898807e) /* CSeq::Init, before TIRE_HOOK: CTargetSetting::GetSettingPt, a ghost's with its run, at [esp + 8] */
+#define GHOST_TIRE_HOOK RCA(898f18d) /* and CRivalSetting::GetSettingPt a ghost's without a run, at [esp + 0x10] */
 #define COMPENSATE_HOOK RCA(8984557) /* CSeq::Exec right after CLinx::Compensate */
 /* CMachine fields */
 #define M_ENGINE 0x2c4u          /* CTransmission (engine state at +8: rad/s, AT flag at +0x34, gear at +0x3c) */
@@ -213,6 +234,11 @@ static struct {
   unsigned vs_seed;
   car_link_car vs[CAR_LINK_MACHINES - 1];
   car_link_io vs_io;
+  /* car_set_ghost: the next race's ghost (tg_set), and the race now is a ghost battle (tg): its run saved (tg_saved), the frames since its end */
+  car_ghost ghost;
+  int tg_set, tg, tg_saved, tg_over;
+  int ta_rec; /* a time attack whose run is recorded (car_ta_run) */
+  uint32_t info_tg;
   uint32_t info_story, result, first_pt, title_log;
   int ready;
 } P = { .view = CAR_VIEW_BEHIND };
@@ -254,6 +280,12 @@ static void on_hook(uint32_t at) {
     lx_override();
     return;
   }
+  if (at == GHOST_TIRE_HOOK || at == TARGET_TIRE_HOOK) {
+    uint32_t tire = M32(esp + (at == TARGET_TIRE_HOOK ? 8u : 0x10u));
+    for (int i = 0; i < 6; i++) WF(tire + 4 * i, P.rival[0].tyres[i]);
+    W32(tire + 0x18, (uint32_t)P.rival[0].spokes);
+    return;
+  }
   if (at == RIVAL_TIRE_HOOK) { /* CSeq::Init's loop over the rivals: edi the rival's number */
     const car_rival *r = &P.rival[edi >= 1 && edi <= (uint32_t)P.n_rival ? edi - 1 : 0];
     uint32_t tire = M32(esp + 0x14);
@@ -292,6 +324,103 @@ static void on_hook(uint32_t at) {
 }
 
 void car_set_ta_traffic(int on) { P.ta_traffic = on != 0; }
+
+/* a run's samples (yt::CSampler::Load): stored as bytes each the sum of those before it (mod 256), byte j of sample i at j * n + i; each an
+ * SSampleInfo070426 (its Print's fields): +0 the odometer, +4 across the road, +8 the height, +0xc the speed, +0x20 the wall, +0x24 / +0x28 the hits
+ * (floats), +0x18 4, +0x1c the area (an index into yt::pAreaAry), +0x2e the hit's type. The replay trusts them: one out of range reads anywhere
+ * (a run off a server is anyone's). The ranges hold every run the arcade's ghosts and this port's recorded (1081 runs looked at, Dec 2026) */
+static int samples_ok(const unsigned char *raw, uint32_t n, const unsigned char *areas, uint32_t na) {
+  const size_t len = 48 * (size_t)n;
+  unsigned char *d = malloc(len), *s = malloc(48);
+  int ok = d && s;
+  unsigned acc = 0;
+  for (size_t i = 0; ok && i < len; ++i) acc = (acc + raw[i]) & 0xffu, d[i] = (unsigned char)acc;
+  static const float LIM[7] = { 2e9f, 1e6f, 1e6f, 1e6f, 1e3f, 1e8f, 1e8f };
+  static const int OFF[7] = { 0, 4, 8, 12, 32, 36, 40 };
+  for (uint32_t i = 0; ok && i < n; ++i) {
+    for (int j = 0; j < 48; ++j) s[j] = d[(size_t)j * n + i];
+    for (int k = 0; ok && k < 7; ++k) {
+      float f;
+      memcpy(&f, s + OFF[k], 4);
+      ok = f == f && f > -LIM[k] && f < LIM[k];
+    }
+    int32_t x18;
+    uint32_t area;
+    int16_t type;
+    memcpy(&x18, s + 0x18, 4), memcpy(&area, s + 0x1c, 4), memcpy(&type, s + 0x2e, 2);
+    ok = ok && x18 >= 0 && x18 <= 16 && type >= 0 && type <= 255;
+    int in = 0;
+    for (uint32_t a = 0; ok && !in && a < na; ++a) {
+      uint32_t h;
+      memcpy(&h, areas + 4 * a, 4);
+      in = h == area;
+    }
+    ok = ok && in;
+  }
+  free(d), free(s);
+  return ok;
+}
+
+int car_run_ok(const unsigned char *run, size_t len) {
+  uint32_t v[2], n, sum = 0, want;
+  if (!run || len < 28 || len > (4u << 20)) return 0;
+  memcpy(v, run, 8);
+  if (v[0] != 0x70426au || v[1] < 1 || v[1] > 64 || len < 28 + 4 * (size_t)v[1]) return 0;
+  for (uint32_t i = 0; i < v[1]; ++i) {
+    uint32_t a;
+    memcpy(&a, run + 8 + 4 * i, 4);
+    if (a >= 74u) return 0; /* (EAreaId) */
+  }
+  uint32_t step;
+  memcpy(&step, run + 16 + 4 * v[1], 4); /* (CSampler +0x28, the sampling step: 3 in every run the arcade records; 0 divides by zero in the replay) */
+  if (step < 1 || step > 60) return 0;
+  memcpy(&n, run + 20 + 4 * v[1], 4);
+  if (n < 2 || n > 60000u || len != 28 + 4 * (size_t)v[1] + 48 * (size_t)n) return 0;
+  for (size_t i = 0; i + 4 < len; ++i) sum += run[i];
+  memcpy(&want, run + len - 4, 4);
+  return sum == want && samples_ok(run + 24 + 4 * v[1], n, run + 8, v[1]);
+}
+
+void car_set_ghost(const car_ghost *g) {
+  P.tg_set = g != NULL;
+  if (!g) return;
+  P.ghost = *g;
+  if (g->run && !car_run_ok(g->run, g->run_len)) {
+    fprintf(stderr, "ghost battle: the ghost's run is damaged (%d bytes), the CPU drives it\n", (int)g->run_len);
+    P.ghost.run = NULL, P.ghost.run_len = 0;
+  }
+}
+
+/* the player's run: yt::CSampler::Save writes it to RC_RUN_OUT (rc_run_out), once */
+static void ghost_save(void) {
+  uint32_t s = M32(SAMPLER_PTR);
+  if (P.tg_saved) return;
+  P.tg_saved = 1;
+  rc_run_out_len = 0;
+  if (s && M32(s + 0x10) > 0) { /* (as CSeq::End does: its areas, then the file) */
+    W8(s + 0x30, 0);
+    call(f_89e1320, 1, s);
+    call(f_89e61dc, 1, s);
+  }
+  rc_record = 0;
+  fprintf(stderr, "%s: the run recorded, %d bytes\n", P.ta_rec ? "time attack" : "ghost battle", (int)rc_run_out_len);
+}
+
+const unsigned char *car_ta_run(size_t *len) {
+  *len = 0;
+  if (!P.ta_rec || !P.ready) return NULL;
+  ghost_save();
+  *len = rc_run_out_len;
+  return rc_run_out_len ? rc_run_out : NULL;
+}
+
+const unsigned char *car_ghost_run(size_t *len) {
+  *len = 0;
+  if (!P.tg || !P.ready || !P.tg_over) return NULL;
+  ghost_save();
+  *len = rc_run_out_len;
+  return rc_run_out_len ? rc_run_out : NULL;
+}
 
 void car_set_rivals(const car_rival *rivals, int n) {
   P.n_rival = n < 0 ? 0 : n > CAR_RIVALS ? CAR_RIVALS : n;
@@ -977,6 +1106,8 @@ static void bb_step(const car_state *c) {
 int car_start(car_state *c, int course, int manual, const car_spec *spec) {
   /* a fresh arcade memory image per race, like a fresh boot of CSeq::Init */
   P.ready = 0;
+  if (P.tg) P.n_rival = 0, P.tg = 0; /* (the ghost was rival 0) */
+  rc_record = 0, rc_run_in = NULL, rc_run_in_len = 0;
   phys_have = 0;
   memset(&GK, 0, sizeof GK);
   memset(&BB, 0, sizeof BB);
@@ -1090,8 +1221,68 @@ int car_start(car_state *c, int course, int manual, const car_spec *spec) {
     fprintf(stderr, "ten stage %d level %d: area %u dist %.0f goal %.0f\n", P.ten_stage, P.ten_level, M32(cfg + CFG_AREA),
             MF(cfg + CFG_DIST), MF(cfg + CFG_GOAL));
   }
+  if (P.tg_set) { /* a ghost battle (clRaceThread::initTarget) */
+    const car_ghost *g = &P.ghost;
+    P.tg_set = 0, P.tg = 1, P.tg_saved = 0, P.tg_over = 0;
+    P.has_rival = 0, P.n_rival = 1; /* (rival 0 is the ghost for the hooks and read_rival; not the story's) */
+    memset(&P.rival[0], 0, sizeof P.rival[0]);
+    P.rival[0].type = g->type, P.rival[0].spokes = g->spokes;
+    memcpy(P.rival[0].tyres, g->tyres, sizeof P.rival[0].tyres);
+    W32(cfg + CFG_MODE, MODE_TARGET);
+    W32(cfg + CFG_TA_TRAFFIC, 0u);
+    W32(cfg + CFG_RIVALS, 0u);
+    W8(cfg + CFG_CARD, 1u);
+    uint32_t field = rc_alloc(0x40), in = rc_alloc(64), out = rc_alloc(64);
+    call(f_89924c8, 4, field, (uint32_t)g->ramp, fbits(g->rate), g->tutorial ? 1u : 0u);
+    for (int i = 0; i < 6; ++i) W32(cfg + RACE_FIELD + 4 * i, M32(field + 4 * i));
+#ifdef WMMT_EGL
+    if (getenv("WMMT_GHOST_KM")) WF(cfg + CFG_GOAL, MF(cfg + CFG_DIST) + 1000000.0f * (float)atof(getenv("WMMT_GHOST_KM"))); /* test: a race of this many km */
+#endif
+    strcpy((char *)VA(in), RC_RUN_IN), strcpy((char *)VA(out), RC_RUN_OUT);
+    W32(cfg + CFG_TG_CAR, g->type);
+    W32(cfg + CFG_TG_POWER, (uint32_t)g->power);
+    W32(cfg + CFG_TG_HANDLING, (uint32_t)g->handling);
+    W32(cfg + CFG_TG_HOURS, (uint32_t)g->crown_hours);
+    W32(cfg + CFG_TG_RUN, g->run && g->run_len ? in : 0u);
+    W8(cfg + CFG_TG_CROWN, g->crown ? 1u : 0u);
+    W8(cfg + CFG_TG_TUTORIAL, g->tutorial ? 1u : 0u);
+    W32(cfg + CFG_TG_RECORD_TO, out);
+    W8(cfg + CFG_TG_RECORD, 1u);
+    rc_run_in = g->run, rc_run_in_len = g->run ? g->run_len : 0;
+    rc_run_out_len = 0;
+    rc_record = 1;
+    fprintf(stderr, "ghost battle: ramp %d route %.4f, car type %u tune %d %d%s%s%s: stage %u area %u dist %.0f goal %.0f\n", g->ramp, (double)g->rate, g->type, g->power,
+            g->handling, g->run ? "" : ", no run", g->crown ? ", crown" : "", g->tutorial ? ", tutorial" : "", M32(cfg + CFG_STAGE), M32(cfg + CFG_AREA), (double)MF(cfg + CFG_DIST), (double)MF(cfg + CFG_GOAL));
+  }
   if (P.vs_on) vs_traffic_setup();
+  /* a time attack's run recorded as a ghost battle's is (for the online ranking's ghosts): CSeq::Init makes the player's yt::CSampler only in the modes
+   * 0x305 has a bit for (0x898cf0b; time attack is 6), so it is made here as Init's code after 0x898d.. makes it (the Export build's 0x898f1ad..0x898f2fa);
+   * CSeq::Exec samples into any sampler there while [0x9802964] (CFG_TG_RECORD's) says so, whatever the mode */
+  uint32_t ta_out = 0;
+  P.ta_rec = 0;
+  if (M32(cfg + CFG_MODE) == MODE_TIME_ATTACK && !P.vs_on && !getenv("MT3DX_TA_NOREC")) {
+    ta_out = rc_alloc(64);
+    strcpy((char *)VA(ta_out), RC_RUN_OUT);
+    W32(cfg + CFG_TG_RECORD_TO, ta_out);
+    W8(cfg + CFG_TG_RECORD, 1u);
+    rc_run_out_len = 0;
+    rc_record = 1;
+    P.ta_rec = 1, P.tg_saved = 0;
+  }
   call(f_89878c4, 1, cfg);
+  if (P.ta_rec) {
+    uint32_t s = rc_alloc(0x64);
+    for (uint32_t i = 0; i < 0x64; i += 4) W32(s + i, 0u);
+    W32(s + 0x44 + 8, 4u);
+    W32(SAMPLER_PTR, s);
+    call(f_89e12d4, 2, s, ta_out);
+    W32(s + 0x28, 3u), W8(s + 0x30, 0u), W32(s + 0x2c, 0u), W32(s + 0x24, 3u);
+    call(f_89e66ec, 1, s + 0x34);
+    call(f_89e1130, 4, s, M32(RCA(9438fa0)), 3u, 1u); /* (the sampling step Init gives outside a ghost battle's modes) */
+    call(f_89e03e0, 3, s, M32(cfg + 0x1c), 0u);
+    fprintf(stderr, "time attack: the run is recorded (stage %u)\n", M32(cfg + 0x1c));
+  }
+  rc_run_in = NULL, rc_run_in_len = 0; /* (read whole by CSeq::Init) */
   if (P.vs_on && MF(TRAFFIC_PLACES) == 900.0f) WF(TRAFFIC_PLACES, 450.0f);
   P.vs_race = P.vs_on ? P.vs_n : 0;
   vs_time_km = P.vs_on ? P.vs_km : 0.0f;
@@ -1122,6 +1313,7 @@ int car_start(car_state *c, int course, int manual, const car_spec *spec) {
   P.title_log = rc_alloc(CAR_TITLE_LOG);
   P.info_story = rc_alloc(0x40);
   P.info_ten = rc_alloc(0xa0);
+  P.info_tg = rc_alloc(0x20);
   P.result = rc_alloc(0x40);
   P.first_pt = rc_alloc(0x20);
   P.ready = 1;
@@ -1636,6 +1828,18 @@ static void read_race(car_race *r) {
     memcpy(r->title_log, VA(P.title_log), CAR_TITLE_LOG);
     r->title_log_on = 1;
   }
+  if (P.tg) {
+    /* CSeq::Get2DInfoTarget (clTargetConsole's): +4 the player's odometer less the ghost's, mm; a win is finiTarget's, GetPlayResult's place 0 */
+    if (!P.tg_over && (call(f_8982d44, 1, P.info_tg) & 0xff)) r->gap = MF(P.info_tg + 4) * 0.001f; /* (the finish's stays) */
+    r->vs_on[0] = 1, r->vs_gap[0] = r->gap, r->vs_rank = r->gap < 0; /* (the versus' console shows it: hud_set_vs) */
+    if (r->over) {
+      if (!P.tg_over) {
+        call(f_898317c, 1, P.result);
+        r->won = st == 8 && M32(P.result) == 0;
+      }
+      if (++P.tg_over == 120) ghost_save(); /* (the run goes on past the goal line, so the ghost does too) */
+    }
+  }
   if (P.has_rival) {
     /* S2DInfoStory +0: mm (a float) the rival is behind (negative: ahead). At the end (states 3
      * Defeat, 6 TimeUp, 8 Goal) SPlayResult has the player's place by the odometers
@@ -1808,6 +2012,7 @@ static void read_oncomer(car_state *c) {
   }
 }
 
+static void ghost_map(car_state *c);
 /* The rivals (CSeq::GetInfoRivalCarDisp, rivals 1..): off the road (out of reach) it says so. */
 static void read_rival(car_state *c) {
   for (int i = 0; i < CAR_RIVALS; ++i) {
@@ -2041,6 +2246,7 @@ static void first_frame(car_state *c) {
   if (timer_off) WF(RCA(9802a6c), 999.0f), fprintf(stderr, "race: TIME LIMIT off: the time held at 999\n");
   read_race(&c->race);
   c->manual = P.manual;
+  c->race.ghost_map = 0;
   c->gear = P.manual ? 2 : 1;
   { /* the gear SetFirstPos chose (CTransmission::SetFirst): the one the countdown asks for */
     int g = (int)M32(P.m + M_ENGINE + 0x3c);
@@ -2231,6 +2437,7 @@ void car_update(car_state *c, const car_input *in) {
   read_rival(c);
   rival_impacts(c);
   read_race(&c->race);
+  ghost_map(c);
   read_se(&c->se);
   c->camfx[0] = MF(P.m + 0xb60 + 8), c->camfx[1] = MF(P.m + 0xb60 + 0xc);
   c->camfx[2] = MF(P.m + 0xb60 + 0x14), c->camfx[3] = MF(P.m + 0xb60 + 0x18);
@@ -2336,4 +2543,31 @@ void car_update(car_state *c, const car_input *in) {
     c->impact = fmaxf(c->impact, lost * 4.0f);
     c->wall_hit = 0.3f;
   }
+}
+
+/* A ghost battle's ghost on the minimap (the green arrow of car_icon): Get2DInfoMap's place is the machine's times a scale, so the ghost's is its
+ * car's place times the scale that turns the player's car's place into the player's; its heading the player's turned by the yaw between them.
+ * Only while the ghost's car is near enough to be drawn (read_rival), which the minimap's few hundred metres are within. */
+static void ghost_map(car_state *c) {
+  car_race *r = &c->race;
+  static float k;
+  const float *B = c->body, *G = c->rival_body[0];
+  if (fabsf(B[12]) > 200.0f) k = r->map_x / B[12];
+  else if (fabsf(B[14]) > 200.0f) k = r->map_z / B[14];
+  r->ghost_map = P.tg && c->rival_shown[0] && k != 0.0f;
+  /* its heading: the way it moved on the map (the arrow's tip along -sin, -cos of the angle, as the player's), kept while it stands */
+  static float px, pz;
+  static int had;
+  if (!r->ghost_map) { had = 0; return; }
+  const float x = k * G[12], z = k * G[14], dx = x - px, dz = z - pz;
+  if (!had || dx * dx + dz * dz > 4.0f) {
+    if (had) r->ghost_map_angle = atan2f(-dx, -dz);
+    else r->ghost_map_angle = r->map_angle;
+    px = x, pz = z, had = 1;
+  }
+  r->ghost_map_x = x, r->ghost_map_z = z;
+  static int logged;
+  if (getenv("MT3DX_GHOST_MAPLOG") && logged++ % 60 == 0)
+    fprintf(stderr, "ghost map: ghost heading %.2f %.2f me %.2f %.2f; scale %.4f me %.0f %.0f ghost %.0f %.0f apart %.0f gap %.1f m; me yaw %.2f map angle %.2f\n", (double)-sinf(r->ghost_map_angle), (double)-cosf(r->ghost_map_angle), (double)-sinf(r->map_angle), (double)-cosf(r->map_angle), (double)k, (double)B[12], (double)B[14], (double)G[12], (double)G[14],
+            (double)hypotf(G[12] - B[12], G[14] - B[14]), (double)r->gap, (double)atan2f(B[8], B[10]), (double)r->map_angle);
 }

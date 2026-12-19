@@ -438,6 +438,7 @@ static void meters_index(const char *data_dir) {
 static unsigned char spr_warm[SPR_COUNT], meter_warm[2][METERDB_MAX_PARTS], navi_warm[2];
 
 void hud_set_car(int pack, int night) {
+  if (getenv("MT3DX_METER_PACK")) pack = atoi(getenv("MT3DX_METER_PACK")); /* test: this car's meters (CARDB_PACKS index) */
   /* the race title page's already (hud_warm) */
   int zone = 2 * meter_style + (night != 0);
   if (meter_car && pack >= 0 && pack < METER_CARS && meter_car == &METERDB[pack] && meter_night == zone) return;
@@ -545,6 +546,10 @@ static float meter_input(const meterdb_part *p, const car_state *car) {
   }
 }
 
+/* the turbo kit (clCarStyle::isTunedTurbineKit: a power tune of 1 or more): a car with no turbo from the factory shows its boost dial then (issue 129) */
+static int meter_kit = 1;
+void hud_set_turbo(int on) { meter_kit = getenv("MT3DX_METER_KIT") ? atoi(getenv("MT3DX_METER_KIT")) : on != 0; } /* (test: MT3DX_METER_KIT=0/1) */
+
 static void draw_meters(const car_state *car) {
   if (!meter_car) return;
   glEnableVertexAttribArray(1);
@@ -558,7 +563,7 @@ static void draw_meters(const car_state *car) {
   int lamp = car->rev_rate > 0.86f && car->lamp_tick % 5 >= 2; /* (CSeq::Get2DInfoMeter: on 3 frames of 5, A(0x89827c1)) */
   for (int i = 0; i < count; ++i) {
     const meterdb_part *p = &parts[i];
-    if ((p->input == METER_LAMP_ON && !lamp) || (p->input == METER_LAMP_OFF && lamp)) continue;
+    if ((p->input == METER_LAMP_ON && !lamp) || (p->input == METER_LAMP_OFF && lamp) || (p->kit && !meter_kit)) continue;
     float deg = p->a0 + p->a1 * meter_input(p, car);
     if (p->add) glBlendFunc(GL_SRC_ALPHA, GL_ONE); /* the R35's glowing night needles */
     /* behind: the arcade's (560, 228) is CLUSTER_X, CLUSTER_Y; inside: x about the middle of the screen (320 on the arcade's), y as there */
@@ -587,7 +592,7 @@ static void draw_meters_bottom(const car_state *car) {
   int lamp = car->rev_rate > 0.86f && car->lamp_tick % 5 >= 2;
   for (int i = 0; i < count; ++i) {
     const meterdb_part *p = &parts[i];
-    if ((p->input == METER_LAMP_ON && !lamp) || (p->input == METER_LAMP_OFF && lamp)) continue;
+    if ((p->input == METER_LAMP_ON && !lamp) || (p->input == METER_LAMP_OFF && lamp) || (p->kit && !meter_kit)) continue;
     if (p->add) glBlendFunc(GL_SRC_ALPHA, GL_ONE);
     draw_k(&METER[1][i], 512.0f + (p->x - 320.0f) * k, p->y * k + dy, p->a0 + p->a1 * meter_input(p, car), k);
     if (p->add) glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -922,6 +927,7 @@ void hud_time_extend(float total) { extend_at = total; }
  * screen's right edge like the arcade's. ---- */
 static float rec_time, rec_yours; /* s; 0 = none */
 static int vs_n; /* (the versus' other machines: set below, and here only to leave the pill out of a versus) */
+static int race_tg; /* a ghost battle (hud_set_tg) */
 static int free_drive; /* (FREE DRIVE: a versus of one machine, no boxes; its route choice shown all the same, and no pill) */
 
 void hud_set_records(float record, float yours) {
@@ -983,7 +989,7 @@ static void draw_records(int times) {
     draw_record(SPR_REC_TIME, 15, 29, rec_time);
     draw_record(SPR_REC_YOUR, 55, 69, rec_yours);
   }
-  if (!vs_n && !free_drive) blit(SPR_BUYIN, rx(536), ty(130) - PILL_UP); /* ("Refusing challengers" is the single player's: not in a versus, where the others are in the race) */
+  if ((!vs_n || race_tg) && !free_drive) blit(SPR_BUYIN, rx(536), ty(130) - PILL_UP); /* ("Refusing challengers" is the single player's: not in a versus, where the others are in the race) */
 }
 
 /* ---- the route map (clMiniMap): data/minimap/SkNavi.igb from above, turned with the car,
@@ -1209,21 +1215,26 @@ static void draw_navi(const hud_state *h, const car_race *r) {
   glDisableVertexAttribArray(2);
   glVertexAttrib4f(2, 1, 1, 1, 1);
 
-  /* the arrow over the roads, its tip (+z) along the heading */
-  float v[4][5];
-  for (int i = 0; i < 4; ++i) {
-    float lx = i & 1 ? -NAVI_ICON : NAVI_ICON, lz = i & 2 ? NAVI_ICON : -NAVI_ICON;
-    v[i][0] = r->map_x + lx * fz + lz * fx;
-    v[i][1] = 1900;
-    v[i][2] = r->map_z - lx * fx + lz * fz;
-    v[i][3] = NAVI_ICON_UV[i][0];
-    v[i][4] = NAVI_ICON_UV[i][1];
-  }
+  /* the arrows over the roads, each tip (+z) along its heading: a ghost battle's ghost the green one (car_icon's lower row, middle), under the
+   * player's red */
   glBindTexture(GL_TEXTURE_2D, NAVI.tex[1]);
-  glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 20, v[0]);
-  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 20, &v[0][3]);
   glDisable(GL_DEPTH_TEST);
-  glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  for (int who = r->ghost_map ? 0 : 1; who < 2; ++who) {
+    const float ax = who ? r->map_x : r->ghost_map_x, az = who ? r->map_z : r->ghost_map_z;
+    const float gx = who ? fx : -sinf(r->ghost_map_angle), gz = who ? fz : -cosf(r->ghost_map_angle);
+    float v[4][5];
+    for (int i = 0; i < 4; ++i) {
+      float lx = i & 1 ? -NAVI_ICON : NAVI_ICON, lz = i & 2 ? NAVI_ICON : -NAVI_ICON;
+      v[i][0] = ax + lx * gz + lz * gx;
+      v[i][1] = who ? 1900 : 1890;
+      v[i][2] = az - lx * gx + lz * gz;
+      v[i][3] = NAVI_ICON_UV[i][0] + (who ? 0.0f : 0.333f);
+      v[i][4] = NAVI_ICON_UV[i][1] - (who ? 0.0f : 0.5f);
+    }
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 20, v[0]);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 20, &v[0][3]);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  }
 
   glDepthMask(GL_TRUE);
   glDisable(GL_SCISSOR_TEST);
@@ -1247,6 +1258,9 @@ void hud_set_story_rivals(const int *chara, const unsigned char *shown, int n, i
     story_shown[i] = i < story_n ? shown[i] : 0;
   }
 }
+
+/* (race_tg: declared with vs_n above) */
+void hud_set_tg(int on) { race_tg = on != 0; }
 
 void hud_set_story(int story) {
   ta_story = story != 0;
@@ -1850,7 +1864,10 @@ static void mark_name(int anim, int frame, const short *name, float dx, float dy
   }
 }
 
-typedef struct { int mark, slot, tg; float adv; const short *name; } rival_mark;
+typedef struct { int mark, slot, tg; float adv; const short *name; int crown; } rival_mark;
+/* the crowns over a ghost's mark (clRivalMarkConsole::setCrown), by area */
+static const int MARK_CROWN[8] = { PIC_cons_p_R_crown_c1, PIC_cons_p_R_crown_sk, PIC_cons_p_R_crown_wg, PIC_cons_p_R_crown_yk,
+                                   PIC_cons_p_R_crown_ny, PIC_cons_p_R_crown_os, PIC_cons_p_R_crown_hk, PIC_cons_p_R_crown_fk };
 
 static void draw_mark(const car_state *car, const rival_mark *m, int lead) {
   static int anim[2] = { -2, -2 };
@@ -1880,7 +1897,7 @@ static void draw_mark(const car_state *car, const rival_mark *m, int lead) {
   int nsw;
   if (m->tg) {
     sw[0] = (anm_swap){ anm_sprite(T_R_TEMPLATE), -1 };
-    sw[1] = (anm_swap){ anm_sprite(T_R_CROWN), -1 };
+    sw[1] = (anm_swap){ anm_sprite(T_R_CROWN), m->crown ? anm_sprite(MARK_CROWN[(m->crown - 1) & 7]) : -1 };
     sw[2] = (anm_swap){ anm_sprite(T_R_FONT), -1 };
     sw[3] = (anm_swap){ anm_sprite(T_R_FONT2), -1 };
     nsw = 4;
@@ -1936,18 +1953,18 @@ static void draw_rival_marks(const car_state *car) {
   rival_mark m[4];
   int n = 0;
   if (ten_level >= 0) {
-    if (car->rival_shown[0]) m[n++] = (rival_mark){ 1, 0, 0, r->ten_gap * 1000.0f, NULL };
+    if (car->rival_shown[0]) m[n++] = (rival_mark){ 1, 0, 0, r->ten_gap * 1000.0f, NULL, 0 };
   } else if (vs_n) {
     for (int i = 0; i < vs_n && i < CAR_RIVALS && n < 4; ++i)
       if (car->rival_shown[i] && r->vs_on[i])
-        m[n++] = (rival_mark){ vs_box[i].seat & 3, i, 1, r->vs_gap[i] * 1000.0f, vs_box[i].name };
+        m[n++] = (rival_mark){ vs_box[i].seat & 3, i, 1, r->vs_gap[i] * 1000.0f, vs_box[i].name, vs_box[i].crown };
   } else {
     int count = story_n ? story_n : 1;
     for (int i = 0; i < count && i < CAR_RIVALS && n < 4; ++i) {
       if (!car->rival_shown[i]) continue;
       int irregular = 0;
       for (int k = 0; k < 11; ++k) irregular |= STORY_IRREGULAR[k][0] == story_sel && STORY_IRREGULAR[k][1] == i + 1;
-      m[n++] = (rival_mark){ i + 1, i, irregular, (story_n ? r->story_gap[i] : r->gap) * 1000.0f, NULL };
+      m[n++] = (rival_mark){ i + 1, i, irregular, (story_n ? r->story_gap[i] : r->gap) * 1000.0f, NULL, 0 };
     }
   }
   int lead = -1; /* the console's first on its sort by advantage */
@@ -3159,6 +3176,9 @@ void hud_draw(const hud_state *h, const car_state *car, const car_input *in, flo
   }
   if (consoles) draw_rival_marks(car);
   draw_ten(car);
+  if (consoles && race_tg && ten_level < 0 && car->race.state == CAR_RACE_RUN) {
+    draw_ten_total(car->race.total, TA_X / 1.6f, TA_Y / 1.6f, HUD_K / 1.6f); /* (the anime's own place: under the distance, as the arcade's, and at the screen's left edge with it) */
+  }
   if (consoles && ta_story && ten_level < 0) {
     draw_story_info(car);
     if (!vs_n) draw_vs_last(car, 1); /* (the last stretch's call in a story race too, issue 11; a versus uses the story's console and has its own call, in draw_vs: both drew each frame, sharing one

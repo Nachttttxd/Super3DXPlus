@@ -15,6 +15,9 @@
 #define NET_NAME 16
 #define NET_PROFILE 64
 #define NET_FOUND 4
+#define NET_PASS 8 /* a game's password: up to 8 letters and digits (0: none) */
+/* why a host turned this machine away (net_refused) */
+enum { NET_REFUSED_PASSWORD = 1, NET_REFUSED_KICKED, NET_REFUSED_FULL };
 
 /* a player as the lobby shows it: its name and its own description of its car (net_profile) */
 typedef struct {
@@ -51,6 +54,17 @@ typedef struct {
 int net_open(const char *host, int port, uint32_t id);
 void net_close(void);
 int net_is_open(void);
+/* getting through routers (online services on, a game on the internet): the STUN server to learn this socket's public address by (the
+ * online server tells it to the host, which sends a packet to it: its router lets the answers in); the address the online server has for
+ * the host (tried with the room code's till one answers); TURN: the relay through which the host is reached when nothing else gets through */
+void net_stun(const char *ip, int port);
+int net_mapped(char ip[16], int *port);       /* 1 and this socket's public address once found */
+void net_host_alt(const char *ip, int port);
+void net_host_lan(const char *ip, int port);  /* the host's LAN address (the server's, for a joiner in the same house): tried too */
+int net_heard(void);                          /* the host answered */
+void net_relay(const char *ip, int port, const char *user, const char *pass);
+int net_relay_state(char ip[16], int *port); /* 0 none, 1 asking, 2 up (the relay's address the host is told to send to), -1 failed */
+int net_relayed(void);                       /* the host is heard through the relay */
 /* read everything that has arrived; in the lobby say hello twice a second (status 0 lobby,
  * 1 racing) as `name` with `profile` */
 void net_poll(double now, int status, const char *name, const unsigned char *profile, int profile_len);
@@ -61,6 +75,10 @@ double net_silence(double now);
 void net_start(int ramp, int km, int song, int rules);
 /* the host (an app's, vs_host) has closed its game: CLOSED came */
 int net_host_closed(void);
+/* the password every HELLO carries from now on (up to NET_PASS letters and digits; "" none) */
+void net_set_password(const char *pass);
+/* the host turned this machine away since net_open: NET_REFUSED_*, 0 not */
+int net_refused(void);
 /* a GO the server sent since the last call: 1 and *go filled in */
 int net_take_go(net_go *go);
 /* the race's packets: send this frame's; hand the newest received from each machine of the race to
@@ -78,9 +96,14 @@ typedef struct {
   int n;       /* its players */
   double seen;
 } net_found;
-/* a game's room code from its address and port (15 digits), and the other way: an address typed with dots (the usual port) or a code; 0 on success */
+/* an online host's ports: 256 fixed ones (its room code says which in a byte) */
+#define NET_ROOM_PORT(k) (20000 + 157 * (k))
+/* a game's room code from its address and port: 8 letters and digits (XXXX-XXXX) for one of the NET_ROOM_PORT ports, else 15 digits; and the other way:
+ * an address with dots (the usual port, or :port), a letter code or a 15 digit one; 0 on success */
 void net_room_code(const char *ip, int port, char out[24]);
 int net_room_parse(const char *text, char ip[16], int *port);
+/* the device has a network connection: an interface up with an IPv4 address, other than loopback */
+int net_has_network(void);
 /* a random number from the system's own source (a player's id, a port) */
 uint32_t net_random32(void);
 void net_scan(double now, int on);

@@ -49,6 +49,10 @@ STYLES = [0, 0x299, 0x29B]  # the card's meter 0, 1, 2: the flag drawMeter reads
 # S2DInfoMeter +0x18, yt::CSeq::Get2DInfoMeter's yt::CMachine::GetRevLamp: CEngine::GetRevRate > 0.86 (A(0x943905c)). Lit, drawMeter
 # shows racing_rev_on_* (0x4f1, 0x4f2) in place of racing_rev_off_* (0x63e, 0x63f), or sp2_rev_on_* (0x1cd, 0x1ce) where it showed none.
 LAMP_FLAG = {0x299: 0x29A, 0x29B: 0x29C}
+# The boost gauge of a car with no turbo from the factory: clStandardConsole's ctor sets +0x298 when clCarStyle::isTunedTurbineKit (IsTuned with
+# TUNE_ID 1: a power tune of 1 or more, the table at A(0x9747ae0)), and drawMeter draws the boost dial then (issue 129). Every meter is read with
+# it set; the parts it alone adds are marked kit 1 (src/hud.c shows them from the first power tune).
+KIT = 0x298
 
 
 class Meter(Main):
@@ -91,8 +95,9 @@ class Meter(Main):
         self.entries.append((sid, x, y, math.degrees(turn), int(blend == 1)))
         self.ret()
 
-    def draw(self, model, night, speed=0.0, rev=0.0, boost=0.0, style=0, lamp=0, view=VIEW_BEHIND):
+    def draw(self, model, night, speed=0.0, rev=0.0, boost=0.0, style=0, lamp=0, view=VIEW_BEHIND, kit=1):
         o = bytearray(0x300)
+        o[KIT] = kit  # (clStandardConsole's ctor: clCarStyle::isTunedTurbineKit, a power tune of 1 or more)
         struct.pack_into("<I", o, 4, MGR)
         struct.pack_into("<3i", o, 0x27C, model, night, view)
         struct.pack_into("<3f", o, 0x28C, speed, rev, boost)
@@ -128,6 +133,7 @@ def main():
             parts = []
             for style, night in [(s, n) for s in STYLES for n in (0, 1)]:
                 base = m.draw(first_model[car], night, style=style, view=view)
+                plain = [e[0] for e in m.draw(first_model[car], night, style=style, view=view, kit=0)]  # (without the kit)
                 probes = [m.draw(first_model[car], night, 320.0, 0, 0, style, view=view), m.draw(first_model[car], night, 0, 1.0, 0, style, view=view),
                           m.draw(first_model[car], night, 0, 0, 1.0, style, view=view)]
                 # (the R35 SpecV lights rev lamps near the red zone: sprites of their own, left out)
@@ -139,17 +145,22 @@ def main():
                     moved = [k for k, p in enumerate(probes) if abs(p[i][3] - a0) > 1e-3]
                     assert len(moved) <= 1, (folder, names[i])
                     inp = moved[0] + 1 if moved else 0
-                    these.append((x, y, a0, probes[moved[0]][i][3] - a0 if moved else 0.0, inp, add))
+                    kit = 0
+                    if sid in plain:
+                        plain.remove(sid)
+                    else:
+                        kit = 1
+                    these.append((x, y, a0, probes[moved[0]][i][3] - a0 if moved else 0.0, inp, add, kit))
                 if style in LAMP_FLAG:  # the rev lamp: what is drawn when it is lit
                     lit = m.draw(first_model[car], night, 0, 0, 0, style, LAMP_FLAG[style], view=view)
                     lit_ids, base_ids = [e[0] for e in lit], [e[0] for e in base]
                     for i, e in enumerate(base):
                         if e[0] not in lit_ids:  # (replaced when lit)
-                            these[i] = these[i][:4] + (5, these[i][5])
+                            these[i] = these[i][:4] + (5,) + these[i][5:]
                     for k, e in enumerate(lit):
                         if e[0] not in base_ids:
                             at = min(k, len(these))
-                            these.insert(at, (e[1], e[2], 0.0, 0.0, 4, int(e[4])))
+                            these.insert(at, (e[1], e[2], 0.0, 0.0, 4, int(e[4]), 0))
                             names.insert(at, m.sprite_name(e[0]))
                 store.setdefault(folder, []).append(names)
                 parts.append(these)
@@ -161,13 +172,14 @@ def main():
          "#ifndef METERDB_H", "#define METERDB_H", "",
          "/* One sprite of a car's meters (meters.bin has the art), in the order the arcade",
          " * draws them: its centre on the arcade's 640x480 screen (the view behind the car),",
-         " * its clockwise turn in degrees, a0 + a1 * the input, and whether it is added on. */",
+         " * its clockwise turn in degrees, a0 + a1 * the input, whether it is added on, and whether only the turbo kit shows it",
+         " * (the boost dial of a car with no turbo from the factory: from its first power tune, issue 129). */",
          "enum { METER_FIXED, METER_SPEED, METER_REV, METER_BOOST, METER_LAMP_ON, METER_LAMP_OFF };",
          "/* (the last two: drawn while the rev lamp is lit, and while it is not) */",
          "/* the inputs: km/h / 320; the rev rate (meter_rev); the boost (meter_boost) */",
          "typedef struct {",
          "  float x, y, a0, a1;",
-         "  int input, add;",
+         "  int input, add, kit;",
          "} meterdb_part;", "",
          "#define METERDB_MAX_PARTS 9",
          "/* the card's meter (0 Normal, 1 For Racing, 2 SPECIAL), morning and night: zone 2 * meter + night */",
@@ -184,9 +196,9 @@ def main():
          "/* by CARDB_PACKS index */",
          "static const meterdb_car METERDB[%d] = {" % len(cars)]
     def zones_of(parts):
-        return ["{ %s }" % ", ".join("{ %g, %g, %g, %g, METER_%s, %d }" % (x, y, round(a0, 3), round(a1, 3),
-                                                                          INPUTS[i].upper() if i else "FIXED", add)
-                                      for x, y, a0, a1, i, add in z) for z in parts]
+        return ["{ %s }" % ", ".join("{ %g, %g, %g, %g, METER_%s, %d, %d }" % (x, y, round(a0, 3), round(a1, 3),
+                                                                              INPUTS[i].upper() if i else "FIXED", add, kit)
+                                      for x, y, a0, a1, i, add, kit in z) for z in parts]
     for c in cars:
         h.append("  { %d, %d, %d, { %s }, { %s }, { %s }, { %s } }, /* %s */" % (
             c["car"], c["hp"], c["gears"], ", ".join(str(len(z)) for z in c["parts"]), ", ".join(str(len(z)) for z in c["parts_in"]),

@@ -1,0 +1,42 @@
+# The Super3DX+ online services server: a template. Copy it to wrangler.toml (not committed) and fill in your own names and ids; see README.md.
+name = "<your-worker-name>"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+SERVER_NAME = "<the name the game shows for your server>"
+# the Worker's own name again, for the daily request and error count (src/relay.js)
+SCRIPT_NAME = "<your-worker-name>"
+# the oldest game build (versus protocol) the server takes
+MIN_BUILD = "179"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "<your-d1-database-name>"
+database_id = "<the database_id wrangler d1 create printed>"
+
+[[r2_buckets]]
+binding = "RUNS"
+bucket_name = "<your-r2-bucket-name>"
+
+# the admin page's calls: at most 30 a minute per client (src/admin.js)
+[[ratelimits]]
+name = "ADMIN_LIMIT"
+namespace_id = "1001"
+simple = { limit = 30, period = 60 }
+
+# every player's address (Cloudflare's in-memory counters; no address is stored): all calls, and the calls that write (src/index.js ipLimit).
+# Generous for a house of players behind one address; a script making new cards is held back
+[[ratelimits]]
+name = "API_LIMIT"
+namespace_id = "1002"
+simple = { limit = 300, period = 60 }
+
+[[ratelimits]]
+name = "WRITE_LIMIT"
+namespace_id = "1003"
+simple = { limit = 30, period = 60 }
+
+# every 5 minutes: the relay's use read and capped, old addresses swept (src/relay.js watch)
+[triggers]
+crons = ["*/5 * * * *"]

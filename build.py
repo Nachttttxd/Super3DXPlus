@@ -48,7 +48,7 @@ ZIG = {  # (url, sha256) from ziglang.org/download/index.json
     "aarch64-macos": ("https://ziglang.org/download/%s/zig-aarch64-macos-%s.tar.xz" % (ZIG_VER, ZIG_VER), "75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d"),
 }
 SRCS = ("platform/sdl2/main_sdl.c platform/sdl2/wheel.c platform/sdl2/bgm.c platform/sdl2/movie.c src/app.c src/render.c src/hud.c src/car.c src/collide.c src/sound.c "
-        "src/anm.c src/menu.c src/bind.c src/lights.c src/spark.c src/stagefx.c src/trail.c src/haptic.c src/ffb.c src/net.c src/vs_host.c src/nat.c src/title.c src/phys/rc_runtime.c").split()
+        "src/anm.c src/menu.c src/bind.c src/lights.c src/spark.c src/stagefx.c src/trail.c src/haptic.c src/ffb.c src/net.c src/vs_host.c src/nat.c src/http.c src/cardkey.c src/tarank.c src/lobby.c src/stun.c src/punch.c src/savedata.c src/title.c src/ghost.c src/phys/rc_runtime.c").split()
 GENERATED = ["src/phys/phys_rc.c", "src/phys/rc_addr.h", "src/cardb.h"]
 
 
@@ -297,7 +297,7 @@ def build_exe(target, cc, opt, jobs):
         if mac:
             link = sdll + ["-framework", "OpenGL", "-lm"]  # (no EGL/GLESv2: platform/macos/gl_mac.c)
         else:
-            link = sdll + ["-lEGL", "-lGLESv2", "-lm", "-lpthread"]
+            link = sdll + ["-lEGL", "-lGLESv2", "-lm", "-lpthread", "-ldl"]
         if sysroot:
             link = ["--sysroot=" + sysroot] + link  # (the link too: libm.so's script names /lib/... inside the sysroot)
         exe = os.path.join(out, "super3dx")
@@ -680,6 +680,8 @@ STEP_ONLY = {"extras": (("tools/extrapack.py",), ("menu_extra.bin",)),
              "sound": (("tools/soundlist.py",), ("sound",)),  # (a folder: copied whole, the music in it kept)
              "hud": (("tools/hudpack.py",), ("hud.bin", "meters.bin")),  # (the race HUD and the cars' dials: the Japan build's R35 needles, issue 121)
              "menu-music": (("tools/menubgm.py",), ("sound",)),  # (Maxi 3's and 3DX's menu music, issue 94)
+             "ghosts": (("tools/ghostpack.py",), ("ghosts.bin",)),  # (the starter ghosts of Ghost Versus Battle)
+             "coin": (("tools/stage/pack_coin.py",), ("coin.wpk", "tgfloor.wpk")),  # (the Maxi Coin of its result screen, the floor grid of the ghost battle's cars coming in)
              "minicourse": (("tools/stage/pack_mini.py",), ("minicourse.wpk", "minicourse.names"))}
 # the maps (seconds each): no files of their own (pack.py and pack_city.py are every pack's), so only an UPGRADES entry names them
 STEP_ONLY.update({"tokyo-day": ((), ("tokyo.wpk", "sky.wpk")), "tokyo-night": ((), ("tokyo_night.wpk", "sky_night.wpk"))})
@@ -715,11 +717,17 @@ def step_hash(name):
 
 # Builds made before build-info.json had "core" and "steps": their "tools" fingerprint, the core fingerprint the tools had then, and the steps that bring
 # that build's data up to date. An entry counts only while the core is still that one (anything else changed since: the full conversion, as before).
-CORE_NOW = "9792fe985d6615f9cb77e71f53b0da8363e2003b347592f6725b019a81beba65"  # (core_hash() of these tools: once any core file changes it no longer matches, and the upgrades below give way to the full conversion)
+CORE_NOW = "d3c25de8fb980d45971ab0a448ef1cdf996d9734ff990aa6614e876d956bf67a"  # (core_hash() of these tools: once any core file changes it no longer matches, and the upgrades below give way to the full conversion)
+# The next release (after 1.2.4, Dec 2026): CORE_NOW is left as it was on purpose. core_hash() is another now (meterdb.py, extrapack.py and
+# cardb.py changed: the turbo gauge, the ghost battle's pictures, the arcade's maker numbers), so neither CORE_SAME nor UPGRADES applies and every
+# earlier build's data is converted whole: meters.bin and menu_extra.bin come out new, with no half-updated data to go wrong. After that release,
+# set CORE_NOW to its core_hash() as usual.
 # Cores from before whose data differs from today's only by STEP_ONLY's steps: a build-info.json with "steps" says which of them it lacks.
 CORE_SAME = (
     "058ac4e106618bde6558cee82cc7821727069fcd2ca0f5ffe59a36170c5cd3d7",  # 1.2.0 to 1.2.3: since then the menu-music step (pipeline.py: the step alone, issue 94), hudpack.py the hud step's own and 12 ids more in jpids.json (the code's, issue 121)
     "9811df7521cce8937b48cea4c2275c1f2a582ebcbdd4bc7d82b0e3e0144f2711",  # between 1.2.3 and 1.2.4 (never released): with the menu-music step, before issue 121
+    "9792fe985d6615f9cb77e71f53b0da8363e2003b347592f6725b019a81beba65",  # 1.2.4: since then Ghost Versus Battle (the ghosts step, extras' pictures and card pages) and the story rivals' cars (extras' names; cardb.py, rivaldb.py, ghostdb.py, gemballa.py, pack_backfire.py: generated sources, which every update makes anew)
+    "48f6d1859c877756e36b1db2112d4c8b256bc2aac786022e752624c53eaf7338",  # before time attack's recorded runs: tools/addrs/export.json's three addresses more (the sampler's, for rc_addr.h, which every update makes anew); the data the same
 )
 UPGRADES = {
     # Every entry's core is today's: tools/stage/pack_cars.py became the car steps' own and the Android shader table (tools/vkprogs, vkglsl.py) left
@@ -733,13 +741,13 @@ UPGRADES = {
     # 1.1.0 (1ba50ff): since then extrapack.py's new top bar title (GAMEPLAY), and the sound step's own list (tools/soundlist.py: the hits and the brakes,
     # issue 70; pipeline.py's prepare_sound reads it, nothing else in the pipeline changed), pack_mini.py's story cards (the story select's map) and the
     # maps' buildings by the arcade's blocks (pack.py --blocks, given only by the map steps: every other pack is as it was)
-    "130b88ea6bd87ed21dd9497ec3a697da35efbdfab66c80c38e3e9935f6979136": (CORE_NOW, ("extras", "hud", "sound", "menu-music", "minicourse") + MAP_STEPS + CAR_STEPS),
+    "130b88ea6bd87ed21dd9497ec3a697da35efbdfab66c80c38e3e9935f6979136": (CORE_NOW, ("extras", "ghosts", "coin", "hud", "sound", "menu-music", "minicourse") + MAP_STEPS + CAR_STEPS),
     # 1.1.1 (234418a): the sound step's list, the story's miniatures and the maps' blocks since; in both, every sky at 8 bits a channel
     # (pack.py --rgba8, given only by the skies: the map steps, which copy the sky packs too)
-    "b96d2955f3aaf0c4c93bab30461d8285c174732884bd1077f0d94202d7e30124": (CORE_NOW, ("extras", "hud", "sound", "menu-music", "minicourse") + MAP_STEPS + CAR_STEPS),
+    "b96d2955f3aaf0c4c93bab30461d8285c174732884bd1077f0d94202d7e30124": (CORE_NOW, ("extras", "ghosts", "coin", "hud", "sound", "menu-music", "minicourse") + MAP_STEPS + CAR_STEPS),
     # 1.1.2 (de23fc2), and 1.1.2 as re-tagged (04a720b: the Android shader table's new programs, which made it a different fingerprint)
-    "05dd1ac763c2f5935765a6c345c19abc1965470bd00831f96c1e395f15504bbf": (CORE_NOW, ("extras", "hud", "menu-music", "minicourse") + MAP_STEPS + CAR_STEPS),
-    "c07c3430271184cc95cf295c9f0ad2c48c0df93f94924488c907919289f7d4eb": (CORE_NOW, ("extras", "hud", "menu-music", "minicourse") + MAP_STEPS + CAR_STEPS),
+    "05dd1ac763c2f5935765a6c345c19abc1965470bd00831f96c1e395f15504bbf": (CORE_NOW, ("extras", "ghosts", "coin", "hud", "sound", "menu-music", "minicourse") + MAP_STEPS + CAR_STEPS),
+    "c07c3430271184cc95cf295c9f0ad2c48c0df93f94924488c907919289f7d4eb": (CORE_NOW, ("extras", "ghosts", "coin", "hud", "sound", "menu-music", "minicourse") + MAP_STEPS + CAR_STEPS),
 }
 
 

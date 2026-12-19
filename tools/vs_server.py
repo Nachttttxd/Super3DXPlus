@@ -35,7 +35,7 @@ MAGIC = b"WV\x01"
 HELLO, LOBBY, START, GO, RACE, BYE = 1, 2, 3, 4, 5, 6
 MAX_PLAYERS = 4
 TIMEOUT = 6.0
-TIMEOUT_RACING = 20.0  # a player loading or racing (status 1): its device may stall a while at the start
+TIMEOUT_RACING = 20.0  # a player loading or racing (status 1), or practising (13): its device may stall a while at the start
 
 
 class Player:
@@ -87,7 +87,7 @@ def main():
         except socket.timeout:
             data, addr = None, None
         now = time.time()
-        gone = [p for p in players if now - p.seen > (TIMEOUT_RACING if p.status == 1 else TIMEOUT)]
+        gone = [p for p in players if now - p.seen > (TIMEOUT_RACING if p.status in (1, 13) else TIMEOUT)]
         for p in gone:
             print("%s left (timed out)" % p.name.rstrip(b"\0").decode("latin-1"), flush=True)
             players.remove(p)

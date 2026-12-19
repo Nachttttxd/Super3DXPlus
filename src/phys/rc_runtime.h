@@ -141,6 +141,16 @@ int rc_strcmp(const char *a, const char *b);
  * string loops, like rc_strcmp. sscanf knows the loaders' %d, %f and %s. */
 extern const char *rc_config_dir;
 uint32_t rc_fopen(uint32_t path);
+uint32_t rc_fwrite(uint32_t buf, uint32_t size, uint32_t n, uint32_t f);
+/* A ghost's recorded run (yt::CTarget's trail, yt::CSampler's file), kept in memory: RC_RUN_IN is read from rc_run_in (rc_run_in_len bytes, the
+ * caller's), and what the sampler writes to RC_RUN_OUT lands in rc_run_out. rc_record: the sampler runs (else its functions return at once). */
+#define RC_RUN_IN "data/ghost/run.trail"
+#define RC_RUN_OUT "/tmp/ytGhostRun.trail"
+extern int rc_record;
+extern const unsigned char *rc_run_in;
+extern size_t rc_run_in_len;
+extern unsigned char *rc_run_out;
+extern size_t rc_run_out_len;
 uint32_t rc_fgets(uint32_t buf, uint32_t n, uint32_t f);
 void rc_fclose(uint32_t f);
 uint32_t rc_strstr(uint32_t s, uint32_t find);

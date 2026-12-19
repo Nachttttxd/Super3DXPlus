@@ -26,8 +26,10 @@
 
 #include "app.h"
 #include "netdiag.h"
+#include "savedata.h"
 #include "bgm.h"
 #include "bind.h"
+#include "http.h"
 #include "gl.h"
 #include "hud.h"
 #include "sound.h"
@@ -44,7 +46,7 @@ typedef struct { int axis; int code; float v; } pad_ev;
 static struct {
   JavaVM *vm;
   jobject activity;
-  jmethodID show_movie, play_bgm, bgm_next, bgm_level, fail, fail_exit, exit_app, rumble, prefer_refresh, back_result;
+  jmethodID show_movie, play_bgm, bgm_next, bgm_level, fail, fail_exit, exit_app, restart_app, rumble, prefer_refresh, back_result, save_copy_out, save_pick;
   int exit_sent;
   char data_dir[512], save_dir[512];
   pthread_mutex_t mx;
@@ -73,6 +75,9 @@ static struct {
   GLuint pic_fbo, pic_tex, pic_rb; /* the picture's own buffer while it does not fill the screen */
   int pic_w, pic_h;
   float touch_k, touch_edge;
+  int panel_w, panel_h; /* the SurfaceView's own size (MainActivity's surfaceChanged), whatever the buffers' */
+  int out_pct;          /* SCREEN RESOLUTION as the window's buffers have it: 100 the panel's own, less a smaller buffer the system scales up (issue 127) */
+  float touch_s;        /* the touches' panel pixels to the buffers' */
   int movie; /* shown, -1 none */
   const char *bgm;
   AAudioStream *audio;
@@ -139,6 +144,10 @@ static void call_str(jmethodID m, const char *s) {
   if (js) (*env)->DeleteLocalRef(env, js);
 }
 
+/* SAVE DATA (app_savedata_hooks): an export copied to Downloads/Super3DX, the file picker for an import (MainActivity.saveCopyOut, savePick) */
+static void save_copy_out(const char *path) { call_str(A.save_copy_out, path); }
+static void save_pick(const char *exports_dir) { call_str(A.save_pick, exports_dir); }
+
 /* the movie the attract loop wants and the BGM (main.m syncMovie) */
 static void sync_movie(void) {
   int want = app_movie();
@@ -184,6 +193,23 @@ static void *loader(void *arg) {
   return NULL;
 }
 
+/* SCREEN RESOLUTION (issue 127): the window's buffers at a share of the panel, the system's compositor scaling them up; what stayed at the
+ * panel's size whatever the 3D's own scale (the HUD, the picture's last pass, the swapchain's store) is drawn smaller. 100: the panel's own. */
+static void out_geometry(void) {
+  if (!A.window) return;
+  const int pw = A.panel_w > 0 ? A.panel_w : ANativeWindow_getWidth(A.window), ph = A.panel_h > 0 ? A.panel_h : ANativeWindow_getHeight(A.window);
+  if (A.out_pct > 0 && A.out_pct < 100 && pw > 0 && ph > 0) {
+    ANativeWindow_setBuffersGeometry(A.window, (pw * A.out_pct / 100) & ~1, (ph * A.out_pct / 100) & ~1, 0);
+  } else {
+    ANativeWindow_setBuffersGeometry(A.window, 0, 0, 0); /* (the window's own size again) */
+  }
+}
+
+static void touch_scale(void) {
+  A.touch_s = A.panel_w > 0 && A.fb_w > 0 ? (float)A.fb_w / (float)A.panel_w : 1.0f;
+  fprintf(stderr, "screen resolution %d%%: buffers %dx%d on a %dx%d panel\n", A.out_pct > 0 ? A.out_pct : 100, A.fb_w, A.fb_h, A.panel_w, A.panel_h);
+}
+
 /* the surface MainActivity has now (under A.mx): its swapchain, or none */
 static void take_window(void) {
   A.window_changed = 0;
@@ -195,6 +221,7 @@ static void take_window(void) {
   if (!A.window) return;
   VkAndroidSurfaceCreateInfoKHR ci = { VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR };
   ci.window = A.window;
+  out_geometry();
   if (vkCreateAndroidSurfaceKHR(vkgl_instance(), &ci, NULL, &A.vk_surface) != VK_SUCCESS ||
       vkgl_surface(A.vk_surface, ANativeWindow_getWidth(A.window), ANativeWindow_getHeight(A.window)) != 0) {
     fprintf(stderr, "no Vulkan surface\n");
@@ -203,6 +230,7 @@ static void take_window(void) {
   A.have_surface = 1;
   vkgl_screen_size(&A.fb_w, &A.fb_h);
   fprintf(stderr, "surface %dx%d (Vulkan)\n", A.fb_w, A.fb_h);
+  touch_scale();
 }
 #define SURFACE_UP A.have_surface
 #else
@@ -252,6 +280,7 @@ static void take_window(void) {
   }
   A.window_changed = 0;
   if (!A.window) return;
+  out_geometry();
   A.surface = eglCreateWindowSurface(A.dpy, A.config, A.window, NULL);
   if (A.surface == EGL_NO_SURFACE || !eglMakeCurrent(A.dpy, A.surface, A.surface, A.ctx)) {
     fprintf(stderr, "no window surface: 0x%x\n", eglGetError());
@@ -262,6 +291,7 @@ static void take_window(void) {
   eglQuerySurface(A.dpy, A.surface, EGL_HEIGHT, &A.fb_h);
   eglSwapInterval(A.dpy, 1);
   fprintf(stderr, "surface %dx%d\n", A.fb_w, A.fb_h);
+  touch_scale();
 }
 #endif
 
@@ -562,6 +592,7 @@ static int start_game(void) {
   picture_layout();
   app_console();
   app_frame_lock_row(1);
+  app_out_row(1);
 #ifdef WMMT_VK
   app_aspect_row(1);
 #endif
@@ -707,7 +738,16 @@ static void *game(void *arg) {
     picture_update();
     pad_events(pv, np);
     for (int i = 0; i < nt; ++i)
-      app_touch((void *)(intptr_t)(tv[i].id + 1), tv[i].phase, (tv[i].x - (float)A.view_x) * A.touch_k - A.touch_edge, (tv[i].y - (float)A.view_y) * A.touch_k);
+      app_touch((void *)(intptr_t)(tv[i].id + 1), tv[i].phase, (tv[i].x * A.touch_s - (float)A.view_x) * A.touch_k - A.touch_edge, (tv[i].y * A.touch_s - (float)A.view_y) * A.touch_k);
+    { /* SCREEN RESOLUTION changed (or read from the options at the start): the surface again, its buffers at the new size, next frame */
+      const int want = app_out_pct();
+      if (want != (A.out_pct > 0 ? A.out_pct : 100) && A.window) {
+        A.out_pct = want;
+        pthread_mutex_lock(&A.mx);
+        A.window_changed = 1;
+        pthread_mutex_unlock(&A.mx);
+      }
+    }
     A.wants_tilt = app_wants_tilt();
     if (tilt_new) app_tilt(tilt);
     double now = now_s();
@@ -730,7 +770,7 @@ static void *game(void *arg) {
     FT_RUMBLE = now_s();
     if (app_exit_requested() && !A.exit_sent) { /* the main menu's EXIT: MainActivity closes the app */
       A.exit_sent = 1;
-      (*env_here())->CallVoidMethod(env_here(), A.activity, A.exit_app);
+      (*env_here())->CallVoidMethod(env_here(), A.activity, app_exit_for_import() && A.restart_app ? A.restart_app : A.exit_app); /* (SAVE DATA's import: the game starts again) */
     }
     /* depth and stencil need not go out to memory */
     static PFNGLDISCARDFRAMEBUFFEREXTPROC discard_fb;
@@ -819,9 +859,14 @@ JNIEXPORT void JNICALL JFN(nativeStart)(JNIEnv *env, jclass cls, jobject activit
   A.fail = (*env)->GetMethodID(env, cls, "fail", "(Ljava/lang/String;)V");
   A.fail_exit = (*env)->GetMethodID(env, cls, "failExit", "(Ljava/lang/String;)V");
   A.exit_app = (*env)->GetMethodID(env, cls, "exitApp", "()V");
+  A.restart_app = (*env)->GetMethodID(env, cls, "restartApp", "()V");
   A.rumble = (*env)->GetMethodID(env, cls, "rumble", "(FF)V");
   A.prefer_refresh = (*env)->GetMethodID(env, cls, "preferRefresh", "(I)V");
   A.back_result = (*env)->GetMethodID(env, cls, "backResult", "(I)V");
+  A.save_copy_out = (*env)->GetMethodID(env, cls, "saveCopyOut", "(Ljava/lang/String;)V");
+  A.save_pick = (*env)->GetMethodID(env, cls, "savePick", "(Ljava/lang/String;)V");
+  app_savedata_hooks(save_copy_out, save_pick); /* (SAVE DATA: Downloads and the system's file picker) */
+  http_android_vm(A.vm, env, cls); /* (src/http.c: the online services' requests through MainActivity.httpRequest) */
   const char *d = (*env)->GetStringUTFChars(env, data, NULL), *s = (*env)->GetStringUTFChars(env, save, NULL);
   snprintf(A.data_dir, sizeof A.data_dir, "%s", d);
   snprintf(A.save_dir, sizeof A.save_dir, "%s", s);
@@ -834,6 +879,7 @@ JNIEXPORT void JNICALL JFN(nativeStart)(JNIEnv *env, jclass cls, jobject activit
   setvbuf(stderr, NULL, _IONBF, 0);
   log_async_start();
   fprintf(stderr, "start (android)\n");
+  savedata_apply_pending(A.save_dir); /* (an import asked for last time: before anything reads the save) */
   { /* tests: <save>/test.env, KEY=VALUE lines set as environment variables (MT3DX_AUTODRIVE, WMMT_PILOT, ... as docs/TESTING.md) */
     char tp[600], ln[200];
     snprintf(tp, sizeof tp, "%s/test.env", A.save_dir);
@@ -859,6 +905,7 @@ JNIEXPORT void JNICALL JFN(nativeSurface)(JNIEnv *env, jclass cls, jobject surfa
   ANativeWindow *win = surface ? ANativeWindow_fromSurface(env, surface) : NULL;
   fprintf(stderr, "nativeSurface %p %dx%d\n", (void *)win, (int)w, (int)h);
   pthread_mutex_lock(&A.mx);
+  if (surface && w > 0 && h > 0) A.panel_w = w, A.panel_h = h;
   if (A.window) ANativeWindow_release(A.window);
   A.window = win;
   A.window_changed = 1;
@@ -936,6 +983,14 @@ JNIEXPORT void JNICALL JFN(nativeBack)(JNIEnv *env, jclass cls) {
   pthread_mutex_lock(&A.mx);
   A.back_ev++;
   pthread_mutex_unlock(&A.mx);
+}
+
+/* the file picker's file, copied into the exports folder by MainActivity: its name ("" none picked, "?" not copied) */
+JNIEXPORT void JNICALL JFN(nativeSavePicked)(JNIEnv *env, jclass cls, jstring name) {
+  (void)cls;
+  const char *s = name ? (*env)->GetStringUTFChars(env, name, NULL) : NULL;
+  app_savedata_picked(s ? s : "");
+  if (s) (*env)->ReleaseStringUTFChars(env, name, s);
 }
 
 JNIEXPORT void JNICALL JFN(nativeMemoryWarning)(JNIEnv *env, jclass cls) {

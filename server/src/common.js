@@ -1,0 +1,43 @@
+// What the server's parts share.
+export const AREAS = 8;
+export const COURSES = 16; // time attack's courses (src/car.h CAR_COURSES)
+
+export class Answer {
+  constructor(res) {
+    this.res = res;
+  }
+}
+export const fail = (status, why) => {
+  throw new Answer(json({ error: why }, status));
+};
+export function json(v, status = 200) {
+  return new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+}
+export async function sha256hex(s) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+// a ghost's row for the game (the ghosts table's)
+export function ghostRow(r) {
+  return { card: r.card, area: r.area, level: r.level, ...JSON.parse(r.info), run_len: r.run_len, run_sum: r.run_sum, ms: r.ms, when: r.at };
+}
+
+export const taKey = (card, course, maker, car) => `ta/${card}/${course}/${maker}-${car}`;
+
+// a course's ranking: each card's best (in that car, when maker and car are given), fastest first; banned cards left out. all: with the flagged
+// times (the admin page's), else without them
+export async function taBoard(env, url, limit, all) {
+  const q = url.searchParams;
+  const course = Number(q.get("course"));
+  if (!Number.isInteger(course) || course < 0 || course >= COURSES) fail(400, "bad course");
+  const carSet = q.get("maker") !== null && q.get("maker") !== "" && q.get("car") !== null && q.get("car") !== "";
+  const maker = Number(q.get("maker")), car = Number(q.get("car"));
+  if (carSet && !(Number.isInteger(maker) && Number.isInteger(car))) fail(400, "bad car");
+  const { results } = await env.DB.prepare(
+    "SELECT * FROM (SELECT t.*, ROW_NUMBER() OVER (PARTITION BY t.card ORDER BY t.ms, t.at) AS rn FROM ta t JOIN cards c ON c.id = t.card " +
+      "WHERE t.course = ?1 AND c.banned = 0" + (all ? "" : " AND t.flagged = 0") + (carSet ? " AND t.maker = ?2 AND t.car = ?3" : "") + ") WHERE rn = 1 ORDER BY ms, at LIMIT ?4"
+  )
+    .bind(course, carSet ? maker : 0, carSet ? car : 0, limit)
+    .all();
+  return results.map((r) => ({ card: r.card, course: r.course, ...JSON.parse(r.info), maker: r.maker, car: r.car, ms: r.ms, run_len: r.run_len, run_sum: r.run_sum, when: r.at, flagged: r.flagged }));
+}
