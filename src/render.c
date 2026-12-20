@@ -2831,6 +2831,9 @@ void wpk_draw(const wpk_scene *s, const mat4 *view_proj, const mat4 *model, cons
     if (wheel >= 0 && p->wheel_side && wheel != p->wheel_side - 1) continue;
     if (wheel >= 0) {
       range = p->range[WPK_GROUND]; /* as the body */
+    } else if (ch->group == WPK_PLATE) {
+      if (!p->plate) continue;
+      range = p->range[WPK_GROUND];
     } else if (ch->group == WPK_LAMP_OFF || ch->group == WPK_LAMP_ON) {
       if ((ch->group == WPK_LAMP_ON) != (p->lamps_on != 0)) continue;
       range = p->range[WPK_GROUND];

@@ -131,7 +131,7 @@ def progress(name, what="done"):
 
 
 # the lines a progress bar leaves on the screen: what finished, what failed or warns, where things went (all of them are in the log)
-SHOWN = re.compile(r" ok \(\d+ s\)|FAILED|FAIL\b|CONVERSION|Traceback|[Ee]rror|ERROR|[Ww]arning|WARNING|!!|cannot|could not|not found|missing|"
+SHOWN = re.compile(r" ok \(\d+ s\)|FAILED|FAIL\b|CONVERSION|Traceback|\b[Ee]rror|ERROR|\b[Ww]arning|WARNING|!!|cannot|could not|not found|missing|"
                    r"^\[?\s*Gemballa:|^built |^package:|^\s*\S+Error\b|^--- last lines")
 
 

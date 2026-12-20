@@ -778,6 +778,8 @@ typedef struct {
   /* the driver at the wheel: constructBody shows DRIVER with the modes of a race (0, 3) alone, which the versus' cars flying in have too
    * (clSeqJoMatchingInformation; the ghost battle's clSeqTgMatchingInformation the menus' 1) */
   int driver;
+  /* its black name plate (render_params.plate): the screens whose car constructBody builds with mode 2, the port's car and colour selects */
+  int plate;
 } menu_car;
 typedef struct {
   int n;

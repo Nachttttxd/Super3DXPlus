@@ -18,6 +18,7 @@ Protocol (UDP, little-endian), every datagram starts with b"WV", version 1, type
                  then per machine: u8 pcb, u32 id, char name[16], u8 n, profile[n];
                  then u8 song + 2 (0: none sent), u8 rules
   5 RACE   c->s  u32 race id, u8 pcb, packet [, u16 the sender's round trip ms] (relayed as it is to the race's other machines)
+ 14 RACEZ  c->s  u32 race id, u8 pcb, u16 n, the packet raw-deflated in n bytes [, u16 round trip ms, u8 flags] (relayed like RACE)
   6 BYE    c->s  u32 id
   7 DISCOVER c->s  (the LAN's search, broadcast to the port; a device hosting in the app,
                  src/vs_host.c, answers it; this server does not)
@@ -33,6 +34,7 @@ import time
 
 MAGIC = b"WV\x01"
 HELLO, LOBBY, START, GO, RACE, BYE = 1, 2, 3, 4, 5, 6
+RACEZ = 14  # (RACE with the car link packet deflated; relayed the same way)
 MAX_PLAYERS = 4
 TIMEOUT = 6.0
 TIMEOUT_RACING = 20.0  # a player loading or racing (status 1), or practising (13): its device may stall a while at the start
@@ -101,7 +103,7 @@ def main():
             continue
         kind, body = data[3], data[4:]
         sender = next((p for p in players if p.addr == addr), None)
-        if kind == RACE:
+        if kind in (RACE, RACEZ):
             if len(body) < 5 or not sender:
                 continue
             rid, pcb = struct.unpack_from("<IB", body)

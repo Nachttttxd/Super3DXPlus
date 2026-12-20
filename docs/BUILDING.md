@@ -9,8 +9,10 @@ same). It:
    if the system Python refuses them), the Zig compiler and the SDL2 library (downloaded into `.super3dx/`), and ffmpeg (Windows, with your OK, through
    winget). On Linux it cannot use `sudo` for you, so it prints the one `apt install` line to run and stops;
 2. asks for your copy of the game (a folder with `main` and `data/`; it opens a folder picker, or you can paste or drag the folder into the window),
-   and tells you whether it is the Japan or the Export version;
-3. converts the data and builds the player (an hour or more, nothing to click);
+   and tells you whether it is the Japan or the Export version. Either can come first: it then looks beside it for the other version and offers to
+   combine them (below), or asks for its folder. A `main` of one version in a dump of the other is refused, with the reason;
+3. converts the data and builds the player (5 to 20 minutes on a PC with a progress bar and the time left, nothing to click; the conversion runs
+   several steps at once, as many as the processor's threads and the memory allow: `SUPER3DX_JOBS=<n>` sets it);
 4. moves the result to `Super3DXPlus-Export/` or `Super3DXPlus-JP/` next to the sources (never over an earlier one, since that may hold saves).
 
 To build the other version too, run it again and pick the other game folder.
@@ -34,7 +36,7 @@ run the setup again. Each finished build carries a `build-info.json` (a fingerpr
 tools have not changed it only regenerates the sources and rebuilds the player (a few minutes) and leaves the data and `save/` alone; if only the converter of a quick
 step changed (`build.py` STEP_ONLY: the menus' extra pictures `menu_extra.bin`, the sound effects, the course selects' miniatures `minicourse.wpk`, the
 ten maps, the car packs and the stickers; seconds to minutes each), it redoes that step too and copies its files into the build's `data`; if anything
-else changed, it converts the data again (about an hour) and copies your saves into the new build. (`build-info.json` keeps a fingerprint of the tools without the quick
+else changed, it converts the data again (5 to 20 minutes) and copies your saves into the new build. (`build-info.json` keeps a fingerprint of the tools without the quick
 steps' files and one per quick step; a build from before those, such as 1.1.0's, is matched by its whole fingerprint in `build.py` UPGRADES.) `python build.py wizard --full` forces a complete rebuild. The setup checks GitHub for a newer version first (`python build.py update` does only that; `SUPER3DX_NO_UPDATE=1` skips it): in a git checkout it offers `git pull`, otherwise it downloads the latest files and replaces the ones that differ, keeping the old copies in `build/update-backup/` (`tools/updater.py`). If the setup's own files changed it restarts itself, and it remembers the game folder of your last build.
 
 **Raspberry Pi and Android.** Run `setup-pi.bat` / `./setup-pi.sh` and `setup-android.bat` / `./setup-android.sh` after the main setup (below). Everything it prints is also saved in `build/logs/setup-<date>.txt`; if it
@@ -118,8 +120,8 @@ python build.py data /path/to/dump          # = tools/pipeline.py gen --phys, th
 
 - `gen` reads `main` and writes the tables (`src/*db.h`, `src/spriteids.h`, `tools/*.json`) and, with `--phys`, the recompiled physics
   (`src/phys/phys_rc.c`, `src/phys/rc_addr.h`) and `data/phys.img`. A few minutes.
-- `convert` writes `data/`: the maps, cars, HUD, menus, sounds, music and movies. It takes an hour or more (the menu pictures are
-  the long step), and every step logs to `build/logs/<step>.log`. `python tools/pipeline.py steps` lists the steps; `--only <step>` runs
+- `convert` writes `data/`: the maps, cars, HUD, menus, sounds, music and movies. It takes a few minutes on a PC and about 10 on a handheld (the
+  vinyl stickers and the music are the long steps), and every step logs to `build/logs/<step>.log`. `python tools/pipeline.py steps` lists the steps; `--only <step>` runs
   one, `--no-media` skips the sound, music and movies (the ones that need ffmpeg), `--keep-going` collects all the failures.
 - The dump may be the Japan or the Export build (`docs/BUILDS.md`); the region's art folders (`sprite` / `sprite-us`, ...) are handled.
   The dump is only read.

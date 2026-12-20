@@ -286,6 +286,10 @@ int car_course_city(int course);
 /* Check that the arcade memory image (phys.img) is in data_dir. Returns 0 on success;
  * on failure writes a message to err. */
 int car_init(const char *data_dir, char *err, int err_len);
+/* the race data's fingerprint (FNV-1a of phys.img: the arcade's car and course tables); 0 when it cannot be read. Versus players
+ * must have the same one, or each a stock one (car_data_stock: Export's and Japan's differ and race together) */
+unsigned car_data_hash(void);
+int car_data_stock(unsigned hash);
 /* The car to drive: the arcade's ECarType, its number of gears, and the STireDimension
  * its display model gives the physics (front x, radius, z, rear x, radius, z in mm, then
  * the wheel's spokes); src/cardb.h has them for every car of the car select. Then its

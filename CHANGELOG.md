@@ -4,6 +4,42 @@ What Super3DX+ adds or changes compared with [Re3DX+](NOTICE.md). Longer explana
 
 ## Unreleased
 
+**Versus: protocol 181** (smaller race packets, the race data check): it does not race 1.3.0.
+
+- **Versus: a player leaving before a route split no longer crashes the others (issues 139, 140).** The arcade waits at a split until every machine
+  has voted on the way to go, and a machine that had left kept its last "not voted yet" for ever: the others never decided and drove off the end
+  of the road. A player who has left (or who has sent nothing for half a second while the others wait at the line) now counts as voted. Leaving
+  the game also says goodbye three times instead of once, so one lost packet no longer leaves your car on the others' roads for 5 seconds.
+- **Versus: no lag spike when a player's game vanishes.** On a Windows host, a player whose game had closed without saying goodbye made the host
+  read only one packet a frame until that player timed out (the round trip climbed to a second and more). Windows' "connection reset" on game
+  sockets is now off.
+- **Versus: a quarter of the traffic.** Race packets are compressed (about 150 bytes instead of 650), so a three-player host uploads about
+  0.3 Mbit/s instead of 1.2. This is aimed at the ping spikes on slow uploads.
+- **Versus: modded race data is held at the lobby.** Each player's profile carries a fingerprint of the race data (the car and course tables).
+  A player with different data shows DIFFERENT GAME DATA and the race can't start, like VERSION MISMATCH. The Export and Japan versions race
+  each other as before.
+- **Ghost battle: the first-win title only on the first win.** It came again with every win, because the card's ghost battle wins never reached
+  the title check.
+- **Setup about 10 times faster** (40 minutes to under 4 on a Ryzen 5800X3D): the conversion runs its steps side by side, the heavy ones in
+  several processes, and the menu pictures are no longer decoded over and over. The output is the same, byte for byte (the music's Ogg
+  streams differ only in their random serial numbers).
+- **Setup progress bars:** one for the whole build with the time left, and one for each download.
+- **Setup: pick either version first.** Choose the Japan or the Export folder: the setup recognises it, looks beside it for the other version,
+  and offers to combine them into the English version with the Gemballa cars. A `main` of one version copied into a dump of the other is refused
+  with a plain message (it built, but every menu screen drew over the others), and an unknown `main` shows its MD5.
+- **Android without a PC: one command in Termux** (`docs/ANDROID_ON_DEVICE.md`). It installs only Python, clang and ffmpeg, finds the game on
+  the device's storage, and builds and signs the app without Java, the Android SDK or shader tools: the few prebuilt pieces (the app's Java code,
+  its resources and the Vulkan shaders, all made from this project's own sources) are in `platform/android/prebuilt/`, and
+  `platform/android/apkpack.py` aligns and signs in Python. A CJK font subset (Noto Sans CJK, SIL OFL) is bundled for the setup's info page.
+  The conversion keeps under Android's limit of 32 processes per app.
+- **Termux: a half-updated Termux no longer stops the app step.** A package update cut off part way (the connection dropped) left the signing
+  library looking for a newer OpenSSL ("libssl.so.4 not found"). The script now brings Termux up to date before installing, tries again when a
+  download fails, and reinstalls those packages if they still don't load. The two prebuilt resource files were also missing from the code
+  (a `*.apk` ignore rule left them out), so Termux fell back to the Android SDK when it had one; they are now `.ap_` files and included.
+- **Black name plates on the menu cars**, as the arcade shows them on the new card's car and colour selects (each car's NumberPlateIGB).
+  The car packs are rebuilt once on updating (a minute or two on a PC).
+- **Linux and macOS write `log.txt`** in the save folder (with `log-prev.txt`), as Windows does, and OPEN LOG FOLDER works there too.
+- Fixed a stack overrun in versus races: the profile sent every frame of a race was written into a buffer three bytes too short.
 - **Android: smoother night races on slower phones (issues 133, 135).** When a race can't hold 60 fps, the game now also turns NEON GLOW off for a while. On Mali GPUs, and with DYNAMIC RESOLUTION off, the resolution stays as it is and the game turns effects off one at a time instead (ambient occlusion, NEON GLOW, bloom, reflections), then back on once the frame rate recovers. Before, nothing was lowered there.
 - `tools/perf_summary.py` sums up a perf.log and log.txt for reading an issue's logs.
 

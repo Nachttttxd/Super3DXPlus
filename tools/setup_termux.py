@@ -104,7 +104,7 @@ def run(argv):
         say("The data from your last build is still up to date: nothing to convert.")
     else:
         if how == "all":
-            say("Converting the game's data: about an hour on a handheld, nothing to do meanwhile. Keep the device plugged in and Termux open.")
+            say("Converting the game's data: about 10 minutes on a handheld, nothing to do meanwhile. Keep the device plugged in and Termux open.")
             cmd = [sys.executable, os.path.join(ROOT, "build.py"), "data", game]
             weights = DATA_WEIGHTS
         else:

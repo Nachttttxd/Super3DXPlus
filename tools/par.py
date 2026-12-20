@@ -12,6 +12,8 @@ def workers():
     v = os.environ.get("SUPER3DX_POOL", "")
     if v.isdigit():
         return max(1, int(v))
+    if "ANDROID_ROOT" in os.environ:  # (Android kills an app past 32 processes: up to three steps at once, two workers each)
+        return 2
     return max(1, (os.cpu_count() or 2) // 2)
 
 

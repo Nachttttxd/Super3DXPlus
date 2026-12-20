@@ -75,6 +75,7 @@ MAX_TEX = 512
 # switch nodes left out (constructBody's 0x94208c0 and 0x9777480 lists, not shown again):
 # fog lights, full tail lamps, winkers, the reversing light, vinyls (the roll bar is a chunk group of its own, shown
 # for a tuned car)
+PLATE = 0x180  # a car's black name plate (render.h WPK_PLATE)
 HIDDEN = re.compile(r"^(FOG_LIGHT_ON|LAMP_REAR_ON\d*|L_WINKER_ON|R_WINKER_ON|BACK_LIGHT_ON|VINYL\d*)$")
 # the lamps by mode: lit in a race, unlit in the menus
 LAMP_ON = re.compile(r"^(LIGHT_ON|LAMP_REAR_HALF\d*)$")
@@ -315,6 +316,10 @@ def pack_car(root, folder, npaint, wheel_list, out, kind="car", body="normal"):
     paints = paints + (list(tex("BodyCustomColorTexture"))[:10] if "BodyCustomColorTexture" in car else [])
     swaps = {base[k]: path(paints[0][k]) for k in base if paints[0].get(k)}
     models = [(0, path(car["BodyIGB"][body]))]
+    # the black name plate (NumberPlateIGB: the car's name on the bumpers, in the car's space), drawn by the menus that show it alone
+    plate = car.get("NumberPlateIGB")
+    if isinstance(plate, str) and os.path.exists(path(plate)):
+        models.append((PLATE, path(plate)))
     lamp, wings = brake_lamp(folder, body)
     if lamp and os.path.exists(path(lamp)):
         models.append((0, path(lamp)))

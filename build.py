@@ -766,12 +766,12 @@ CORE_SAME = (
 )
 # The same for a core newer than CORE_NOW (CORE_NOW's entries above stay as they are: changing it would bring back the old builds' upgrades):
 # a build-info.json whose core is one of CORE_SAME_TODAY's keeps its data while the tools' core is CORE_TODAY.
-CORE_TODAY = "8c0523a900de674aedc8a8254f2b4de07921a60d278c5378084911d0b0c3bc28"  # (core_hash() of these tools; tools/test/check_core.py says when it is stale)
+CORE_TODAY = "21b807deb2db353d3e35b5f1eff489bd1017793edea95f4aab50ef43575bc3e5"  # (core_hash() of these tools; tools/test/check_core.py says when it is stale)
 CORE_SAME_TODAY = (
     "5e3abfd014563455ba1b09495b9ca50eb8088e79429e9d63b1fac22b43ef3d30",  # 1.3.0: since then the faster conversion (steps side by side, the menu's pictures read once, its packing on every core; pipeline.py, menupack.py) and the fonts' fallback (sysdeps.py, infopage.py): every data file the same, compared byte for byte
 )
 # Step fingerprints whose output is the same as today's step's (compared byte for byte): a build made with them does not redo the step
-STEP_SAME = {s: ("962c83d2c0fd49b24b72703ca27f1a11a4081691c97f68872aae4b2b2e1c0c9d",) for s in CAR_STEPS}  # 1.3.0's pack_cars.py (before its process pool)
+STEP_SAME = {}  # (1.3.0's car packs differ from today's: today's have the black name plates)
 STEP_SAME.update({"vinyl": ("822675e040a8d1c2900eb692f154a71159f3f9609c91e4bd928c6157aaebde34",)})  # 1.3.0's pack_vinyl.py (likewise)
 UPGRADES = {
     # Every entry's core is today's: tools/stage/pack_cars.py became the car steps' own and the Android shader table (tools/vkprogs, vkglsl.py) left
@@ -964,9 +964,10 @@ def choose_game(folder=None, gem_arg=None, also=()):
     Either version may be chosen first: the setup says what it found and offers the other (found by itself beside it when it can).
     `also`: more folders to look for the other version in (the phone's setup: every game folder it found). Returns (game, md5, version,
     japan_dump or None), or None to stop."""
-    say("Choose your copy of the game: the folder with a file called `main` and a folder called `data` inside.")
-    say("Either version works: Japan (Japanese text) or Export (English). If you have both, choose either one first and the setup")
-    say("will offer to combine them into the English version with the Gemballa cars.")
+    if not folder:  # (one already chosen, from a list or the command line: no need to explain the choice)
+        say("Choose your copy of the game: the folder with a file called `main` and a folder called `data` inside.")
+        say("Either version works: Japan (Japanese text) or Export (English). If you have both, choose either one first and the setup")
+        say("will offer to combine them into the English version with the Gemballa cars.")
     game = game_from(folder) if folder else None
     if folder and not game:
         say("\nNo `main` file and `data` folder found in: %s" % folder)

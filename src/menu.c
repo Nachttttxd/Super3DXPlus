@@ -995,6 +995,7 @@ int menu_scene3d(const menu_state *m, menu_scene *s) {
         const cardb_color *c = &CARDB_CARS[m->maker][car].colors[0];
         s->cars[s->n].pack = c->pack;
         s->cars[s->n].paint = c->paint;
+        s->cars[s->n].plate = 1; /* (clseqCardCarSelectThread's cars: constructBody's mode 2, their name plates on) */
         for (int x = 0; x < 16; ++x) s->cars[s->n].model[x] = mm.m[x];
         s->n++;
       }
@@ -1009,6 +1010,7 @@ int menu_scene3d(const menu_state *m, menu_scene *s) {
       const cardb_color *c = &CARDB_CARS[m->maker][i].colors[0];
       s->cars[s->n].pack = c->pack;
       s->cars[s->n].paint = c->paint;
+      s->cars[s->n].plate = 1;
       for (int e = 0; e < 16; ++e) s->cars[s->n].model[e] = mm.m[e];
       s->n++;
     }
@@ -1080,6 +1082,7 @@ int menu_scene3d(const menu_state *m, menu_scene *s) {
     const cardb_color *c = (m->screen == MENU_COLOR ? &chosen_car(m, m->car)->colors[m->sel] : cur_color(m));
     s->cars[0].pack = c->pack;
     s->cars[0].paint = c->paint;
+    s->cars[0].plate = m->screen == MENU_COLOR && !m->cc_mode; /* (the new card's colour select: constructBody's mode 2, its name plate on) */
     /* the setting's car in its parts, as the garage showed it (push116) */
     if (m->screen == MENU_SETTING || m->cc_mode || (m->screen == MENU_VS_SEL && m->trans_edit)) { /* (the card's special colours, a made car's TRANSMISSION: its parts too) */
       s->cars[0].aero = m->aero[m->maker][menu_slot(m)];

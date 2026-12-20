@@ -11,5 +11,6 @@
 *.otf binary
 *.ttf binary
 *.apk binary
+*.ap_ binary
 *.dex binary
 *.gz binary

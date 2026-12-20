@@ -80,6 +80,9 @@ enum { WPK_GROUND, WPK_SHORT, WPK_LONG, WPK_GROUPS };
 #define WPK_EMBLEM 0x132u
 #define WPK_GLASS 0x134u
 #define WPK_LAMPV 0x137u
+/* its black name plate (car.lua's NumberPlateIGB, the car's name on the bumpers): shown with render_params.plate, as constructBody does for
+ * the cars of its mode 2 (the new card's car and colour selects, name entry, mission select, your target, time attack's official car) */
+#define WPK_PLATE 0x180u
 /* a car's shadow volume (pack.py --shadow): drawn by render_shadows alone */
 #define WPK_SHADOW 0xffffu
 /* a map's flare models (its lua's FlareModel: Tokyo's neon signs and their glows; pack.py --flare): drawn with the long range buildings, and again
@@ -173,6 +176,7 @@ typedef struct {
   int n_objects;
   int flare_only; /* only the WPK_FLARE chunks (render_flare) */
   int lamps_on; /* the cars' WPK_LAMP_ON chunks instead of their WPK_LAMP_OFF ones: a race's cars */
+  int plate;    /* the car's WPK_PLATE chunks (its name plate) */
   int no_gloss; /* the maps' gloss batches without their reflection (plain base * colour) */
   int braking;  /* the car's WPK_BRAKE_STOP chunks instead of its WPK_BRAKE_RUN ones */
   /* the car's dress-up parts, as clCarConstructParam keeps them: the aero mirror (0 stock,

@@ -101,7 +101,7 @@ def prebuilt_ok(pkg, label, vulkan):
         stamp = json.load(open(os.path.join(PREBUILT, "stamp.json")))
     except (OSError, ValueError):
         return False
-    need = ("classes.dex", "vkgl_spv.c.gz", "res-%s.apk" % pkg)
+    need = ("classes.dex", "vkgl_spv.c.gz", "res-%s.ap_" % pkg)
     return stamp.get("inputs") == prebuilt_inputs() and all(os.path.isfile(os.path.join(PREBUILT, f)) for f in need)
 
 
@@ -138,7 +138,7 @@ def make_prebuilt(sdk, jdk):
     run([tool(bt, "aapt2"), "compile", "--dir", os.path.join(work, "res"), "-o", res_zip], env=env)
     for pkg, label in PREBUILT_APPS.items():
         manifest = app_manifest(pkg, label, work)
-        run([tool(bt, "aapt2"), "link", "-o", os.path.join(PREBUILT, "res-%s.apk" % pkg), "-I", android_jar, "--manifest", manifest,
+        run([tool(bt, "aapt2"), "link", "-o", os.path.join(PREBUILT, "res-%s.ap_" % pkg), "-I", android_jar, "--manifest", manifest,
              "--min-sdk-version", str(API), "--target-sdk-version", "33", "--version-code", VERSION_CODE, "--version-name", VERSION_NAME, res_zip], env=env)
     json.dump({"inputs": prebuilt_inputs(), "apps": PREBUILT_APPS, "version": VERSION_NAME}, open(os.path.join(PREBUILT, "stamp.json"), "w"), indent=1)
     say("made %s" % PREBUILT)
@@ -224,7 +224,8 @@ def compile_native(clang, termux, work, gfx, gfx_libs, env):
         say("compiling the game...")
     objs = []
     srcs = NATIVE_SRCS + [s for s in gfx if s.endswith(".c")]
-    flags = ["-O2", "-fPIC", "-std=gnu99", "-Wall", "-Wno-unused-function", "-DRC_FPT=double", "-DWMMT_EGL"] + [s for s in gfx if not s.endswith(".c")] + \
+    warn = ["-Wall", "-Wno-unused-function"] if os.environ.get("SUPER3DX_WARNINGS") else ["-w"]  # (a player building the app has no use for them; SUPER3DX_WARNINGS=1 shows them)
+    flags = ["-O2", "-fPIC", "-std=gnu99"] + warn + ["-DRC_FPT=double", "-DWMMT_EGL"] + [s for s in gfx if not s.endswith(".c")] + \
             ["-mcpu=cortex-a73", "-Isrc", "-Iplatform/android", "-Iplatform/sdl2", "-Ithird_party/stb"]
     # each file on its own, several at once (a phone has 8 cores): the game's part of the compile in a fraction of the time
     import concurrent.futures
@@ -289,7 +290,7 @@ def build_prebuilt(sdk, out_apk, pkg, embed, keystore, work, icon):
             im.resize((n, n), Image.LANCZOS).save(b, "PNG", optimize=True)
             mips[density] = b.getvalue()
     base = os.path.join(work, "base.apk")
-    with zipfile.ZipFile(os.path.join(PREBUILT, "res-%s.apk" % pkg)) as zr, zipfile.ZipFile(base, "w") as z:
+    with zipfile.ZipFile(os.path.join(PREBUILT, "res-%s.ap_" % pkg)) as zr, zipfile.ZipFile(base, "w") as z:
         for info in zr.infolist():
             m = re.match(r"res/mipmap-(\w+?)(-v\d+)?/icon\.png$", info.filename)
             data = mips.get(m.group(1)) if m else None

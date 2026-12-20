@@ -13,7 +13,7 @@
 #include "netsock.h"
 #include "stun.h"
 
-enum { HELLO = 1, LOBBY, START, GO, RACE, BYE, DISCOVER, OFFER, CLOSED, PING, PONG, REFUSED /* (u8 why: net.h NET_REFUSED_*) */, PUNCH /* (to a joiner's router: taken for nothing) */ };
+enum { HELLO = 1, LOBBY, START, GO, RACE, BYE, DISCOVER, OFFER, CLOSED, PING, PONG, REFUSED /* (u8 why: net.h NET_REFUSED_*) */, PUNCH /* (to a joiner's router: taken for nothing) */, RACEZ /* (RACE with the car link packet deflated: net.c) */ };
 #define BANS 16
 #define TIMEOUT 6.0
 #define TIMEOUT_RACING 20.0 /* a player loading or racing (status 1), or in PRACTICE (13, its own race's loading): its device may stall a while at the start */
@@ -166,7 +166,8 @@ static void got(const unsigned char *b, int len, const addr *from, double now, c
     send_to(from, o, sizeof o);
     return;
   }
-  case RACE: {
+  case RACE:
+  case RACEZ: { /* (relayed as they are: the host does not open them) */
     if (len < 5 || len > RACE_PACKET_MAX || i < 0) return;
     uint32_t race = get32(p);
     H.p[i].seen = now, H.p[i].raced = 1;

@@ -259,6 +259,29 @@ static uint32_t call(void (*fn)(void), int n, ...) {
   return eax;
 }
 
+unsigned car_data_hash(void) {
+  static unsigned h;
+  static int done;
+  if (done) return h;
+  done = 1;
+  FILE *f = fopen(P.image, "rb");
+  if (!f) return h = 0;
+  unsigned char b[65536];
+  unsigned x = 2166136261u;
+  for (size_t n; (n = fread(b, 1, sizeof b, f)) > 0;)
+    for (size_t i = 0; i < n; ++i) x = (x ^ b[i]) * 16777619u;
+  fclose(f);
+  if (getenv("MT3DX_DATA_HASH")) x = (unsigned)strtoul(getenv("MT3DX_DATA_HASH"), NULL, 16); /* (test: as modded data) */
+  fprintf(stderr, "race data: %08x (%s)\n", x, car_data_stock(x) ? "stock" : "not a stock one: versus only with the same data");
+  return h = x;
+}
+
+int car_data_stock(unsigned hash) {
+  /* phys.img of the Export main (aac96862...) and of the Japan main (22b9bbcc...), as setup makes it (tools/recomp/mkimage.py: a change
+   * there changes these; two players with the same data race whatever its hash) */
+  return hash == 0x36147c22u || hash == 0x23fa0f6du;
+}
+
 int car_init(const char *data_dir, char *err, int err_len) {
   snprintf(P.image, sizeof P.image, "%s/phys.img", data_dir);
   /* yt::CConfigLoader's files: data_dir/carconfig (the story's rivals, the 10-in-a-row) */
@@ -608,8 +631,20 @@ static void link_send(void) { if (P.vs_io.send) P.vs_io.send(VA(rc_link_tx), CAR
 #define LX_ACC 0x264u
 #define LX_COUNT 0x34u
 
+/* yt::CBranch, the junction vote (CBranch::Exec 0x8996568, Japan names): its state (1 before the vote line, 2 crossed it: waits while any other
+ * machine's packet still says 1, then averages every machine's SLxPacketBranch (+0x3c: float odo[4], side[4]) over the machines + 1 and decides;
+ * 3 decided: waits while any other still says 2, then 1). The other machines' packets are the CLxPcb entries (LX_PCB_ARRAY, RCA(98033c4) of them). */
+#define BRANCH_STATE RCA(9802a90)
+#define LX_N_OTHERS RCA(98033c4)
+#define LX_BRANCH 0x3cu
+#define LX_BRANCH_STATE 0x60u
+#define BRANCH_SILENT 30 /* frames without a packet from a machine that has not voted ... */
+#define BRANCH_WAIT 45   /* ... once this one has waited this long at the vote line: it votes nothing (the road would run out first) */
+
 /* a machine that left: its packets stand in the buffer parked far out of reach, the counter running on (no car on the road, nothing to hit) */
+static void link_branch_step(void);
 static void link_gone_step(void) {
+  link_branch_step();
   for (int k = 0; link_gone && k < CAR_LINK_MACHINES; ++k) {
     if (!(link_gone >> k & 1u) || !rc_link_rx) continue;
     uint32_t rp = rc_link_rx + LINK_BUF * (uint32_t)k;
@@ -622,6 +657,41 @@ static void link_gone_step(void) {
     for (int i = 0; i < CAR_LINK_MACHINES; ++i) { /* (GetRecv() is the CLxPcb entry itself, which entry by its +0x284 pcb: the game reads the flag there) */
       uint32_t e = LX_PCB_ARRAY + LX_PCB_STEP * (uint32_t)i;
       if ((int)M32(e + 0x284u) == k) W8(e + 0x74u, 1);
+    }
+  }
+}
+
+/* The junction vote with a machine that left (issues 139, 140). Its last packet stays in its CLxPcb entry (CLinx::ReqRecv takes a packet only when
+ * its first word is its byte sum, which the parked one above is not), so a machine that left before voting said 1 for ever: the others waited at
+ * the vote line, never decided, and drove off the end of the road into no area ("rc: bad address"); one that left in between said 2 for ever and
+ * held the next junction. Here, before each step's vote: a machine that left (or, while this one waits at the line, has sent nothing for
+ * BRANCH_SILENT frames) says this machine's own state, and, if it had not voted, an empty vote (zeros: the average's largest odometer is the same
+ * machine's, and every machine that is left does the same, so they still agree). */
+static void link_branch_step(void) {
+  static int silent[CAR_LINK_MACHINES], waited;
+  static uint32_t last_cnt[CAR_LINK_MACHINES];
+  static int old = -1;
+  if (old < 0) old = getenv("MT3DX_BRANCH_OLD") != NULL; /* (test: without this, as 1.3.0) */
+  if (!rc_link_rx || !P.vs_race || old) return; /* (P.vs_race: the machines in this race besides this one; vs_on is cleared once it starts) */
+  int state = (int)M32(BRANCH_STATE), n = (int)M32(LX_N_OTHERS);
+  waited = state == 2 ? waited + 1 : 0;
+  for (int k = 0; k < CAR_LINK_MACHINES; ++k) {
+    uint32_t c = M32(rc_link_rx + LINK_BUF * (uint32_t)k + LX_COUNT);
+    silent[k] = c == last_cnt[k] ? silent[k] + 1 : 0;
+    last_cnt[k] = c;
+  }
+  if (n < 0 || n > CAR_LINK_MACHINES - 1 || state < 1 || state > 3) return;
+  for (int i = 0; i < n; ++i) {
+    uint32_t e = LX_PCB_ARRAY + LX_PCB_STEP * (uint32_t)i;
+    int k = (int)M32(e + 0x284u), theirs = (int)M32(e + LX_BRANCH_STATE);
+    if (k < 0 || k >= CAR_LINK_MACHINES) continue;
+    int gone = link_gone >> k & 1u, stuck = state == 2 && theirs == 1 && waited >= BRANCH_WAIT && silent[k] >= BRANCH_SILENT;
+    if (!gone && !stuck) continue;
+    if (theirs == 1 || state == 1) memset(VA(e + LX_BRANCH), 0, 32); /* (no vote of its own: an empty one) */
+    if (theirs != state) {
+      W32(e + LX_BRANCH_STATE, (uint32_t)state);
+      static int said;
+      if (said++ < 8) fprintf(stderr, "versus junction: machine %d %s, its vote taken as done (state %d)\n", k, gone ? "has left" : "is silent", state);
     }
   }
 }

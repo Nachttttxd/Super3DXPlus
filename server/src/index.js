@@ -660,7 +660,7 @@ async function taAll(req, env, ctx) {
 // ---- the server browser: versus lobbies a host chose to list ----
 const LOBBY_TTL = 90; // s without a refresh (the game refreshes every 30)
 // the game's versus protocol now (src/app.c VS_BUILD): an older build is told to update (426) instead of seeing an empty list. Raise it with VS_BUILD.
-const VS_BUILD_NOW = 180;
+const VS_BUILD_NOW = 181;
 const LOBBY_NAME = /^[ -~]{1,24}$/; // (the game's font: plain characters)
 const ROOM_CODE = /^[0-9A-Za-z.:-]{4,21}$/;
 

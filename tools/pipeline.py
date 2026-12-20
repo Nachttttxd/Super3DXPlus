@@ -43,6 +43,8 @@ def jobs():
     gb = _memory_gb()
     if gb:
         n = min(n, max(1, int(gb / 1.5)))
+    if "ANDROID_ROOT" in os.environ:  # (Android 12 and later kill an app with more than 32 processes of its own: Termux, a step, its workers)
+        n = min(n, 3)
     return max(1, n)
 
 

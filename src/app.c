@@ -4155,6 +4155,7 @@ static void menu_draw3d(void *ctx) {
                        (d[0] * m[8] + d[1] * m[9] + d[2] * m[10]) / k2 };
       rp.mirror = s->cars[i].mirror, rp.wing = s->cars[i].wing, rp.bonnet = s->cars[i].bonnet;
       rp.menu = s->cars[i].driver ? 2 : 1;
+      rp.plate = s->cars[i].plate;
       const int nobody = pack_no_bodyparts(s->cars[i].pack);
       if (nobody) rp.mirror = rp.wing = rp.bonnet = 0;
       rp.body_y = rp.muffler = rp.rollbar = rp.emblem = rp.glass = rp.cleartail = 0;
@@ -4550,7 +4551,7 @@ static int story_epilogue_start(const car_race *race) {
  * what both ends must compute alike for a race to stay in sync (the physics and car code the packets feed, the start, the track and ramp choice). A look,
  * a menu, an option, a fix that stays on one machine does not touch it. Bump it by one in the commit that makes such a change, and say why in the log
  * of docs/VERSUS.md "Protocol versions". The static asserts below hold the wire's own numbers: one that fails means the wire changed, so bump this. */
-#define VS_BUILD 180
+#define VS_BUILD 181
 int app_vs_build(void) { return VS_BUILD; }
 /* and the car's special colour (menu ccolor: 0 its own) */
 #define VS_PROFILE_CC 21
@@ -4560,9 +4561,11 @@ int app_vs_build(void) { return VS_BUILD; }
 #define VS_PROFILE_PLACE 23
 /* and the roll cage's colour (menu cage: 0 the body's; protocol 180's, issue 120) */
 #define VS_PROFILE_CAGE 24
-#define VS_PROFILE_LEN 25
+/* and the race data's fingerprint (car_data_hash, protocol 181): u32 */
+#define VS_PROFILE_DATA 25
+#define VS_PROFILE_LEN 29
 _Static_assert(RENDER_CAGE_COLORS == MENU_CAGE_COLORS, "the roll cage's colours: render.h and menu.h");
-_Static_assert(CAR_LINK_PACKET == 0x278 && NET_PLAYERS == 4 && VS_PROFILE_LEN == 25 && MENU_VS_TUNED == 76 && MENU_VS_READY == 12 && MENU_VS_PRACTICE == 13 && MENU_VS_DAY_OMAKASE == 72 && MENU_VS_CARDS == 9,
+_Static_assert(CAR_LINK_PACKET == 0x278 && NET_PLAYERS == 4 && VS_PROFILE_LEN == 29 && MENU_VS_TUNED == 76 && MENU_VS_READY == 12 && MENU_VS_PRACTICE == 13 && MENU_VS_DAY_OMAKASE == 72 && MENU_VS_CARDS == 9,
                "the versus's wire changed: bump VS_BUILD (app.c) and note it in docs/VERSUS.md, then update this assert");
 #define VS_SILENT 3.0 /* seconds without the server before the screen says so */
 #define VS_GONE 10.0  /* seconds without it in a race on: the host is gone */
@@ -4683,6 +4686,8 @@ static void vs_profile(unsigned char *p) {
   p[VS_PROFILE_BGM] = (unsigned char)menu_vs_pick(&G.menu);
   p[VS_PROFILE_PLACE] = (unsigned char)(G.menu.vs.last_place > 0 && G.menu.vs.last_place < 255 ? G.menu.vs.last_place : 0);
   p[VS_PROFILE_CAGE] = (unsigned char)(G.menu.cage[mk][sl] > 0 && G.menu.cage[mk][sl] < MENU_CAGE_COLORS ? G.menu.cage[mk][sl] : 0);
+  unsigned h = car_data_hash();
+  for (int i = 0; i < 4; ++i) p[VS_PROFILE_DATA + i] = (unsigned char)(h >> 8 * i);
 }
 
 /* who picks the race's song: the host the first time, then the last race's winner (a profile's place byte 1); the host again if that one is gone */
@@ -4698,6 +4703,14 @@ static int vs_picker_song(const menu_state *m) {
   int p = m->vs.picker;
   if (p != l->me && p >= 0 && p < l->n && l->player[p].profile_len > VS_PROFILE_BGM && l->player[p].profile[VS_PROFILE_BGM]) return l->player[p].profile[VS_PROFILE_BGM];
   return menu_vs_pick(m);
+}
+
+/* the same race data: the same fingerprint, or a stock one each (a modded car or course does not race stock ones: each machine drives its own car) */
+static int vs_same_data(const net_player *pl) {
+  if (pl->profile_len < VS_PROFILE_LEN) return 0;
+  const unsigned char *d = pl->profile + VS_PROFILE_DATA;
+  unsigned theirs = (unsigned)d[0] | (unsigned)d[1] << 8 | (unsigned)d[2] << 16 | (unsigned)d[3] << 24, mine = car_data_hash();
+  return theirs == mine || (car_data_stock(theirs) && car_data_stock(mine));
 }
 
 static int vs_same_build(const net_player *pl) {
@@ -5515,6 +5528,7 @@ static void vs_area(menu_state *m, const net_lobby *l, double now) {
       if (votes[k] == best && best) tie[n_best++] = k;
     /* every vote omakase: the arcade's random area */
     m->vs.area_final = n_best ? tie[rand() % n_best] : menu_vs_random_card();
+    if (getenv("MT3DX_VSAREA") && atoi(getenv("MT3DX_VSAREA")) > 0 && atoi(getenv("MT3DX_VSAREA")) < MENU_VS_CARDS) m->vs.area_final = atoi(getenv("MT3DX_VSAREA")); /* (test: this card) */
     G.vs_final_at = now;
     fprintf(stderr, "versus: area vote: card %d (%d votes, %d tied)\n", m->vs.area_final, best, n_best);
     return;
@@ -5689,7 +5703,9 @@ static void vs_menu(void) {
       else if (m->vs.kind == MENU_VS_NET && getenv("MT3DX_VSIP")) snprintf(m->vs.ip, sizeof m->vs.ip, "%s", getenv("MT3DX_VSIP")), m->vs.connect = 1; /* (online: this code or address, CONNECT) */
       else if (m->vs.n_found > 0) m->vs.join = 1;
     }
-    if (!strncmp(a, "host", 4) && m->vs.state == MENU_VS_LOBBY && !m->vs.area_go && m->vs.n >= (a[4] == ':' ? atoi(a + 5) : 2) && tick > (getenv("MT3DX_VSSTART") ? atoi(getenv("MT3DX_VSSTART")) : 400)) m->vs.start = 1; /* (MT3DX_VSSTART: frames first) */ /* (the test players ready themselves, below) */
+    int mism = 0; /* (as the START button: not with a player who cannot race) */
+    for (int i = 0; i < m->vs.n; ++i) mism |= m->vs.mismatch[i];
+    if (!strncmp(a, "host", 4) && !mism && m->vs.state == MENU_VS_LOBBY && !m->vs.area_go && m->vs.n >= (a[4] == ':' ? atoi(a + 5) : 2) && tick > (getenv("MT3DX_VSSTART") ? atoi(getenv("MT3DX_VSSTART")) : 400)) m->vs.start = 1; /* (MT3DX_VSSTART: frames first) */ /* (the test players ready themselves, below) */
     if (!strncmp(a, "join", 4) && m->vs.state == MENU_VS_LOBBY && !getenv("MT3DX_NOREADY") && (!getenv("MT3DX_VSAWAY") || vsaway_done)) m->vs.ready = 1;
   }
   vs_test_paste(now);
@@ -5915,6 +5931,11 @@ static void vs_menu(void) {
             vs_host_kick(pl->id);
           }
         }
+      } else if (i != l->me && !vs_same_data(pl)) { /* (the same build, other race data: no start; the host can kick) */
+        m->vs.mismatch[i] = 1;
+        vs_ascii(m->vs.car[i], sizeof m->vs.car[i], "DIFFERENT GAME DATA");
+        static int said_d[NET_PLAYERS];
+        if (i < NET_PLAYERS && !said_d[i]) said_d[i] = 1, fprintf(stderr, "versus: player %d has other race data (a modded game?): no race together\n", i);
       }
       m->vs.racing[i] = pl->status == 1 || pl->status == MENU_VS_LOADED;
       m->vs.ready_of[i] = pl->status == MENU_VS_READY;
@@ -7554,13 +7575,20 @@ static void app_frame_body(float dt) {
   /* a versus: the server hears from this app all through the race (and its end) */
   if (G.vs_race && net_is_open()) {
     char name[NET_NAME + 1];
-    unsigned char profile[VS_PROFILE];
+    unsigned char profile[VS_PROFILE_LEN]; /* (was VS_PROFILE: three bytes short of what vs_profile writes) */
     vs_name(name, sizeof name);
     vs_profile(profile);
     /* (a host relays the others' packets all through it too) */
     if (vs_host_is_open()) vs_host_poll(now_ms() * 1e-3, name);
     /* (LOADED still for the race's first seconds: a machine slower to load sees it, not only 1) */
     net_poll(now_ms() * 1e-3, G.race_frames < 180 ? MENU_VS_LOADED : 1, name, profile, VS_PROFILE_LEN);
+    if (getenv("MT3DX_VSLEAVE") && G.race_frames > (int)(atof(getenv("MT3DX_VSLEAVE")) * 60.0)) { /* test: leave the race after n s: closing the game (BYE), or with
+                                                                                                    * MT3DX_VSLEAVE_SILENT=1 vanishing (no BYE, as a lost connection) */
+      fprintf(stderr, "MT3DX_VSLEAVE: leaving the race%s\n", getenv("MT3DX_VSLEAVE_SILENT") ? " silently" : "");
+      fflush(stderr);
+      if (!getenv("MT3DX_VSLEAVE_SILENT")) net_close();
+      _exit(0);
+    }
     vs_left_check();
     if (G.vs_left_t && ++G.vs_left_t > 180) G.vs_left_t = 0;
     /* the host closed its game (or went quiet once the race is on: its app gone): the notice,

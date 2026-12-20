@@ -16,7 +16,7 @@ esac
 
 echo
 echo "== Super3DX+ for Android, built on this device =="
-echo "Keep the device plugged in. The first time takes about an hour, most of it with nothing to do."
+echo "Keep the device plugged in. The first time takes about half an hour on a handheld, most of it with nothing to do."
 echo
 
 termux-wake-lock 2>/dev/null || true   # (Android leaves the processor running while Termux works)
@@ -33,13 +33,22 @@ need=""
 for p in python python-numpy python-pillow python-cryptography ffmpeg clang git; do
   dpkg -s "$p" >/dev/null 2>&1 || need="$need $p"
 done
-if [ -n "$need" ]; then
-  echo "Installing:$need"
-  # (--force-confnew: an update never stops to ask about a changed config file)
+works() { python -c "import numpy, PIL.Image, cryptography.hazmat.primitives.hashes" 2>/dev/null; }
+if [ -n "$need" ] || ! works; then
+  [ -n "$need" ] && echo "Installing:$need"
+  # Termux first brought fully up to date: a package installed into an older Termux can need a newer library than the one there (the
+  # signing library's "libssl.so.4 not found"). (--force-confnew: an update never stops to ask about a changed config file)
+  echo "Bringing Termux's packages up to date first (a few minutes the first time)"
   pkg update -y -o Dpkg::Options::=--force-confnew || apt update
+  for try in 1 2 3; do  # (a download cut off part way leaves a half-updated Termux: tried again)
+    pkg upgrade -y -o Dpkg::Options::=--force-confnew && break
+    echo "!! the update did not finish (the connection?): trying again"; sleep 5
+  done
+  works || need="$need openssl python-cryptography python-numpy python-pillow"  # (installed again over a broken one)
   for p in $need; do
     pkg install -y -o Dpkg::Options::=--force-confnew "$p" || echo "!! could not install $p (see above)"
   done
+  works || echo "!! Python's numpy, Pillow or cryptography does not load (above). Check the connection, then run this again."
 fi
 if ! python -c "import capstone, unicorn" 2>/dev/null; then
   echo "Installing capstone and unicorn (they are compiled here: about 10 minutes, once)"

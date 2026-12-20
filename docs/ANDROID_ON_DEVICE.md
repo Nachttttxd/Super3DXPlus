@@ -11,7 +11,7 @@ If you have a PC, `setup.bat` / `./setup.sh` and then `setup-android` (see the R
 - About **15 GB free** (the converted data 3 GB, the app 1 GB, the installed app 3 GB, plus your game folder).
 - Your own copy of the arcade game: the folder with `main` and `data/` in it, copied anywhere on the device (for example
   `Download/WMMT3DX`). If you have both versions, copy both: the setup can make the English version with the Gemballa cars from the two.
-- A charger. The first build takes **about an hour** on a handheld; updates take minutes.
+- A charger. The first build takes **about half an hour** on a handheld (10 minutes of it the data); updates take minutes.
 
 ## 1. Install Termux
 
