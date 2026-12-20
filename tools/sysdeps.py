@@ -61,6 +61,7 @@ def _font_dirs():
         dirs.append(os.path.join(os.environ["PREFIX"], "share", "fonts"))
     dirs += ["/usr/share/fonts", "/usr/local/share/fonts", os.path.expanduser("~/.fonts"), os.path.expanduser("~/.local/share/fonts"),
              "/Library/Fonts", "/System/Library/Fonts", "/System/Library/Fonts/Supplemental", os.path.expanduser("~/Library/Fonts")]
+    dirs.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts"))  # (last: the project's own, tools/fonts/README.md)
     return dirs
 
 

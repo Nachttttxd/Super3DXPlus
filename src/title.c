@@ -96,6 +96,12 @@ int title_judge(const title_play *p, int current, int out[3]) {
       int m = p->vs_model[i] >= 0 && p->vs_model[i] < 256 ? p->vs_model[i] : 0;
       put32(d, 0x32c + 4 * i, TITLEDB_MODELS[m].bng);
     }
+  } else if (p->mode == TITLE_GHOST) {
+    /* youTitle::GoshtBattleMode_Ather on a win: +0x2f8 (a float) at 2 or under gives 初勝利 (First/Win, 1474), +0x2ec at 5, 10 and 15 the
+     * wins' titles (1470, 1471, 1472). Left at 0, every win was a first win (the to-do's report): +0x2f8 is 1 for the card's first win only,
+     * past the threshold after it, and +0x2ec the card's wins */
+    put32(d, 0x2ec, p->gh_wins);
+    putf(d, 0x2f8, p->won && p->gh_wins <= 1 ? 1.0f : 3.0f + (float)p->gh_wins);
   }
   if (p->log) memcpy(d + 0x384, p->log, CAR_TITLE_LOG);
   /* the name: a wstring (libstdc++'s: length, capacity, refcount, then 4-byte characters) laid

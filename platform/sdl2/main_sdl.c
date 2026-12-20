@@ -850,6 +850,12 @@ static int game(void *arg) {
       if (act == 1) firewall_repair();
       if (act == 2) ShellExecuteA(NULL, "open", app_save_folder(), NULL, NULL, SW_SHOWNORMAL); /* (log.txt is in it) */
       if (act == 7) ShellExecuteA(NULL, "open", app_exports_folder(), NULL, NULL, SW_SHOWNORMAL); /* (SAVE DATA's exports) */
+#else
+      if (act == 2) { /* (Linux and macOS: the file manager, through SDL) */
+        char url[1300], abs_dir[1200];
+        snprintf(url, sizeof url, "file://%s", realpath(app_save_folder(), abs_dir) ? abs_dir : app_save_folder());
+        if (SDL_OpenURL(url) != 0) fprintf(stderr, "open log folder: %s (%s)\n", SDL_GetError(), app_save_folder());
+      }
 #endif
     }
     P.cursor_hide = app_racing() && !app_panel_open(); /* (the pointer stays for the F4 / F5 panels, which take clicks) */
@@ -1482,6 +1488,24 @@ int main(int argc, char **argv) {
       snprintf(lp, sizeof lp, "%s/log.txt", P.save_dir);
       snprintf(pp, sizeof pp, "%s/log-prev.txt", P.save_dir);
       log_scrub_file(lp); /* (the last run's log, a crashed one too: no public address, room code or user name stays in it) */
+      remove(pp);
+      rename(lp, pp);
+      snprintf(P.log_file, sizeof P.log_file, "%s", lp);
+      if (freopen(lp, "w", stderr)) setvbuf(stderr, NULL, _IOLBF, 0);
+    }
+  }
+#else
+  /* Linux and macOS likewise: <save>/log.txt, the last run's kept as log-prev.txt, whether started from a terminal, play.sh or a desktop launcher
+   * (whose stderr is a pipe or socket to the system journal, so a pipe is not taken as "sent somewhere"). Left alone when stderr already goes to
+   * a file (the Pi's service appends to game.log, `2> log.txt`) or with MT3DX_STDERR set. A terminal is told where the log went. */
+  if (!getenv("MT3DX_STDERR")) {
+    struct stat st;
+    if (fstat(2, &st) != 0 || !S_ISREG(st.st_mode)) {
+      char lp[1200], pp[1200];
+      snprintf(lp, sizeof lp, "%s/log.txt", P.save_dir);
+      snprintf(pp, sizeof pp, "%s/log-prev.txt", P.save_dir);
+      if (isatty(2)) fprintf(stderr, "the log is in %s (MT3DX_STDERR=1 keeps it here)\n", lp);
+      log_scrub_file(lp);
       remove(pp);
       rename(lp, pp);
       snprintf(P.log_file, sizeof P.log_file, "%s", lp);

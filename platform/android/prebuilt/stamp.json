@@ -1,0 +1,8 @@
+{
+ "inputs": "9ee5b36c00a59516fc93f120aa40c0e40145317502842567afdf028efa0daf31",
+ "apps": {
+  "com.wmmt.port.export": "Super3DX+ (Export)",
+  "com.wmmt.port": "Super3DX+ (Japan)"
+ },
+ "version": "1.3.0"
+}

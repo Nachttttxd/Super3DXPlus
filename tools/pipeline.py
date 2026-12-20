@@ -29,9 +29,47 @@ import menubgm  # noqa: E402  (the other versions' menu music: a list of its own
 import gemballa  # noqa: E402  (the export build's Gemballa cars from a Japan dump, issue 79)
 
 
-def sh(*cmd, env=None, cwd=ROOT, stdout=None, check=True):
+import threading  # noqa: E402
+
+_log = threading.local()  # (the step a thread runs: its log file, where the programs it starts write)
+
+
+def jobs():
+    """how many things the conversion does at once: SUPER3DX_JOBS, else the processor's threads, fewer where memory is short (a step can take
+    1-2 GB)"""
+    if os.environ.get("SUPER3DX_JOBS", "").isdigit():
+        return max(1, int(os.environ["SUPER3DX_JOBS"]))
+    n = os.cpu_count() or 2
+    gb = _memory_gb()
+    if gb:
+        n = min(n, max(1, int(gb / 1.5)))
+    return max(1, n)
+
+
+def _memory_gb():
     try:
-        return subprocess.run([str(c) for c in cmd], cwd=cwd, env=env, stdout=stdout, check=check)
+        if os.name == "nt":
+            import ctypes
+
+            class M(ctypes.Structure):
+                _fields_ = [("len", ctypes.c_ulong), ("load", ctypes.c_ulong), ("total", ctypes.c_ulonglong), ("avail", ctypes.c_ulonglong),
+                            ("tp", ctypes.c_ulonglong), ("ap", ctypes.c_ulonglong), ("tv", ctypes.c_ulonglong), ("av", ctypes.c_ulonglong), ("ae", ctypes.c_ulonglong)]
+            m = M()
+            m.len = ctypes.sizeof(M)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+            return m.total / 2**30
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def sh(*cmd, env=None, cwd=ROOT, stdout=None, check=True):
+    lf = getattr(_log, "file", None)
+    if stdout is None and lf is not None:
+        lf.flush()
+    try:
+        return subprocess.run([str(c) for c in cmd], cwd=cwd, env=env, stdout=stdout if stdout is not None else lf,
+                              stderr=subprocess.STDOUT if lf is not None else None, check=check)
     except FileNotFoundError as e:  # (Windows' bare "[WinError 2]" does not say what was not found)
         what = "the program " + str(cmd[0]) if not os.path.isfile(str(cmd[0])) and not shutil.which(str(cmd[0])) else "the folder " + str(cwd) if not os.path.isdir(str(cwd)) else str(e)
         sys.exit("could not start a program: %s was not found (%s)."
@@ -463,15 +501,21 @@ def prepare_bgm(ctx, formats=("m4a", "ogg"), tracks=BGM):
     src = os.path.join(ctx.d, "sound", "bgm")
     out = os.path.join(ROOT, "data", "sound", "bgm")
     os.makedirs(out, exist_ok=True)
+    vorbis_args(ff)
+    todo = []
     for f in tracks:
         for fmt in formats:
             dst = os.path.join(out, "%s.%s" % (os.path.basename(f), fmt))
-            if os.path.isfile(dst):
-                continue
-            wav = os.path.join(src, f + ".wav")
-            codec = ["-c:a", "aac", "-b:a", "128k", "-f", "ipod"] if fmt == "m4a" else vorbis_args(ff) + ["-ar", "44100", "-ac", "2", "-f", "ogg"]
-            sh(ff, "-y", "-v", "error", "-i", wav, *codec, dst + ".part")
-            os.replace(dst + ".part", dst)
+            if not os.path.isfile(dst):
+                todo.append((f, fmt, dst))
+
+    def one(job):
+        f, fmt, dst = job
+        wav = os.path.join(src, f + ".wav")
+        codec = ["-c:a", "aac", "-b:a", "128k", "-f", "ipod"] if fmt == "m4a" else vorbis_args(ff) + ["-ar", "44100", "-ac", "2", "-f", "ogg"]
+        sh(ff, "-y", "-v", "error", "-threads", "1", "-i", wav, *codec, dst + ".part")
+        os.replace(dst + ".part", dst)
+    _each(one, todo)
 
 
 def _movie_label_filter(mp4):
@@ -492,7 +536,8 @@ def prepare_movies(ctx, mp4=True, wmv=True):
              ("tutorial.bik", "tutorial_%s.wav" % lang, "tutorial", "atract_p_movie_tutorial.png")]
     enc = ["-c:v", "libx264", "-profile:v", "main", "-level", "3.1", "-pix_fmt", "yuv420p", "-preset", "slow", "-crf", "20", "-c:a", "aac", "-b:a", "128k",
            "-ar", "44100", "-movflags", "+faststart"]
-    for bik, wav, name, label in movie:
+    def one(m):
+        bik, wav, name, label = m
         bik_p, wav_p = os.path.join(d, "movie", bik), os.path.join(d, "sound", "bgm", "attract", wav)
         if mp4 and not os.path.isfile(os.path.join(ROOT, "data", name + ".mp4")):
             out = os.path.join(ROOT, "data", name + ".mp4")
@@ -514,6 +559,20 @@ def prepare_movies(ctx, mp4=True, wmv=True):
                 else:
                     sh(ff, "-y", "-v", "error", "-i", bik_p, "-vf", "fps=30", "-q:v", quality, "-pix_fmt", "yuvj420p", os.path.join(frames, "%05d.jpg"))
                 sh(PY, "tools/media/pack_movie.py", "data/%s.wmv" % name, ogg, frames, "30", env=ctx.env)
+    _each(one, movie)
+
+
+def _each(fn, items):
+    """fn on each item, several at once (the step's own log for all of them); the first failure is raised after the others finish"""
+    import concurrent.futures
+    lf = getattr(_log, "file", None)
+
+    def run(it):
+        _log.file = lf
+        return fn(it)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(items), jobs()) or 1) as ex:
+        for f in [ex.submit(run, it) for it in items]:
+            f.result()
 
 
 def steps(ctx):
@@ -568,42 +627,89 @@ def convert(arcade, media, only, keep_going):
         drop_gemballa(os.path.join(ROOT, "data"))
     logs = os.path.join(ROOT, "build", "logs")
     os.makedirs(logs, exist_ok=True)
-    done, failed = 0, []
-    for name, limit, fn in steps(ctx):
-        if only and only != name:
-            continue
-        t0 = time.time()
-        print("%-28s " % name, end="", flush=True)
-        log = os.path.join(logs, name + ".log")
-        try:
-            with open(log, "w", encoding="utf-8", errors="replace") as lf:
-                old = sys.stdout, sys.stderr
-                # (the tools' own output goes to the step's log: the child processes inherit these handles)
-                sys.stdout.flush()
-                saved = os.dup(1), os.dup(2)
-                os.dup2(lf.fileno(), 1)
-                os.dup2(lf.fileno(), 2)
-                try:
-                    fn()
-                finally:
-                    os.dup2(saved[0], 1)
-                    os.dup2(saved[1], 2)
-                    os.close(saved[0])
-                    os.close(saved[1])
-            print("ok (%d s)" % (time.time() - t0))
-            done += 1
-        except (subprocess.CalledProcessError, OSError, SystemExit) as e:
-            print("FAILED (%s)" % e)
-            print("--- last lines of %s:" % os.path.relpath(log, ROOT))
-            print("".join(open(log, encoding="utf-8", errors="replace").readlines()[-15:]))
-            if keep_going:
-                failed.append(name)
-                continue
-            sys.exit("CONVERSION STOPPED at step '%s'" % name)
-    print("converted: %d steps ok. Output in data/" % done)
+    todo = [(n, fn) for n, _limit, fn in steps(ctx) if not only or only == n]
+    if only and not todo:
+        sys.exit("no conversion step called %s (python tools/pipeline.py steps lists them)" % only)
+    n_jobs = 1 if only else jobs()
+    print("converting: %d steps, %d at a time" % (len(todo), n_jobs), flush=True)
+    failed = run_steps(todo, n_jobs, logs, keep_going)
+    if failed and not keep_going:
+        sys.exit("CONVERSION STOPPED at step '%s'" % failed[0])
+    print("converted: %d steps ok. Output in data/" % (len(todo) - len(failed)))
     if failed:
         sys.exit("FAILED STEPS: " + " ".join(failed))
     print("CONVERSION DONE")
+
+
+# a step that must wait for others (it reads what they write): the menu's discs (tools/vsdisc/) before the menu, menu.bin before its extras
+# (extrapack.py reads its id table), the race music before the menu music (one folder; kept apart all the same), the stock cars before their
+# aero sets
+AFTER = {"menu": ("menu-discs",), "extras": ("menu",), "menu-music": ("bgm",),
+         "cars-aero-a": ("cars",), "cars-aero-b": ("cars",), "cars-aero-c": ("cars",)}  # (an aero set's pack borrows the stock pack's textures)
+# the long steps first, so the short ones fill in around them (seconds on a typical PC; the others are short)
+LONG = {"vinyl": 900, "menu": 600, "movies": 300, "bgm": 200, "cars": 150, "cars-aero-a": 60, "cars-aero-b": 60, "cars-aero-c": 60, "characters": 60,
+        "tokyo-day": 20, "tokyo-night": 20}
+
+
+def _progress(name, what):
+    if os.environ.get("SUPER3DX_PROGRESS"):  # (the setup's progress bar: tools/setupkit.py run_logged)
+        print("@@progress %s %s" % (name, what), flush=True)
+
+
+def run_steps(todo, n_jobs, logs, keep_going):
+    """the steps, n_jobs at once, each with its log; the names of those that failed (the first failure stops new ones from starting,
+    unless keep_going)"""
+    import concurrent.futures
+    names = [n for n, _ in todo]
+    pending = sorted(todo, key=lambda t: -LONG.get(t[0], 0))
+    done, failed, running = set(), [], {}
+    lock = threading.Lock()
+
+    def one(name, fn):
+        log = os.path.join(logs, name + ".log")
+        t0 = time.time()
+        _progress(name, "start")
+        with open(log, "w", encoding="utf-8", errors="replace") as lf:
+            _log.file = lf
+            try:
+                fn()
+                ok, err = True, None
+            except (subprocess.CalledProcessError, OSError, SystemExit) as e:
+                ok, err = False, e
+            finally:
+                _log.file = None
+        with lock:
+            if ok:
+                print("%-28s ok (%d s)" % (name, time.time() - t0), flush=True)
+                _progress(name, "done")
+            else:
+                print("%-28s FAILED (%s)" % (name, err), flush=True)
+                print("--- last lines of %s:" % os.path.relpath(log, ROOT))
+                print("".join(open(log, encoding="utf-8", errors="replace").readlines()[-15:]), flush=True)
+        return ok
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=n_jobs) as ex:
+        while pending or running:
+            stop = failed and not keep_going
+            for t in list(pending):
+                if stop or len(running) >= n_jobs:
+                    break
+                if all(d in done or d not in names for d in AFTER.get(t[0], ())):
+                    pending.remove(t)
+                    running[ex.submit(one, *t)] = t[0]
+            if stop and not running:
+                break
+            if not running:  # (a step waiting on one that failed)
+                failed += [t[0] for t in pending]
+                break
+            fin, _ = concurrent.futures.wait(list(running), return_when=concurrent.futures.FIRST_COMPLETED)
+            for f in fin:
+                name = running.pop(f)
+                if f.result():
+                    done.add(name)
+                else:
+                    failed.append(name)
+    return failed
 
 
 def drop_gemballa(data):

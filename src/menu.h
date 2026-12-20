@@ -334,7 +334,7 @@ typedef struct {
     int list_s, refresh_s, lobby_s, link_s;
   } srv;
   unsigned input_n; /* presses so far (any key, button or tap on a menu): the server browser stops refreshing itself when nobody is there */
-  int fw_row; /* the Windows player's rows in the network options: the firewall and the log folder (app_firewall_row) */
+  int fw_row; /* the Windows player's row in the network options: the firewall (app_firewall_row); OPEN LOG FOLDER goes with win_row */
   int win_row, fullscreen; /* the PC player's WINDOW MODE row (win_row), and the mode: 0 windowed, 1 fullscreen */
   /* the gear key pressed; the maker under the cursor meanwhile; the screen it was pressed on
    * (the maker select or the SAVE DATA screen) */

@@ -886,6 +886,18 @@ def sprite_names(elf):
     return names
 
 
+_SHEETS = {}
+
+
+def sheet_rgba(path):
+    """a picture opened once and kept (RGBA): the font pages and face sheets are cut from again and again. Only cropped from, never changed:
+    decoding a font page for each character was most of the menu's conversion time."""
+    im = _SHEETS.get(path)
+    if im is None:
+        im = _SHEETS[path] = Image.open(path).convert("RGBA")
+    return im
+
+
 def render_text(elf, names, root, font, text):
     """clSpriteFont::draw: glyph g of a font is cell g % cells of page sprite g // cells;
     the advance is the half or full width (chars above 0x7f)."""
@@ -898,7 +910,7 @@ def render_text(elf, names, root, font, text):
         ch = ord(c)
         page = elf.i16s(glyph_map + 2 * (ch >> 5), 1)[0]
         g = elf.i16s(glyph_map + 0x1000 + 64 * page + 2 * (ch & 31), 1)[0]
-        sheet = Image.open(f"{root}/{names[elf.u32(pages + 4 * (g // cells))]}").convert("RGBA")
+        sheet = sheet_rgba(f"{root}/{names[elf.u32(pages + 4 * (g // cells))]}")
         k = g % cells
         glyph = sheet.crop(((k % cols) * cell, (k // cols) * cell, (k % cols + 1) * cell, (k // cols + 1) * cell))
         out.alpha_composite(glyph, (x, 0))
@@ -1127,7 +1139,7 @@ def main():
     for k, (char, face, text) in enumerate(cutin_lines(root)):
         sprites.append(render_lines(elf, names, root, CUTIN_FONT, text))
         ids.append(CUTIN_TEXT_BASE + k)
-        sheet = Image.open(f"{root}/{names[images[char]]}").convert("RGBA")
+        sheet = sheet_rgba(f"{root}/{names[images[char]]}")
         c = face - 1
         x, y = c % (sheet.size[0] // CUTIN_FACE) * CUTIN_FACE, c // (sheet.size[0] // CUTIN_FACE) * CUTIN_FACE
         sprites.append(sheet.crop((x, y, x + CUTIN_FACE, y + CUTIN_FACE)))
@@ -1161,7 +1173,7 @@ def main():
         sid = images.get(char)
         if sid is None or not names.get(sid):
             continue
-        sheet = Image.open(f"{root}/{names[sid]}").convert("RGBA")
+        sheet = sheet_rgba(f"{root}/{names[sid]}")
         cols, c = max(1, sheet.size[0] // CUTIN_FACE), max(0, expr - 1)
         x, y = c % cols * CUTIN_FACE, c // cols * CUTIN_FACE
         sprites.append(sheet.crop((x, y, x + CUTIN_FACE, y + CUTIN_FACE)))
@@ -1171,7 +1183,7 @@ def main():
     cells = uv_cells()
     for n in UV_USED:
         sid, (u0, v0, u1, v1) = cells[n]
-        im = Image.open(f"{root}/{names[sid]}").convert("RGBA")
+        im = sheet_rgba(f"{root}/{names[sid]}")
         w, h = im.size
         sprites.append(im.crop((round(u0 * w), round(v0 * h), round(u1 * w), round(v1 * h))))
         ids.append(UV_BASE + n)
@@ -1194,11 +1206,14 @@ def main():
     sprites.append(render_infinity())
     ids.append(INFINITY_ID)
 
+    # the zlib-packed sprites packed side by side (zlib lets other threads run while it works: the same bytes, several cores)
+    import concurrent.futures
+    with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 2) as ex:
+        packed_px = list(ex.map(lambda t: zlib.compress(t[1].tobytes(), 9) if t[0] in ZIPPED else b"", zip(ids, sprites)))
     with open(out, "wb") as f:
         f.write(b"WMN3" + struct.pack("<I", len(sprites)))
-        for sid, im in zip(ids, sprites):
-            px = im.tobytes()
-            z = zlib.compress(px, 9) if sid in ZIPPED else b""
+        for sid, im, z in zip(ids, sprites, packed_px):
+            px = b"" if z else im.tobytes()
             f.write(struct.pack("<iHHI", sid, *im.size, len(z)) + (z or px))
         f.write(struct.pack("<I", len(anims)))
         for name, frames, nrec, packed in anims:

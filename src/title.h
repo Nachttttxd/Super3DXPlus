@@ -45,6 +45,7 @@ typedef struct {
   int vs_n;             /* the versus: the others, their cars (clEffCarType, -1 unknown) */
   int vs_model[3];
   const unsigned char *log; /* the run's log (car_race.title_log), NULL none */
+  int gh_wins;          /* the ghost battle: the card's ghost battle wins, this race's counted */
 } title_play;
 
 /* GetTitleList on the play: the new titles (0 for an empty slot), the card's title taken

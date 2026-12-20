@@ -3148,7 +3148,7 @@ static int net_rows(menu_state *m, orow r[10]) {
   if (m->srv.on) r[n++] = (orow){ "ONLINE SERVICES SETTINGS", "Choose which online services to use.", OK_ACT, &NET_ACT_ID[4] };
   if (m->srv.on) r[n++] = (orow){ "CHANGE SERVER", "Choose the server for the online services, or add one.", OK_ACT, &NET_ACT_ID[3] };
   if (m->fw_row) r[n++] = (orow){ "ALLOW THROUGH FIREWALL", "Allow the game through Windows Firewall. Use this if friends can't join your game.", OK_ACT, &NET_ACT_ID[0] };
-  if (m->fw_row) r[n++] = (orow){ "OPEN LOG FOLDER", "Open the folder that contains log.txt, to attach it to a bug report.", OK_ACT, &NET_ACT_ID[1] };
+  if (m->win_row) r[n++] = (orow){ "OPEN LOG FOLDER", "Open the folder that contains log.txt, to attach it to a bug report.", OK_ACT, &NET_ACT_ID[1] };
   if (m->win_row) r[n++] = (orow){ "COPY DIAGNOSTICS", "Copy the connection details below to the clipboard.", OK_ACT, &NET_ACT_ID[2] };
   { /* RANDOM, or one of the 256 ports a room code can name (NET_ROOM_PORT): the one to forward on the router (net_host_pick: 0 random, k + 1 port k) */
     static char port[256][12];

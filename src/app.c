@@ -1433,6 +1433,16 @@ static void title_race_over(int mode, int won, const car_race *race, int course,
       p.vs_model[p.vs_n++] = title_model(m->vs.match[k].maker, m->vs.match[k].car, m->vs.match[k].color);
     }
   p.log = race->title_log_on ? race->title_log : NULL;
+  if (mode == TITLE_GHOST) { /* (the card's ghost battle wins, this race's counted: ghost_submit_step judges after the store has it) */
+    int own = menu_own_find(m, m->maker, menu_slot(m) % MENU_GARAGE_CARS, menu_slot(m) / MENU_GARAGE_CARS);
+    if (own >= 0) {
+      unsigned id[2];
+      ghost_stats st;
+      menu_own_id(&m->own[own], id);
+      ghost_card_stats(id, &st);
+      p.gh_wins = st.wins;
+    }
+  }
   int got[3];
   int n = title_judge(&p, menu_title(m), got);
   fprintf(stderr, "titles: mode %d, %d new (%d %d %d)\n", mode, n, got[0], got[1], got[2]);

@@ -43,21 +43,170 @@ def step(n, total, title):
 
 
 
-def run_logged(cmd, logpath):
-    """run a command, showing its output as it comes and keeping a copy in logpath; returns its exit code"""
+def _fmt_time(s):
+    s = int(max(0, s))
+    return "%d:%02d" % (s // 60, s % 60) if s < 3600 else "%d:%02d:%02d" % (s // 3600, s // 60 % 60, s % 60)
+
+
+def _fmt_size(n):
+    return "%.1f GB" % (n / 2**30) if n >= 2**30 else "%.1f MB" % (n / 2**20) if n >= 2**20 else "%d KB" % (n // 1024)
+
+
+class Bar:
+    """a one-line progress bar at the bottom of the console, redrawn in place ("\\r"); the lines printed with line() go above it.
+    Where the output is not a console (a log, a pipe) it prints a plain line now and then instead."""
+
+    def __init__(self, label="", width=30):
+        self.label, self.width, self.frac, self.extra, self.shown = label, width, 0.0, "", ""
+        self.tty = sys.stdout.isatty()
+        self.last_plain = -1
+        import threading
+        self.lock = threading.RLock()  # (the clock's thread redraws too)
+
+    def _text(self):
+        n = int(self.frac * self.width + 0.5)
+        return "[%s%s] %3d%%  %s%s" % ("#" * n, "-" * (self.width - n), int(self.frac * 100), self.label, ("  " + self.extra) if self.extra else "")
+
+    def _cols(self):
+        try:
+            import shutil
+            return max(40, shutil.get_terminal_size((100, 24)).columns - 1)
+        except Exception:
+            return 99
+
+    def update(self, frac=None, label=None, extra=None):
+        with self.lock:
+            self._update(frac, label, extra)
+
+    def _update(self, frac, label, extra):
+        if frac is not None:
+            self.frac = min(1.0, max(0.0, frac))
+        if label is not None:
+            self.label = label
+        if extra is not None:
+            self.extra = extra
+        if self.tty:
+            t = self._text()[:self._cols()]
+            sys.stdout.write("\r" + t + " " * max(0, len(self.shown) - len(t)))
+            sys.stdout.flush()
+            self.shown = t
+        elif int(self.frac * 10) != self.last_plain:  # (every 10 %)
+            self.last_plain = int(self.frac * 10)
+            say(self._text())
+
+    def clear(self):
+        with self.lock:
+            self._clear()
+
+    def _clear(self):
+        if self.tty and self.shown:
+            sys.stdout.write("\r" + " " * len(self.shown) + "\r")
+            sys.stdout.flush()
+            self.shown = ""
+
+    def line(self, text):
+        with self.lock:
+            self._clear()
+            say(text)
+            if self.tty:
+                self._update(None, None, None)
+
+    def done(self, text=None):
+        self.update(1.0)
+        if self.tty:
+            sys.stdout.write("\n")
+            self.shown = ""
+        if text:
+            say(text)
+
+
+# The build's progress: build.py and tools/pipeline.py print "@@progress <name> <done|start>" lines (PROGRESS below), each part weighted by
+# about how long it takes on a typical PC (its share of the whole). run_logged keeps those lines out of the console and draws the bar instead.
+PROGRESS = "@@progress"
+
+
+def progress(name, what="done"):
+    if os.environ.get("SUPER3DX_PROGRESS"):  # (run_logged's child: plain runs of build.py print none)
+        print("%s %s %s" % (PROGRESS, name, what), flush=True)
+
+
+# the lines a progress bar leaves on the screen: what finished, what failed or warns, where things went (all of them are in the log)
+SHOWN = re.compile(r" ok \(\d+ s\)|FAILED|FAIL\b|CONVERSION|Traceback|[Ee]rror|ERROR|[Ww]arning|WARNING|!!|cannot|could not|not found|missing|"
+                   r"^\[?\s*Gemballa:|^built |^package:|^\s*\S+Error\b|^--- last lines")
+
+
+def run_logged(cmd, logpath, weights=None, title="building"):
+    """run a command, showing its output as it comes and keeping a copy in logpath; returns its exit code. With weights ({part: seconds}), the
+    command's @@progress lines move an overall progress bar with the time left."""
+    import time
     os.makedirs(os.path.dirname(logpath), exist_ok=True)
     env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONUTF8="1")
+    if weights:
+        env["SUPER3DX_PROGRESS"] = "1"
+    bar = Bar(title) if weights else None
+    total = float(sum(weights.values())) if weights else 1.0
+    done, running, t0 = set(), {}, time.time()
+
+    def redraw():
+        if not bar:
+            return
+        part = sum(weights.get(n, 0) for n in done)
+        now = time.time()
+        # (a part under way counts for the time it has run, up to 90 % of its weight)
+        part += sum(min(weights.get(n, 0) * 0.9, (now - s) * rate[0]) for n, s in running.items())
+        frac = part / total
+        el = now - t0
+        left = ""
+        if frac > 0.03 and el > 20:
+            left = "about %s left" % _fmt_time(el / frac * (1 - frac))
+        bar.update(frac, extra="%s elapsed%s" % (_fmt_time(el), (", " + left) if left else ""))
+
+    rate = [1.0]  # (weights are seconds on a typical PC; this PC's speed is learned from the parts done)
     with open(logpath, "w", encoding="utf-8", errors="replace") as lf:
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, cwd=ROOT,
                              text=True, encoding="utf-8", errors="replace", bufsize=1)
         try:
+            import threading
+            stop = threading.Event()
+
+            def tick():  # (the clock moves even while a long part prints nothing)
+                while not stop.wait(1.0):
+                    redraw()
+            if bar and bar.tty:
+                threading.Thread(target=tick, daemon=True).start()
             for line in p.stdout:
-                say(line.rstrip("\r\n"))
                 lf.write(line)
                 lf.flush()
-            return p.wait()
+                if line.startswith(PROGRESS):
+                    if bar:
+                        w = line.split()
+                        if len(w) >= 3 and w[2] == "start":
+                            running[w[1]] = time.time()
+                        elif len(w) >= 3:
+                            running.pop(w[1], None)
+                            done.add(w[1])
+                            spent = sum(weights.get(n, 0) for n in done)
+                            if spent > 0:
+                                rate[0] = max(0.2, min(5.0, spent / max(1.0, time.time() - t0)))
+                        redraw()
+                    continue
+                if bar:
+                    if SHOWN.search(line):  # (with a progress bar: the steps and anything that went wrong; the rest only in the log)
+                        bar.line(line.rstrip("\r\n"))
+                else:
+                    say(line.rstrip("\r\n"))
+            rc = p.wait()
+            stop.set()
+            if bar:
+                if rc == 0:
+                    bar.done()
+                else:
+                    bar.clear()
+            return rc
         except BaseException:
             p.terminate()
+            if bar:
+                bar.clear()
             raise
 
 
@@ -215,7 +364,121 @@ def game_from(path):
     return None
 
 
+KNOWN = {"22b9bbcc5a0cefd42a4e83b2dd892c98": "Japan", "aac96862372ee774a14096792fc40c13": "Export"}  # (the `main` of each version: docs/BUILDS.md)
+
+
+def _md5(path):
+    import hashlib
+    h = hashlib.md5()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def _has_file(path):
+    try:
+        for e in os.scandir(path):
+            if e.is_file() or (e.is_dir() and _has_file(e.path)):
+                return True
+    except OSError:
+        pass
+    return False
+
+
+def data_region(game):
+    """which version the game's `data` folder is: "Japan" (its pictures in sprite/), "Export" (in sprite-us/, sprite/ empty), or None"""
+    d = os.path.join(game, "data")
+    if _has_file(os.path.join(d, "sprite")):
+        return "Japan"
+    if _has_file(os.path.join(d, "sprite-us")):
+        return "Export"
+    return None
+
+
+def identify(game):
+    """(md5 of main, the version main is or None, the version data is or None, a problem in plain words or None)"""
+    md5 = _md5(os.path.join(game, "main"))
+    main_v, data_v = KNOWN.get(md5), data_region(game)
+    problem = None
+    if main_v and data_v and main_v != data_v:
+        problem = ("its `main` is the %s version but its `data` folder is the %s version. They must come from the same copy of the game:\n"
+                   "  put back the `main` that came with this `data` folder, or choose a complete copy of one version." % (main_v, data_v))
+    elif not data_v:
+        problem = "its `data` folder has no pictures in it (data/sprite or data/sprite-us): it looks incomplete. Copy the whole game again."
+    return md5, main_v, data_v, problem
+
+
+def find_other(game, want, also=()):
+    """a folder near this game (beside it, or beside its parent) or among `also` holding the `want` version ("Japan"/"Export"), or None"""
+    seen = set()
+    cands = [a for a in also if a]
+    game = os.path.abspath(game)
+    for up in (os.path.dirname(game), os.path.dirname(os.path.dirname(game))):
+        try:
+            cands += [os.path.join(up, d) for d in sorted(os.listdir(up))]
+        except OSError:
+            pass
+    for c in cands:
+        g = find_game(c) if os.path.isdir(c) else None
+        if not g or os.path.normcase(os.path.abspath(g)) in seen or os.path.normcase(os.path.abspath(g)) == os.path.normcase(game):
+            continue
+        seen.add(os.path.normcase(os.path.abspath(g)))
+        try:
+            if os.path.getsize(os.path.join(g, "main")) > 200 << 20:
+                continue
+            if KNOWN.get(_md5(os.path.join(g, "main"))) == want and data_region(g) == want:
+                return g
+        except OSError:
+            continue
+    return None
+
+
+# the conversion's parts and their seconds on a typical PC (build.py all / data: pipeline.py's steps, its "gen", build.py's "compile"), for the
+# overall progress bar: only their sizes against each other matter, the bar learns the machine's own speed as parts finish
+# (each part's own time in a full build on a 16-thread PC, with the parts side by side)
+DATA_WEIGHTS = {"gen": 25, "tokyo-day": 54, "tokyo-night": 44, "cars": 34, "cars-aero-a": 38, "cars-aero-b": 36, "cars-aero-c": 36, "wheels": 37,
+                "characters": 18, "vinyl": 132, "hud": 2, "menu": 36, "extras": 29, "bgm": 76, "movies": 42, "compile": 40, "sound": 1,
+                "menu-music": 2, "ghosts": 39, "coin": 11, "traffic": 41, "starter-car": 8, "neon": 13, "minimap": 13}
+for _c in ("oosaka", "hakone", "nagoya", "fukuoka"):
+    DATA_WEIGHTS.update({_c + "-daytime": 38, _c + "-night": 38, "minimap-" + _c: 10, "lights-" + _c: 8})
+
+TERMUX = os.environ.get("PREFIX", "").startswith("/data/data/com.termux")  # (the phone itself: tools/setup_termux.py)
+
+
+def scan_games(roots, depth=4):
+    """the game folders (a `main` and a `data` folder) under roots, a few folders deep: [(folder, version or None)], Japan and Export first"""
+    found, seen = [], set()
+
+    def walk(d, left):
+        try:
+            names = sorted(os.listdir(d))
+        except OSError:
+            return
+        if "main" in names and "data" in names and os.path.isfile(os.path.join(d, "main")):
+            real = os.path.realpath(d)
+            if real not in seen:
+                seen.add(real)
+                try:
+                    v = KNOWN.get(_md5(os.path.join(d, "main"))) if os.path.getsize(os.path.join(d, "main")) < 200 << 20 else None
+                except OSError:
+                    v = None
+                found.append((d, v))
+            return
+        if left:
+            for n in names:
+                if not n.startswith(".") and n not in ("Android", "DCIM", "Pictures", "Music", "Movies", "Alarms", "Notifications", "Ringtones"):
+                    p = os.path.join(d, n)
+                    if os.path.isdir(p):
+                        walk(p, left - 1)
+    for r in roots:
+        walk(r, depth)
+    return sorted(found, key=lambda t: (t[1] is None, t[1] or "", t[0]))
+
+
 def browse_folder():
+    if TERMUX:  # (no windows on the phone: the path is typed or pasted)
+        return ""
     try:
         import tkinter
         from tkinter import filedialog

@@ -369,6 +369,8 @@ def main():
     want = sys.argv[3:]
     wheel_list = lualite.load(f"{root}/data/wheel_list.lua", {"AbsPath": "data/"})["WheelList"]
     os.makedirs(out_dir, exist_ok=True)
+    sys.path.insert(0, os.path.join(HERE, ".."))
+    import par  # (the cars side by side: tools/par.py)
     if want[:1] == ["--wheels"]:
         src = open(f"{HERE}/../../src/dressdb.h").read()
         for _, tex_set, name, menu3d in re.findall(r'^  \{ (\d+), (\d+), "([^"]+)", "([^"]+)" \},$', src, re.M):
@@ -379,10 +381,11 @@ def main():
     if want[:1] == ["--chara"]:
         src = open(f"{HERE}/../../src/rivaldb.h").read()
         folders = re.findall(r'^  "([^"]+)",$', src.split("RIVALDB_CHARA[", 1)[1], re.M)
+        jobs = []
         for folder in folders:
             if want[1:] and folder not in want[1:]:
                 continue
-            pack_car(root, folder, 1, wheel_list, f"{out_dir}/{folder}.wpk", "characar")
+            jobs.append((root, folder, 1, wheel_list, f"{out_dir}/{folder}.wpk", "characar"))
         # the 10-in-a-row's characters with no story pack (src/tendb.h's chara -1: Yuuji's white R33, issue 108), named in lower case
         # (src/app.c pack_name): their own car, not the car select's model of their type
         ten = open(f"{HERE}/../../src/tendb.h").read()
@@ -391,17 +394,20 @@ def main():
             folder = have.get(name.lower())
             if not folder or (want[1:] and folder not in want[1:]):
                 continue
-            pack_car(root, folder, 1, wheel_list, f"{out_dir}/{name.lower()}.wpk", "characar")
+            jobs.append((root, folder, 1, wheel_list, f"{out_dir}/{name.lower()}.wpk", "characar"))
+        par.run(pack_car, jobs)
         return
     body = "normal"
     if want[:1] == ["--aero"]:
         body, want = "aero_" + want[1].lower(), want[2:]
     db = json.load(open(f"{HERE}/../cars.json"))
+    jobs = []
     for folder, npaint in db["packs"].items():
         if want and folder not in want:
             continue
         name = folder if body == "normal" else f"{folder}_aero{body[-1].upper()}"
-        pack_car(root, folder, npaint, wheel_list, f"{out_dir}/{name}.wpk", body=body)
+        jobs.append((root, folder, npaint, wheel_list, f"{out_dir}/{name}.wpk", "car", body))
+    par.run(pack_car, jobs)
 
 
 if __name__ == "__main__":

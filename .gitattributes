@@ -8,3 +8,8 @@
 *.jpg binary
 *.jar binary
 *.bat text eol=crlf
+*.otf binary
+*.ttf binary
+*.apk binary
+*.dex binary
+*.gz binary
