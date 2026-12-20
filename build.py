@@ -644,7 +644,8 @@ def preflight():
 
 SKIP_HASH = ("tools/dev/", "tools/test/", "tools/pi/", "tools/setupkit.py", "tools/setup_", "tools/headline/dev/", "tools/headline/README.md", "tools/demangle.cpp",
              "tools/vkprogs/", "tools/vkglsl.py",  # (the Android app's Vulkan shader table: build_apk.py's, none of the data's)
-             "tools/vs_server.py")  # (the stand-alone versus server)
+             "tools/vs_server.py",  # (the stand-alone versus server)
+             "tools/perf_summary.py")  # (reads players' perf logs)
 
 
 def _generated_in_tools(rel):
