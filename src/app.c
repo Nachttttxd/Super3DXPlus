@@ -4563,9 +4563,11 @@ int app_vs_build(void) { return VS_BUILD; }
 #define VS_PROFILE_CAGE 24
 /* and the race data's fingerprint (car_data_hash, protocol 181): u32 */
 #define VS_PROFILE_DATA 25
-#define VS_PROFILE_LEN 29
+/* and this machine's round trip to the host (net.c's PING, once a second; protocol 182): 1 + ms / 10, 0 not known, 255 at most (the lobby's) */
+#define VS_PROFILE_PING 29
+#define VS_PROFILE_LEN 30
 _Static_assert(RENDER_CAGE_COLORS == MENU_CAGE_COLORS, "the roll cage's colours: render.h and menu.h");
-_Static_assert(CAR_LINK_PACKET == 0x278 && NET_PLAYERS == 4 && VS_PROFILE_LEN == 29 && MENU_VS_TUNED == 76 && MENU_VS_READY == 12 && MENU_VS_PRACTICE == 13 && MENU_VS_DAY_OMAKASE == 72 && MENU_VS_CARDS == 9,
+_Static_assert(CAR_LINK_PACKET == 0x278 && NET_PLAYERS == 4 && VS_PROFILE_LEN == 30 && MENU_VS_TUNED == 76 && MENU_VS_READY == 12 && MENU_VS_PRACTICE == 13 && MENU_VS_DAY_OMAKASE == 72 && MENU_VS_CARDS == 9,
                "the versus's wire changed: bump VS_BUILD (app.c) and note it in docs/VERSUS.md, then update this assert");
 #define VS_SILENT 3.0 /* seconds without the server before the screen says so */
 #define VS_GONE 10.0  /* seconds without it in a race on: the host is gone */
@@ -4688,6 +4690,8 @@ static void vs_profile(unsigned char *p) {
   p[VS_PROFILE_CAGE] = (unsigned char)(G.menu.cage[mk][sl] > 0 && G.menu.cage[mk][sl] < MENU_CAGE_COLORS ? G.menu.cage[mk][sl] : 0);
   unsigned h = car_data_hash();
   for (int i = 0; i < 4; ++i) p[VS_PROFILE_DATA + i] = (unsigned char)(h >> 8 * i);
+  const double rt = net_rtt_ms();
+  p[VS_PROFILE_PING] = (unsigned char)(rt < 0 || vs_host_is_open() ? 0 : rt >= 2530 ? 255 : 1 + (int)(rt / 10)); /* (the host's own: none) */
 }
 
 /* who picks the race's song: the host the first time, then the last race's winner (a profile's place byte 1); the host again if that one is gone */
@@ -5984,6 +5988,16 @@ static void vs_menu(void) {
     else if (!full_at) full_at = now;
     else if (now - full_at > 3.0 && !HO.mode) m->vs.connect = -1, full_at = 1e18, fprintf(stderr, "versus: test: STOP HOSTING\n");
   }
+  { /* test: MT3DX_VSMAKEHOST=n: once n players are in its lobby, the host opens the second player's menu (3 s) and presses MAKE HOST (6 s) */
+    static double full_at;
+    static int step;
+    const char *mh = getenv("MT3DX_VSMAKEHOST");
+    if (mh && m->vs.hosting && m->vs.state == MENU_VS_LOBBY && m->vs.n >= atoi(mh) && step < 2) {
+      if (!full_at) full_at = now;
+      if (step == 0 && now - full_at > 3.0) step = 1, m->vs.pmenu = 2, fprintf(stderr, "versus: test: player menu\n");
+      if (step == 1 && now - full_at > 6.0) step = 2, m->vs.pmenu = 0, m->vs.make_host = 2, fprintf(stderr, "versus: test: MAKE HOST\n");
+    }
+  }
   if (m->vs.connect < 0 && !getenv("MT3DX_NO_HANDOFF") && vs_handoff_start(0, 1)) m->vs.connect = 0; /* (STOP HOSTING with others in: the game handed on) */
   if (m->vs.connect) {
     int c = m->vs.connect;
@@ -6056,8 +6070,14 @@ static void vs_menu(void) {
       m->vs.kick = 0;
       if (i >= 0 && i < kl->n && i != kl->me) vs_host_kick(kl->player[i].id);
     }
+    if (m->vs.make_host) { /* the player menu's MAKE HOST: the game handed to that player, this machine staying in it */
+      const int i = m->vs.make_host - 1;
+      const net_lobby *kl = net_lobby_now();
+      m->vs.make_host = 0;
+      if (i >= 0 && i < kl->n && i != kl->me && !vs_handoff_start(kl->player[i].id, 0)) snprintf(m->vs.note, sizeof m->vs.note, "CANNOT HAND THE GAME ON NOW");
+    }
   }
-  m->vs.kick = 0;
+  m->vs.kick = 0, m->vs.make_host = 0;
   if (vs_host_is_open()) vs_host_poll(now, name);
   if (vs_host_is_open() && m->vs.kind == MENU_VS_NET) { /* (an online game: the room code, and how the router took it) */
     const nat_info *ni = nat_status();
@@ -6171,6 +6191,7 @@ static void vs_menu(void) {
       }
       m->vs.racing[i] = pl->status == 1 || pl->status == MENU_VS_LOADED;
       m->vs.ready_of[i] = pl->status == MENU_VS_READY;
+      m->vs.ping_of[i] = pl->profile_len > VS_PROFILE_PING ? pl->profile[VS_PROFILE_PING] : 0;
       m->vs.practicing_of[i] = pl->status == MENU_VS_PRACTICE;
       /* the area vote's (menu_vs_status) */
       int host_card = -1, st = menu_vs_status_plain(pl->status, &host_card);
@@ -6557,6 +6578,7 @@ static void vs_practice_poll(void) {
     const net_player *pl = &l->player[i];
     vs_ascii(m->vs.name[i], sizeof m->vs.name[i], pl->name);
     m->vs.ready_of[i] = pl->status == MENU_VS_READY;
+    m->vs.ping_of[i] = pl->profile_len > VS_PROFILE_PING ? pl->profile[VS_PROFILE_PING] : 0;
     m->vs.practicing_of[i] = pl->status == MENU_VS_PRACTICE;
     m->vs.racing[i] = pl->status == 1 || pl->status == MENU_VS_LOADED;
   }
@@ -8266,7 +8288,8 @@ static void app_frame_body(float dt) {
   }
   race->extended = 0;
   int left = (int)race->time_left;
-  if (left < G.time_shown && left <= 9 && race->state != CAR_RACE_GOAL)
+  /* (a second gone, as the clock counts: not a jump to 0 from a clock not yet set, as at a story cutscene's start, issue 144) */
+  if (left == G.time_shown - 1 && left <= 9 && race->state != CAR_RACE_GOAL)
     snd_menu(left >= 5 ? SND_TIME_COUNT : SND_TIME_COUNT_LAST);
   G.time_shown = left;
   if (G.vs_race) {

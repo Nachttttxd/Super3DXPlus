@@ -11567,7 +11567,8 @@ enum { VS_KEYS = 12, VS_CONNECT = VS_KEYS, VS_RAMP_L, VS_RAMP_R, VS_KM_L, VS_KM_
        VS_R_OUT /* (its page's rows) */, VS_R_TIMER, VS_R_TRAFFIC, VS_R_DENSITY, VS_R_KM /* (the online lobby's DISTANCE) */, VS_R_PASS /* (and its PASSWORD) */, VS_R_BACK,
        VS_SHOWIP /* (the online lobby's IP ADDRESS: SHOW) */, VS_PRACTICE /* (and its PRACTICE) */, VS_COPY /* (and its ROOM CODE's COPY) */,
        VS_PUBLIC /* (the host's SERVER BROWSER: PRIVATE / PUBLIC) */, VS_PGUP, VS_PGDN /* (the server browser's pages) */, VS_KICK /* (the host's KICK on each player's row: MENU_VS_PLAYERS of them) */,
-       VS_JK = VS_KICK + MENU_VS_PLAYERS /* the online join screen's keyboard: VS_JK_N keys (vs_jk) */, VS_BUTTONS = VS_JK + 39 };
+       VS_JK = VS_KICK + MENU_VS_PLAYERS /* the online join screen's keyboard: VS_JK_N keys (vs_jk) */,
+       VS_PM = VS_JK + 39 /* the player menu's MAKE HOST, KICK, CANCEL */, VS_BUTTONS = VS_PM + 3 };
 #define VS_JK_N 39
 /* the online join screen's keys, on the name entry's rows in groups of five (closer than its grid's): the digits, the period, the colon and back space;
  * a to m; n to z (the letters shown small: a capital O is the zero in font 8) */
@@ -11593,6 +11594,10 @@ static int vs_pwe(const menu_state *m);
 /* a button's place: under VS_KEYS the games found nearby's rows (LAN); the online screens' own (vs_join, vs_online); the join screen's keys on the name
  * entry's grid */
 static void vs_button(const menu_state *m, int b, float r[4]) {
+  if (b >= VS_PM) { /* the player menu's: MAKE HOST, KICK, CANCEL, down the middle of its panel */
+    r[0] = 352, r[1] = 318.0f + (float)(b - VS_PM) * 56.0f, r[2] = 320, r[3] = 44;
+    return;
+  }
   if (b >= VS_JK) {
     int row, col;
     char c;
@@ -11605,9 +11610,9 @@ static void vs_button(const menu_state *m, int b, float r[4]) {
     r[0] = b == VS_PGUP ? VS_LEFT + 6 : VS_LEFT + 904 - 6 - 90, r[1] = 494, r[2] = 90, r[3] = 40;
     return;
   }
-  if (b >= VS_KICK && b < VS_KICK + MENU_VS_PLAYERS) { /* KICK: at the right end of its player's row */
+  if (b >= VS_KICK && b < VS_KICK + MENU_VS_PLAYERS) { /* the player menu's ...: at the right end of its player's row */
     const float y = VS_ROW_Y + (float)(b - VS_KICK) * (VS_ROW_H + 8);
-    r[0] = VS_RIGHT + VS_RIGHT_W - 100, r[1] = y + 5, r[2] = 90, r[3] = 26; /* (above the car's line) */
+    r[0] = VS_RIGHT + VS_RIGHT_W - 52, r[1] = y + 12, r[2] = 44, r[3] = 30;
     return;
   }
   if (vs_join(m) && m->vs.browse && !m->vs.pw_ask && b <= VS_HOSTNET) { /* the server browser: its rows (VS_KEYS' numbers), REFRESH and HOST GAME under them */
@@ -11684,6 +11689,12 @@ static int vs_pwe(const menu_state *m) { return m->vs.pw_edit && vs_rules(m); }
 
 static int vs_visible(const menu_state *m, int b);
 
+/* the host's player menu is open, on a player still there */
+static int vs_pm(const menu_state *m) {
+  const int i = m->vs.pmenu - 1;
+  return i >= 0 && i < m->vs.n && i != m->vs.me && vs_host(m) && m->vs.hosting && !m->vs.area_go && !vs_rules(m);
+}
+
 /* which of the screen's buttons is at (x, y) and on now: its number, -1 none */
 static int vs_hit(const menu_state *m, float x, float y) {
   for (int b = 0; b < VS_BUTTONS; ++b) {
@@ -11697,15 +11708,17 @@ static int vs_hit(const menu_state *m, float x, float y) {
 
 /* whether button b is there and on now */
 static int vs_visible(const menu_state *m, int b) {
-  if (b >= VS_JK) return vs_join(m) && m->vs.state == MENU_VS_OFF && (!m->vs.browse || m->vs.pw_ask);
-  if (vs_pwe(m)) return b >= VS_JK || b == VS_CONNECT || b == VS_HOSTNET;
+  if (b >= VS_PM) return vs_pm(m);
+  if (vs_pm(m)) return 0; /* (the player menu over the lobby: only its buttons) */
+  if (b >= VS_KICK && b < VS_KICK + MENU_VS_PLAYERS) /* (the host's ... on each other player's row, LAN or online) */
+    return m->vs.state == MENU_VS_LOBBY && !m->vs.area_go && vs_host(m) && m->vs.hosting && !vs_rules(m) && b - VS_KICK != m->vs.me && b - VS_KICK < m->vs.n;
+  if (b >= VS_JK && b < VS_PM) return vs_join(m) && m->vs.state == MENU_VS_OFF && (!m->vs.browse || m->vs.pw_ask);
+  if (vs_pwe(m)) return (b >= VS_JK && b < VS_PM) || b == VS_CONNECT || b == VS_HOSTNET;
   if (b >= VS_R_OUT && b <= VS_R_BACK)
     return vs_rules(m) && (b != VS_R_DENSITY || m->vs.traffic_on) && ((b != VS_R_KM && b != VS_R_PASS) || m->vs.kind == MENU_VS_NET);
   if (vs_rules(m)) return 0; /* (the lobby's are under the page) */
   if (m->vs.kind == MENU_VS_NET) { /* the online screens */
     const int lobby = m->vs.state == MENU_VS_LOBBY && !m->vs.area_go;
-    if (b >= VS_KICK && b < VS_KICK + MENU_VS_PLAYERS)
-      return lobby && vs_host(m) && m->vs.hosting && b - VS_KICK != m->vs.me && b - VS_KICK < m->vs.n;
     if (vs_join(m) && m->vs.browse && !m->vs.pw_ask && b < VS_KEYS)
       return m->vs.state == MENU_VS_OFF && m->vs.browse_state == 1 && m->vs.browse_top + b < m->vs.browse_n && b < MENU_VS_LIST;
     if (b == VS_PGUP || b == VS_PGDN)
@@ -11723,7 +11736,7 @@ static int vs_visible(const menu_state *m, int b) {
     default: return 0;
     }
   }
-  if (b == VS_SHOWIP || b == VS_PRACTICE || b == VS_COPY || b == VS_PUBLIC || b == VS_PGUP || b == VS_PGDN || (b >= VS_KICK && b < VS_KICK + MENU_VS_PLAYERS)) return 0;
+  if (b == VS_SHOWIP || b == VS_PRACTICE || b == VS_COPY || b == VS_PUBLIC || b == VS_PGUP || b == VS_PGDN) return 0;
   if (b == VS_RULES) return vs_host(m) && !m->vs.area_go;
   if (b < VS_KEYS && m->vs.state != MENU_VS_OFF) return 0;
   if (b < VS_KEYS && m->vs.kind != MENU_VS_NET && b >= m->vs.n_found) return 0;
@@ -12380,6 +12393,12 @@ static void vs_step(menu_state *m, const menu_in *in) {
   if (m->vs.copied > 0) m->vs.copied--;
   if (m->vs.kick_arm_t > 0 && !--m->vs.kick_arm_t) m->vs.kick_arm = 0;
   if (m->vs.state >= MENU_VS_LOADING) return; /* the race is on its way */
+  if (m->vs.pmenu && !vs_pm(m)) m->vs.pmenu = 0, m->vs.focus = 0; /* (its player gone, or the lobby) */
+  if (vs_pm(m) && in->back) { /* (the player menu's back: its ... again) */
+    snd_menu(SND_CANCEL);
+    m->vs.focus = VS_KICK + m->vs.pmenu, m->vs.pmenu = 0, m->vs.kick_arm = 0;
+    return;
+  }
   if (!vs_rules(m)) m->vs.rules_open = 0; /* (its lobby gone) */
   if (!vs_rules(m)) m->vs.pw_edit = 0;
   if (vs_pwe(m) && in->back) { /* (the password's back: GAME SETTINGS again, no password) */
@@ -12452,7 +12471,7 @@ static void vs_step(menu_state *m, const menu_in *in) {
     snprintf(m->vs.host_pw, sizeof m->vs.host_pw, "%s", b == VS_CONNECT ? m->vs.pw_new : "*");
     m->vs.pw_edit = 0, m->vs.focus = VS_R_PASS + 1;
     snd_menu(SND_SELECT);
-  } else if (b >= VS_JK) { /* the online join screen's keyboard */
+  } else if (b >= VS_JK && b < VS_PM) { /* the online join screen's keyboard */
     int row, col;
     char c;
     vs_jk(b - VS_JK, &row, &col, &c);
@@ -12475,10 +12494,15 @@ static void vs_step(menu_state *m, const menu_in *in) {
   } else if (b == VS_SHOWIP) {
     m->vs.show_ip = !m->vs.show_ip;
     snd_menu(SND_CURSOR);
-  } else if (b >= VS_KICK && b < VS_KICK + MENU_VS_PLAYERS) { /* KICK, then SURE? (pressed again in 3 s): the app sends the player away */
-    const int i = b - VS_KICK;
-    if (m->vs.kick_arm == i + 1) m->vs.kick = i + 1, m->vs.kick_arm = m->vs.kick_arm_t = 0, snd_menu(SND_SELECT);
-    else m->vs.kick_arm = i + 1, m->vs.kick_arm_t = 180, snd_menu(SND_CURSOR);
+  } else if (b >= VS_KICK && b < VS_KICK + MENU_VS_PLAYERS) { /* a player's ...: its menu */
+    m->vs.pmenu = b - VS_KICK + 1, m->vs.kick_arm = 0, m->vs.focus = VS_PM + 1;
+    snd_menu(SND_SELECT);
+  } else if (b >= VS_PM) { /* the player menu: MAKE HOST (the app hands the game on), KICK then SURE? (pressed again in 3 s), CANCEL */
+    const int i = m->vs.pmenu - 1;
+    if (b == VS_PM) m->vs.make_host = i + 1, m->vs.pmenu = 0, m->vs.focus = 0, snd_menu(SND_SELECT);
+    else if (b == VS_PM + 1 && m->vs.kick_arm == i + 1) m->vs.kick = i + 1, m->vs.kick_arm = m->vs.kick_arm_t = 0, m->vs.pmenu = 0, m->vs.focus = 0, snd_menu(SND_SELECT);
+    else if (b == VS_PM + 1) m->vs.kick_arm = i + 1, m->vs.kick_arm_t = 180, snd_menu(SND_CURSOR);
+    else m->vs.focus = VS_KICK + i + 1, m->vs.pmenu = 0, m->vs.kick_arm = 0, snd_menu(SND_CANCEL);
   } else if (b == VS_PUBLIC) { /* listed in the server browser, or not (app.c) */
     m->vs.public_game = !m->vs.public_game;
     snd_menu(SND_CURSOR);
@@ -12775,6 +12799,27 @@ static void draw_vs_pw(const menu_state *m, int clock, float screen_w, float scr
 
 /* the online lobby (vs_online): the room code and the address (SHOW), GAME SETTINGS or AUTO READY, GARAGE, STOP HOSTING or LEAVE LOBBY; the players, the
  * race's distance and traffic, START or READY, PRACTICE. Inside the UI's begin and end. */
+/* a lobby row's right end (LAN and online): the player's tag, its round trip to the host left of it (green, yellow, red; none on the host's row), and
+ * the host's ... (the player's menu: MAKE HOST, KICK) */
+static void vs_row_end(const menu_state *m, int i, float y, const char *tag, float tr, float tg, float tb) {
+  const int dots = vs_visible(m, VS_KICK + i) || (vs_pm(m) && i != m->vs.me); /* (the menu open: still drawn, under it) */
+  const float tag_x = VS_RIGHT + VS_RIGHT_W - (dots ? 62 : 12) - hud_ui_text_width(tag, 2.5f);
+  hud_ui_text(tag, tag_x, y + 19, 2.5f, tr, tg, tb, 1);
+  if (m->vs.ping_of[i] && i != m->vs.host && !m->vs.racing[i]) {
+    char pg[16];
+    const int ms = (m->vs.ping_of[i] - 1) * 10;
+    snprintf(pg, sizeof pg, m->vs.ping_of[i] == 255 ? "%d+ MS" : "%d MS", ms);
+    const float pr = ms < 80 ? 0.5f : 1.0f, pgc = ms < 150 ? 1.0f : 0.45f, pb = ms < 80 ? 0.5f : 0.35f;
+    hud_ui_text(pg, tag_x - 16 - hud_ui_text_width(pg, 2.0f), y + 21, 2.0f, pr, pgc, pb, 0.95f);
+  }
+  if (dots) {
+    float r[4];
+    vs_button(m, VS_KICK + i, r);
+    hud_ui_button(r[0], r[1], r[2], r[3], vs_lit(m, VS_KICK + i) || m->vs.pmenu == i + 1);
+    for (int d = -1; d <= 1; ++d) hud_ui_rrect(r[0] + 0.5f * r[2] + 10.0f * (float)d - 3.0f, r[1] + 0.5f * r[3] - 3.0f, 6, 6, 3, 1, 1, 1, 0.95f);
+  }
+}
+
 static void draw_vs_net(const menu_state *m, int clock) {
   const float O[3] = { 1.0f, 0.55f, 0.1f }; /* the arcade's orange */
   float r[4];
@@ -12857,13 +12902,7 @@ static void draw_vs_net(const menu_state *m, int clock) {
     const char *tag = m->vs.racing[i] ? "RACING" : practicing ? "PRACTICING" : i == m->vs.host ? "HOST" : is_ready ? "READY" : "NOT READY";
     const float tr = m->vs.racing[i] ? 1.0f : practicing ? 0.45f : is_ready ? 0.5f : 1.0f, tg = m->vs.racing[i] ? 0.5f : practicing ? 0.8f : is_ready ? 1.0f : 0.75f,
                 tb = practicing ? 1.0f : 0.4f;
-    const int kick = vs_visible(m, VS_KICK + i);
-    hud_ui_text(tag, VS_RIGHT + VS_RIGHT_W - (kick ? 112 : 12) - hud_ui_text_width(tag, 2.5f), y + 19, 2.5f, tr, tg, tb, 1);
-    if (kick) {
-      vs_button(m, VS_KICK + i, r);
-      hud_ui_button(r[0], r[1], r[2], r[3], vs_lit(m, VS_KICK + i));
-      vs_centred(m->vs.kick_arm == i + 1 ? "SURE?" : "KICK", r, 2.2f, 1, m->vs.kick_arm == i + 1 ? 0.6f : 1, m->vs.kick_arm == i + 1 ? 0.3f : 1, 0.95f);
-    }
+    vs_row_end(m, i, y, tag, tr, tg, tb);
   }
   /* the race: the host's distance and traffic (GAME SETTINGS) */
   if (m->vs.state == MENU_VS_LOBBY) {
@@ -13031,8 +13070,7 @@ static void draw_vs(const menu_state *m, int clock, int bars, float screen_w, fl
     hud_ui_text(m->vs.car[i], VS_RIGHT + 60, y + 35, 2.0f, 0.8f, 0.85f, 0.95f, 0.9f);
     int is_ready = i == m->vs.host || (i == m->vs.me ? m->vs.ready : m->vs.ready_of[i]);
     const char *tag = m->vs.racing[i] ? "RACING" : i == m->vs.host ? "HOST" : is_ready ? "READY" : "NOT READY";
-    hud_ui_text(tag, VS_RIGHT + VS_RIGHT_W - 12 - hud_ui_text_width(tag, 2.5f), y + 19, 2.5f,
-                m->vs.racing[i] ? 1.0f : is_ready ? 0.5f : 1.0f, m->vs.racing[i] ? 0.5f : is_ready ? 1.0f : 0.75f, m->vs.racing[i] || !is_ready ? 0.4f : 0.4f, 1);
+    vs_row_end(m, i, y, tag, m->vs.racing[i] ? 1.0f : is_ready ? 0.5f : 1.0f, m->vs.racing[i] ? 0.5f : is_ready ? 1.0f : 0.75f, 0.4f);
   }
   /* the race: the host chooses */
   int host = vs_host(m);
@@ -13092,6 +13130,22 @@ vs_names:
       anm_draw_part(sp, src, dst, 1);
       x += VS_GLYPH_W * k;
     }
+  }
+  if (vs_pm(m)) { /* the host's player menu, over the lobby */
+    const int i = m->vs.pmenu - 1;
+    hud_ui_begin(screen_w, screen_h);
+    hud_ui_rect(0, 0, 1024, 768, 0, 0, 0, 0.45f);
+    hud_ui_rrect(312, 236, 400, 256, 10, 0.12f, 0.12f, 0.13f, 0.94f);
+    hud_ui_text(m->vs.name[i], 0.5f * (1024.0f - hud_ui_text_width(m->vs.name[i], 3.6f)), 256, 3.6f, 1, 1, 1, 1);
+    hud_ui_text(m->vs.car[i], 0.5f * (1024.0f - hud_ui_text_width(m->vs.car[i], 2.0f)), 290, 2.0f, 0.8f, 0.85f, 0.95f, 0.9f);
+    const int armed = m->vs.kick_arm == i + 1;
+    const char *B[3] = { "MAKE HOST", armed ? "SURE? KICK" : "KICK", "CANCEL" };
+    for (int k = 0; k < 3; ++k) {
+      vs_button(m, VS_PM + k, r);
+      hud_ui_button(r[0], r[1], r[2], r[3], vs_lit(m, VS_PM + k));
+      vs_centred(B[k], r, 3.0f, 1, k == 1 && armed ? 0.6f : 1, k == 1 && armed ? 0.3f : 1, 0.95f);
+    }
+    hud_ui_end();
   }
   hud_draw_menu_keys(screen_w, screen_h, m->key_held, 0, 1);
   anm_fill(0, 0, 0, 1.0f - fade);

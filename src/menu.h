@@ -583,6 +583,7 @@ typedef struct {
     unsigned char mismatch[MENU_VS_PLAYERS]; /* a player on another build (app.c VS_BUILD): no start with one */
     int ready, auto_ready;  /* this player is ready for the next round (a click each round; the host's START waits for every other player), and clicks it by itself (AUTO READY, saved) */
     unsigned char ready_of[MENU_VS_PLAYERS]; /* each player's, from its status */
+    unsigned char ping_of[MENU_VS_PLAYERS]; /* each player's round trip to the host, from its profile: 1 + ms / 10, 0 not known */
     int rules_open; /* the host's GAME SETTINGS page is over the lobby (vs_rules) */
     int timer_on, traffic_on, density; /* its rows beside all_out, saved; the host's go to all: the versus' own TIME LIMIT, the traffic, how much (car.h CAR_DENSITY_*) */
     int free; /* FREE DRIVE (hidden, experimental): this machine's own versus game, started at once, 99 km (app.c vs_menu) */
@@ -631,6 +632,8 @@ typedef struct {
     int pw_caret, pw_sel_a, pw_drag;
     int kick_arm, kick_arm_t; /* the place whose KICK reads SURE? (1 + it), for these frames */
     int kick;          /* the screen's ask: kick place kick - 1 (the app clears it) */
+    int pmenu;         /* the host's player menu (the ... on a player's row: MAKE HOST, KICK) open on place pmenu - 1 */
+    int make_host;     /* the screen's ask: hand the game to place make_host - 1, staying as a player (the app clears it) */
     /* the area vote (MENU_VS_AREA, the arcade's clseqJoCourseSelectThread): the app opens it
      * (area_go) when the host's START opens the vote, fills in the others' cards from their
      * status (menu_vs_status) and the host's result (area_final); the screen keeps this

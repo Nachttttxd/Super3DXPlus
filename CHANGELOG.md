@@ -9,6 +9,10 @@ What Super3DX+ adds or changes compared with [Re3DX+](NOTICE.md). Longer explana
 - **Versus: the game goes on when the host leaves.** STOP HOSTING with other players in the lobby hands the game to the player who joined
   first: their game opens a new lobby with the same settings and password, and everyone else moves to it on their own. If that player does not
   answer in 10 seconds, the next one is asked.
+- **Versus: a menu on each player** (the host's "..." on their row) with MAKE HOST and KICK. MAKE HOST hands the game to that player (say, the
+  one with the best connection) and you stay in it as a player.
+- **Versus: live ping in the lobby.** Each player's round trip to the host shows on their row, green, yellow or red. It travels in the game's own
+  packets, so it adds no server requests.
 - **Versus: type your own lobby password.** GAME SETTINGS > PASSWORD opens a keyboard: type one and press SET, or press RANDOM for a made-up
   one as before.
 - **Versus: broken rival packets are ignored.** A packet with a position that is not a number, or that moves a car more than 4 metres in one
@@ -18,6 +22,12 @@ What Super3DX+ adds or changes compared with [Re3DX+](NOTICE.md). Longer explana
 - **Time attack: your online place after a new best**, during the race: "NEW BEST: 12TH OF 80 ONLINE, 3RD OF 9 IN THIS CAR".
 - **Online: delete your own runs.** NETWORK OPTIONS > ONLINE SERVICES SETTINGS > DELETE MY ONLINE RUNS removes the card's ghosts, crowns and
   time attack times from the server (press twice). Only the card you are using; your saves stay.
+- **Bring your arcade card over.** `card-import.bat` / `./card-import.sh` reads YACardEmu's 3DX+ card files, shows what is on them, and makes a
+  new save with the car or adds it to one of yours: the car, colour and name, class and title, story progress and wins in a row, the story tune,
+  dress-up level and parts worn (aero, wheels, bonnet, wing, mirror, neon, sticker), special colours, Maxi Coins and ghost battles won, versus
+  stars, the 10 out run medals, mileage and the time attack bests. It tells you when the garage is full, and backs up what it changes.
+- **No stray countdown tick at a story cutscene's start (issue 144).** The last seconds' tick sounded once as a story race's cutscene began
+  (its clock not set yet reads 0). It now sounds only as the clock counts down a second.
 - **No network, no online rows.** Without a network connection, the online services rows are hidden and the online modes work as off. They
   come back within a few seconds of the network returning.
 

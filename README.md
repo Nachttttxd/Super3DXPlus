@@ -65,6 +65,10 @@ The Android app's icon is a plain placeholder. For your own, put a picture named
 
 Add `--full` to the setup (`python build.py wizard --full`) to force a complete rebuild if you ever want one.
 
+**Bringing your arcade card over (YACardEmu)**
+
+Double-click **`card-import.bat`** (or run `./card-import.sh`) after the setup. Pick your YACardEmu folder (or card files): it reads each card, checks it is a genuine, undamaged 3DX+ card, and shows what is on it (car, name, class, story, tune, dress-up, Maxi Coins, versus stars, 10 out run, time attack). Then it makes a new save with the car, or adds it to one of your saves if its garage has room. Close the game first; the files it changes are copied to `save/cardimport-backup-<date>/` before it touches them. It reads the card's keys from your own game's `main`, so nothing from the arcade is in it. For a save on the Pi or a phone, copy the save folder over, pick it with **Other save folder...**, and copy it back.
+
 **If something goes wrong:** the setup stops with a plain-language explanation of what probably happened and what to do, and saves a full log in `build/logs/` (named `setup-<date>.txt`). If you are stuck, open an issue and attach that file. `docs/BUILDING.md` has a list of common problems and their fixes.
 
 **Prefer to do it by hand, or build for something else?** `docs/BUILDING.md` has the complete manual steps for Windows and Linux (no installer), the individual build commands, and the Raspberry Pi and Android builds (also `docs/PI.md`). Controls and remapping are in `docs/INPUT.md`. To build both the Japan and Export versions, run the setup again and pick the other game folder.
