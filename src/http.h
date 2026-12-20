@@ -21,6 +21,13 @@ int http_start_auth(int slot, const char *url, const char *auth, const char *cty
 /* the slot's request: 0 still going, 1 answered (*status the HTTP status, *body and *len its body, good until the slot's next start), -1 no answer
  * (no connection, timed out, no client), 2 nothing asked */
 int http_poll(int slot, int *status, const char **body, size_t *len);
+/* why the slot's request got no answer (http_poll -1; issue 147): HTTP_WHY_*, and a few words for it, for the log and the screens */
+enum { HTTP_WHY_NONE, HTTP_WHY_NAME, HTTP_WHY_CONNECT, HTTP_WHY_TIMEOUT, HTTP_WHY_SECURE, HTTP_WHY_DROPPED, HTTP_WHY_OTHER };
+int http_why(int slot);
+const char *http_why_text(int why); /* (at most 20 characters) */
+/* the reason the last request that got no answer had (HTTP_WHY_NONE once one is answered again), for the screens that only know "no answer";
+ * each new reason is also written to the log once, with the client's own error number */
+int http_last_why(void);
 /* the game's build (the versus protocol, app.c VS_BUILD), sent with every request as X-S3DX-Build: the server turns away the ones it is too old for */
 void http_set_build(int build);
 /* a server's answer since the last call that said it is off (its panic switch: HTTP_GATE_DISABLED) or this game too old for it (HTTP_GATE_OUTDATED,

@@ -298,6 +298,9 @@ static void gb_rival(menu_state *m, const ghost *g, int rematch) {
   int from = m->gb.step;
   m->gb.who = *g;
   m->gb.rematch = rematch;
+  /* (issue 138: a crash right after this; the log says which ghost it was) */
+  fprintf(stderr, "ghost menu: rival picked: source %d area %d ramp %d route %d, maker %d car %d colour %d, power %d handling %d, dress %d aero %d wing %d wheel %d neon %d, run %u bytes%s\n",
+          g->source, g->area, g->ramp, g->route, g->maker, g->car, g->color, g->power, g->handling, g->dress, g->aero, g->wing, g->wheel, g->neon, g->run_len, rematch ? ", rematch" : "");
   m->gb.tutorial = 0;
   if (from != GB_AREA) m->gb.list_sel = m->sel;
   gb_go(m, GB_DECIDE, 0);

@@ -170,6 +170,13 @@ static int j_num(const char *p, const char *e, const char *key, double *out) {
     }
   return 0;
 }
+/* the server got no answer: why, when the client knows (issue 147) */
+static void unreachable(char *why, size_t n) {
+  const int w = http_last_why();
+  if (w) snprintf(why, n, "CANNOT REACH THE SERVER: %s", http_why_text(w));
+  else snprintf(why, n, "THE ONLINE SERVER CANNOT BE REACHED");
+}
+
 static int ip_ok(const char *ip) {
   unsigned char a[4];
   return inet_pton(AF_INET, ip, a) == 1;
@@ -237,7 +244,7 @@ int punch_poll(double now, punch_answer *a) {
       const int joining = P.join_due || P.relay_due, relay = P.relay_due;
       P.join_due = P.relay_due = 0, P.host_due = 0, P.host_sent = now, P.poll_at = now + 10;
       if (joining) {
-        snprintf(a->why, sizeof a->why, "THE ONLINE SERVER CANNOT BE REACHED");
+        unreachable(a->why, sizeof a->why);
         return relay ? PUNCH_NO_RELAY : PUNCH_NO_HOST;
       }
     }
@@ -282,7 +289,8 @@ int punch_poll(double now, punch_answer *a) {
       else a->lan[0] = 0;
       return PUNCH_HOST_ADDR;
     }
-    snprintf(a->why, sizeof a->why, r != 1 ? "THE ONLINE SERVER CANNOT BE REACHED" : st == 404 ? "THE SERVER DOES NOT KNOW THAT GAME" : "THE SERVER SAID NO (%d)", st);
+    if (r != 1) unreachable(a->why, sizeof a->why);
+    else snprintf(a->why, sizeof a->why, st == 404 ? "THE SERVER DOES NOT KNOW THAT GAME" : "THE SERVER SAID NO (%d)", st);
     return PUNCH_NO_HOST;
   }
   /* RELAY */
@@ -294,7 +302,7 @@ int punch_poll(double now, punch_answer *a) {
   }
   char err[40] = "";
   if (r == 1 && body) j_str(body, e, "error", err, sizeof err);
-  if (r != 1) snprintf(a->why, sizeof a->why, "THE ONLINE SERVER CANNOT BE REACHED");
+  if (r != 1) unreachable(a->why, sizeof a->why);
   else if (st == 503) snprintf(a->why, sizeof a->why, "THE RELAY IS OFF ON THIS SERVER");
   else if (st == 429) snprintf(a->why, sizeof a->why, "RELAY LIMIT REACHED FOR TODAY");
   else snprintf(a->why, sizeof a->why, "NO RELAY (%d%s%s)", st, err[0] ? ": " : "", err);

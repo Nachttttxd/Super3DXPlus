@@ -109,7 +109,7 @@ static int j_num(const char *p, const char *e, const char *key, int *out) {
 static void say_failed(char why[48], int r, int st, const char *body) {
   char err[40] = "";
   if (r == 1 && body) j_str(body, body + strlen(body), "error", err, sizeof err);
-  if (r != 1) snprintf(why, 48, "THE SERVER CANNOT BE REACHED");
+  if (r != 1) snprintf(why, 48, http_last_why() ? "CANNOT REACH THE SERVER: %s" : "THE SERVER CANNOT BE REACHED", http_why_text(http_last_why())); /* (issue 147) */
   else if (st == 404) snprintf(why, 48, "THAT GAME HAS CLOSED");
   else if (st == 409) snprintf(why, 48, "THAT GAME IS FULL");
   else if (st == 426) snprintf(why, 48, "UPDATE THE GAME TO USE THE SERVER BROWSER");

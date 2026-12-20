@@ -18,9 +18,11 @@ typedef struct {
   unsigned char *out;
   size_t out_len, out_cap;
   int orphan; /* the slot let go of it: the thread frees it */
+  int why, code; /* no answer: why (HTTP_WHY_*) and the client's own error number, for the log */
   int gated;  /* its answer looked at for the server's gate (http_gate) */
 } req;
 static int build_hdr, gate_kind, gate_need, off_bits; /* (http_set_build; http_gate; http_off) */
+static int last_why, logged_why, logged_code; /* (http_last_why; the reason the log has last) */
 
 static void out_add(req *r, const void *p, size_t n) {
   if (r->out_len + n > HTTP_MAX) n = HTTP_MAX - r->out_len;
@@ -86,6 +88,17 @@ static int client_load(void) {
   return W.ok;
 }
 
+/* WinHTTP's error numbers (winhttp.h ERROR_WINHTTP_*) as a reason */
+static void win_why(req *r, DWORD e) {
+  r->code = (int)e;
+  r->why = e == 12007 ? HTTP_WHY_NAME                                                     /* NAME_NOT_RESOLVED */
+           : e == 12029 ? HTTP_WHY_CONNECT                                                /* CANNOT_CONNECT */
+           : e == 12002 ? HTTP_WHY_TIMEOUT                                                /* TIMEOUT */
+           : e == 12175 || e == 12157 || e == 12045 || e == 12037 || e == 12038 || e == 12044 || e == 12169 ? HTTP_WHY_SECURE /* SECURE_FAILURE, SECURE_CHANNEL_ERROR, the certificate's */
+           : e == 12030 || e == 12152 ? HTTP_WHY_DROPPED                                  /* CONNECTION_ERROR, INVALID_SERVER_RESPONSE */
+                                      : HTTP_WHY_OTHER;
+}
+
 static void run(req *r) {
   wchar_t url[1024], host[256], path[1024];
   MultiByteToWideChar(CP_UTF8, 0, r->url, -1, url, 1024);
@@ -96,10 +109,14 @@ static void run(req *r) {
   u.lpszUrlPath = path, u.dwUrlPathLength = 1024;
   u.dwSchemeLength = (DWORD)-1, u.dwExtraInfoLength = (DWORD)-1;
   r->state = -1;
+  r->why = HTTP_WHY_OTHER;
   if (!W.CrackUrl(url, 0, 0, &u)) return;
   if (u.lpszExtraInfo && u.dwExtraInfoLength) wcsncat(path, u.lpszExtraInfo, u.dwExtraInfoLength); /* (the query) */
   HINTERNET c = W.Connect(W.session, host, u.nPort, 0);
-  if (!c) return;
+  if (!c) {
+    win_why(r, GetLastError());
+    return;
+  }
   HINTERNET q = W.OpenRequest(c, r->body ? L"POST" : L"GET", path, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                               u.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0);
   if (q) {
@@ -129,7 +146,10 @@ static void run(req *r) {
       DWORD got = 0;
       int fine = 1;
       while ((fine = W.ReadData(q, buf, sizeof buf, &got)) && got) out_add(r, buf, got);
-      if (fine) r->status = (int)st, r->state = 1;
+      if (fine) r->status = (int)st, r->state = 1, r->why = HTTP_WHY_NONE;
+      else win_why(r, GetLastError());
+    } else {
+      win_why(r, GetLastError());
     }
     W.CloseHandle(q);
   }
@@ -164,6 +184,7 @@ void http_android_vm(void *vm, void *env, void *cls) {
 static int client_load(void) { return J.vm && J.cls && J.fn; }
 static void run(req *r) {
   r->state = -1;
+  r->why = HTTP_WHY_OTHER;
   JNIEnv *e = NULL;
   if (!client_load() || (*J.vm)->AttachCurrentThread(J.vm, &e, NULL) != JNI_OK || !e) return;
   if ((*e)->PushLocalFrame(e, 8) == 0) {
@@ -179,7 +200,12 @@ static void run(req *r) {
       const jsize n = (*e)->GetArrayLength(e, out);
       jbyte *b = n > 0 ? (*e)->GetByteArrayElements(e, out, NULL) : NULL;
       if (b) out_add(r, b, (size_t)n), (*e)->ReleaseByteArrayElements(e, out, b, JNI_ABORT);
-      r->status = (int)s, r->state = 1;
+      r->status = (int)s, r->state = 1, r->why = HTTP_WHY_NONE;
+    } else if (st) { /* (MainActivity.httpRequest: minus the reason, by the exception it caught) */
+      jint s = 0;
+      (*e)->GetIntArrayRegion(e, st, 0, 1, &s);
+      r->code = (int)s;
+      r->why = s < 0 && -s <= HTTP_WHY_OTHER ? (int)-s : HTTP_WHY_OTHER;
     }
     (*e)->PopLocalFrame(e, NULL);
   }
@@ -241,6 +267,7 @@ static size_t on_data(char *p, size_t s, size_t n, void *u) {
 
 static void run(req *r) {
   r->state = -1;
+  r->why = HTTP_WHY_OTHER;
   void *e = C.init();
   if (!e) return;
   void *hdr = NULL;
@@ -271,10 +298,16 @@ static void run(req *r) {
     hdr = C.slist_append(hdr, h);
   }
   if (hdr) C.setopt(e, C_HTTPHEADER, hdr);
-  if (C.perform(e) == 0) {
+  const int rc = C.perform(e);
+  if (rc == 0) {
     long st = 0;
     C.getinfo(e, C_RESPONSE_CODE, &st);
-    r->status = (int)st, r->state = 1;
+    r->status = (int)st, r->state = 1, r->why = HTTP_WHY_NONE;
+  } else { /* (CURLcode: 6 the name, 7 the connection, 28 timed out, 35 51 58 59 60 66 77 83 90 91 the secure connection's, 52 55 56 dropped) */
+    r->code = rc;
+    r->why = rc == 6 ? HTTP_WHY_NAME : rc == 7 ? HTTP_WHY_CONNECT : rc == 28 ? HTTP_WHY_TIMEOUT
+             : rc == 35 || rc == 51 || rc == 58 || rc == 59 || rc == 60 || rc == 66 || rc == 77 || rc == 83 || rc == 90 || rc == 91 ? HTTP_WHY_SECURE
+             : rc == 52 || rc == 55 || rc == 56 ? HTTP_WHY_DROPPED : HTTP_WHY_OTHER;
   }
   if (hdr) C.slist_free_all(hdr);
   C.cleanup(e);
@@ -297,9 +330,18 @@ THREAD_FN {
   run(&done); /* (on a copy: the slot only sees the answer when it is whole) */
   LOCK();
   r->status = done.status, r->out = done.out, r->out_len = done.out_len, r->out_cap = done.out_cap;
-  r->state = done.state;
+  r->state = done.state, r->why = done.why, r->code = done.code;
+  last_why = done.state < 0 ? done.why : HTTP_WHY_NONE;
+  const int say = done.state < 0 && (done.why != logged_why || done.code != logged_code);
+  if (say) logged_why = done.why, logged_code = done.code;
+  else if (done.state > 0) logged_why = logged_code = 0;
   const int orphan = r->orphan;
   UNLOCK();
+  if (say) { /* (the host only: no path, no query) */
+    const char *h = strstr(done.url ? done.url : "", "://");
+    h = h ? h + 3 : "?";
+    fprintf(stderr, "online: no answer from %.*s: %s (error %d)\n", (int)strcspn(h, "/:?"), h, http_why_text(done.why), done.code);
+  }
   if (orphan) req_free(r);
   THREAD_END;
 }
@@ -356,6 +398,33 @@ int http_start_auth(int slot, const char *url, const char *auth, const char *cty
   }
   if (thread_start(r) != 0) r->state = -1;
   return 0;
+}
+
+const char *http_why_text(int why) {
+  switch (why) {
+  case HTTP_WHY_NAME: return "NAME NOT FOUND (DNS)";
+  case HTTP_WHY_CONNECT: return "CONNECTION BLOCKED";
+  case HTTP_WHY_TIMEOUT: return "TIMED OUT";
+  case HTTP_WHY_SECURE: return "SECURE LINK FAILED";
+  case HTTP_WHY_DROPPED: return "CONNECTION CUT";
+  case HTTP_WHY_OTHER: return "NO CONNECTION";
+  default: return "";
+  }
+}
+
+int http_last_why(void) {
+  LOCK();
+  const int w = last_why;
+  UNLOCK();
+  return w;
+}
+
+int http_why(int slot) {
+  if (slot < 0 || slot >= HTTP_SLOTS || !Slot[slot]) return HTTP_WHY_NONE;
+  LOCK();
+  const int w = Slot[slot]->state < 0 ? Slot[slot]->why : HTTP_WHY_NONE;
+  UNLOCK();
+  return w;
 }
 
 int http_poll(int slot, int *status, const char **body, size_t *len) {

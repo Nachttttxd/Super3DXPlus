@@ -8191,7 +8191,11 @@ static void app_frame_body(float dt) {
       if (warp == -2) warp = getenv("MT3DX_WARPTEST") ? atoi(getenv("MT3DX_WARPTEST")) : -1;
       if (warp > 0 && G.race_frames == warp && i == 0) fprintf(stderr, "warp test: car_reset at frame %d\n", warp), car_reset(&G.car);
     }
-    car_autopilot(G.paused && G.vs_race); /* (a versus runs on under its pause menu: the pilot drives it) */
+    { /* (a versus runs on under its pause menu: the pilot drives it; test: MT3DX_AUTOPILOT=1 it drives every race, for screenshots along a course) */
+      static int autop_test = -1;
+      if (autop_test < 0) autop_test = getenv("MT3DX_AUTOPILOT") && atoi(getenv("MT3DX_AUTOPILOT")) != 0;
+      car_autopilot((G.paused && G.vs_race) || (autop_test && G.race_frames > 0));
+    }
     car_update(&G.car, &in);
     pend_up = pend_down = pend_gear = 0;
     haptic_set_levels(G.menu.rum);
