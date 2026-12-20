@@ -16,7 +16,8 @@ enum { BM_LEFT, BM_RIGHT, BM_UP, BM_DOWN, BM_OK, BM_BACK, BM_VIEW, BM_COUNT };
 enum { BR_LEFT, BR_RIGHT, BR_GAS, BR_BRAKE, BR_SHIFT_UP, BR_SHIFT_DOWN, BR_CAMERA, BR_TRANS, BR_PAUSE,
        /* the six positions of an H shifter (the GEARS list): the press puts the lever in that gear at once, beside shift up and down */
        BR_GEAR_1, BR_GEAR_2, BR_GEAR_3, BR_GEAR_4, BR_GEAR_5, BR_GEAR_6,
-       BR_FLASH /* the interrupt switch's second job in a versus race: the headlights flash */, BR_COUNT }; /* (the file's numbers keep the removed reset car's place: BR_RESET_FILE) */
+       BR_FLASH /* the interrupt switch's second job in a versus race: the headlights flash */,
+       BR_QUIT /* QUIT GAME: pressed twice in two seconds the game closes, in the menus and the race alike (by default F10; Esc pauses) */, BR_COUNT }; /* (the file's numbers keep the removed reset car's place: BR_RESET_FILE) */
 #define BR_RESET_FILE 7
 
 /* pad inputs: buttons, the left stick's four directions and the two triggers (as buttons, past a threshold) */
@@ -59,6 +60,10 @@ const char *bind_name(const bind_slot *s);
 void bind_set_key_namer(const char *(*namer)(int code));
 void bind_load(const char *dir);
 void bind_save(const char *dir);
+/* A layout of its own (the bindings screen's LAYOUTS: save_dir/bindlayout<n>), in the bindings file's form: 1 done. A load replaces the
+ * bindings and the axes (unsaved until the options are) and leaves them as they are when the file is no layout. */
+int bind_save_path(const char *path);
+int bind_load_path(const char *path);
 /* whether the bindings changed since they were loaded or last saved */
 int bind_dirty(void);
 

@@ -1,0 +1,15 @@
+{
+  "name": "super3dx-online-server",
+  "private": true,
+  "type": "module",
+  "description": "The Super3DX+ online services server (time attack rankings, Ghost VS battles, the lobby browser) for Cloudflare Workers",
+  "scripts": {
+    "dev": "wrangler dev",
+    "db:local": "wrangler d1 execute DB --local --file=schema.sql",
+    "db:remote": "wrangler d1 execute DB --remote --file=schema.sql",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}

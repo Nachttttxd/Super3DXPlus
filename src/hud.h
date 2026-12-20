@@ -116,6 +116,10 @@ int hud_sign_blinks(int sign);
 void hud_set_records(float record, float yours);
 /* A story race: the time attack's records and course name are left out. */
 void hud_set_story(int story);
+/* A ghost battle (EGameMode 8): clStandardConsole's TOTAL TIME (cons_g_totaltime_tg) and the "Refusing challengers" pill, as the arcade's */
+void hud_set_tg(int on);
+/* the car's turbo kit (a power tune of 1 or more): the boost dial of a car with no turbo from the factory (issue 129) */
+void hud_set_turbo(int on);
 /* A story race's rivals by their place (RIVALDB's slot): ECharacter and whether they get a box
  * (src/storyinfo.h's STORYINFO_SHOWN), n of them; sel the story select (the marks over the
  * cars: nsMenuCheck::checkSrotyIrregularRival) */
@@ -133,6 +137,7 @@ void hud_set_ten(int level);
 typedef struct {
   short name[5];
   int title, plate, hp, grade, power, handling, steps, seat;
+  int crown; /* a ghost battle's rival holds this area's crown: 1 + the area (src/ghost.h), over its mark */
 } hud_vs_box;
 void hud_set_vs(const hud_vs_box *box, int n);
 /* FREE DRIVE (a versus of this machine alone): the route choice shown without the boxes */

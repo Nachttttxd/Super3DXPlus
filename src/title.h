@@ -10,7 +10,7 @@
 #include "car.h"
 
 /* _TitleData_ +0: the mode's rules GetTitleList runs */
-enum { TITLE_STORY = 4, TITLE_VS = 5, TITLE_TA = 6, TITLE_TEN = 7 };
+enum { TITLE_STORY = 4, TITLE_VS = 5, TITLE_TA = 6, TITLE_TEN = 7, TITLE_GHOST = 8 };
 #define TITLE_FIRST 1 /* 湾岸の新人 */
 #define TITLE_TA_SLOTS 15 /* clEffTaCourseType's, by stage - 363 */
 
@@ -55,6 +55,8 @@ int title_judge(const title_play *p, int current, int out[3]);
 int title_glyphs(int id, const unsigned short **glyphs);
 /* whether glyph g takes a font's half width (the ASCII ones) rather than its full */
 int title_glyph_half(int g);
+/* a character's place in TITLEDB_CHAR, -1 if no title has it */
+int title_glyph_of(unsigned ch);
 /* whether glyph g is the "/" the English titles break their lines at */
 int title_glyph_slash(int g);
 /* a model's ids, -1 for none; the models of a car's colours */

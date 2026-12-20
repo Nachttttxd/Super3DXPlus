@@ -75,6 +75,12 @@ void app_pc_api_set(int api); /* the GRAPHICS API set and saved (the player's fa
 void app_pc_pref(const char *dir, int out[3]);
 int app_pc_pace(void);
 int app_pc_log(void);
+/* DISPLAY's VSYNC off (1), FPS LIMIT (frames a second, 0 none) and AUDIO LATENCY (frames a sound buffer; read when the sound opens) */
+int app_vsync_off(void);
+int app_fps_cap(void);
+int app_audio_frames(void);
+/* the versus protocol (VS_BUILD): the build the online servers let in or turn away */
+int app_vs_build(void);
 /* the Windows player's network options rows (ALLOW THROUGH FIREWALL, OPEN LOG FOLDER): app_firewall_row(1) gives the screen them */
 void app_firewall_row(int on);
 /* 1 while the race on screen is drawn with smooth motion (the picture blended between the physics' steps: a display that is not 60 Hz, a versus): the
@@ -87,14 +93,29 @@ void app_display_hz(float hz);
 void app_force_smooth(int on);
 /* Android's 60 FPS LOCK (graphics screen): app_frame_lock_row(1) gives it the row; app_frame_lock() is 1 while it is on, the platform's to ask the system for a 60 Hz screen */
 void app_frame_lock_row(int on);
+/* Android's SCREEN RESOLUTION (DISPLAY, issue 127): app_out_row(1) gives it the row; app_out_pct() the share of the panel the window's buffers are, 100 its own */
+void app_out_row(int on);
+int app_out_pct(void);
 int app_frame_lock(void);
 /* the refresh rate (Hz) the Android player asks the system to run the screen at for its window: 60 (the lock), 120 (smooth motion on), 0 (left to the system) */
 int app_frame_pref(void);
 /* the network options screen: the action it asks of the platform, once (1 allow through the firewall, 2 open the log folder, 3 the diagnostics text to the clipboard), and that text */
-int app_net_act(void);
+int app_net_act(void); /* (4: app_clip_text to the clipboard; 5: the clipboard's text to app_paste) */
 const char *app_net_diag(void);
+const char *app_clip_text(void);
+void app_paste(const char *text);
+/* the platform has a clipboard (the online screens' COPY and paste) */
+void app_clipboard_row(int on);
+/* a right click (1024 x 768): 1 taken (a paste on the join screen's field), 0 the menus' back */
+int app_right_click(float x, float y);
 /* the save folder (the log's) */
 const char *app_save_folder(void);
+/* the save data screen's exports folder (net_act 7 opens it) */
+const char *app_exports_folder(void);
+/* the platform's part of SAVE DATA (Android): an export copied where the player sees it (Downloads), and the system's file picker for an import,
+ * which copies the file into the exports folder and calls app_savedata_picked with its name (any thread; "" none picked) */
+void app_savedata_hooks(void (*copy_out)(const char *path), void (*pick)(const char *exports_dir));
+void app_savedata_picked(const char *name);
 /* the BLACK LEVEL option (0 off .. 10): the PC player pulls the picture's blacks down by it (a display or driver that lifts them) */
 int app_black_level(void);
 /* the controller rumble now, 0..1 each: the heavy motor and the light (zero outside a running race; haptic.h) */
@@ -114,6 +135,9 @@ void app_press_start(void);
 int app_screen(void);
 /* EXIT on the main menu: the player closes (the console it runs on, started by systemd, shuts down) */
 int app_exit_requested(void);
+int app_exit_for_import(void); /* (the close is SAVE DATA's, for an import: no power-off on the Pi) */
+/* the card's token for the online server in use (src/cardkey.h): the key made and saved the first time; 0 none */
+int app_card_token(int card, char out[65]);
 /* the app's end: a versus game (or race) it is in is left, the others told */
 void app_vs_leave(void);
 /* The attract movie to show now (0 atruct, 1 playdemo, 2 tutorial; see main.m), or -1. */

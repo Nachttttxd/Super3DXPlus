@@ -31,6 +31,7 @@
 
 #include "app.h"
 #include "netdiag.h"
+#include "savedata.h"
 #include "bind.h"
 #include "bgm.h"
 #include "gl.h"
@@ -221,7 +222,7 @@ static void audio_open(void) {
   want.freq = SND_RATE;
   want.format = AUDIO_S16SYS;
   want.channels = 2;
-  want.samples = getenv("MT3DX_AUDIO_BUF") ? atoi(getenv("MT3DX_AUDIO_BUF")) : 2048; /* slack for a busy CPU */
+  want.samples = getenv("MT3DX_AUDIO_BUF") ? atoi(getenv("MT3DX_AUDIO_BUF")) : app_audio_frames(); /* (2048 unless AUDIO LATENCY says less: slack for a busy CPU) */
   want.callback = audio_cb;
   P.audio = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0); /* (no changes allowed: the mixer's format is fixed) */
   if (!P.audio) {
@@ -255,11 +256,11 @@ static const char *key_name(int code) { return SDL_GetKeyName((SDL_Keycode)code)
 /* MT3DX_SHOT=<s>[,<s>...] [MT3DX_SHOT_DIR=dir]: the frame as shot_<s>.ppm at those seconds of running */
 static void shot_check(double t) {
   static int init, n;
-  static int done[16];
-  static double at[16];
+  static int done[128];
+  static double at[128];
   if (!init) {
     init = 1;
-    for (const char *s = getenv("MT3DX_SHOT"); s && *s && n < 16; s = strchr(s, ',') ? strchr(s, ',') + 1 : NULL) at[n++] = atof(s);
+    for (const char *s = getenv("MT3DX_SHOT"); s && *s && n < 128; s = strchr(s, ',') ? strchr(s, ',') + 1 : NULL) at[n++] = atof(s);
   }
   { /* MT3DX_SHOT_BURST=<s>:<n>: n frames in a row from second s, as burst_<k>.ppm (how a race's motion looks frame to frame) */
     static double b0 = -2;
@@ -339,7 +340,7 @@ static void tap_check(double t) {
  * screen, repeated every 2 s until the race (-1). Steps go in order, a second apart at least. */
 static void script_check(double t) {
   static int init, n, i, phase; /* phase: 0 waiting, 1 touch down sent, 2 repeating */
-  static struct { int screen, repeat, act; float x, y; } st[96];
+  static struct { int screen, repeat, act, key; float x, y; } st[96]; /* (act 8: a keyboard key, its SDL code in key: @K<code>) */
   static double last;
   if (!init) {
     init = 1;
@@ -354,6 +355,7 @@ static void script_check(double t) {
       if (c[1] == '@') {
         for (int k = 0; k < 8; ++k)
           if (!strncmp(c + 2, NAMES[k], strlen(NAMES[k]))) st[n].act = k;
+        if (c[2] == 'K' && sscanf(c + 3, "%i", &st[n].key) == 1) st[n].act = 8;
         if (st[n].act < 0) continue;
       } else if (sscanf(c + 1, "%f,%f", &st[n].x, &st[n].y) != 2) {
         continue;
@@ -392,6 +394,7 @@ static void script_check(double t) {
     if (st[i].act >= 0) {
       fprintf(stderr, "script step %d: action %d on screen %d at %.1f s\n", i, st[i].act, s, t);
       if (st[i].act == 7) app_key(APP_KEY_PAUSE, 1), app_key(APP_KEY_PAUSE, 0);
+      else if (st[i].act == 8) app_input(BIND_KEY, st[i].key, 1, 0), app_input(BIND_KEY, st[i].key, 0, 0);
       else app_menu_action(st[i].act);
       last = t;
       if (st[i].repeat) phase = 2;
@@ -760,6 +763,10 @@ static int game(void *arg) {
   app_firewall_row(1); /* (the versus lobby's ALLOW THROUGH FIREWALL) */
 #endif
 #endif
+  { /* a clipboard (the online lobby's COPY, the join screen's paste): not on a console's bare screen (KMSDRM) */
+    const char *vd = SDL_GetCurrentVideoDriver();
+    app_clipboard_row(!vd || strcmp(vd, "KMSDRM") != 0);
+  }
   bgm_init(P.data_dir);
   audio_open();
   if (P.load_ctx) {
@@ -805,7 +812,7 @@ static int game(void *arg) {
       else if (ev[i].kind == 5) app_phys(-1);
       else if (ev[i].kind == 6) app_tune(-1);
       else if (ev[i].kind == 7) app_set_fullscreen(!app_fullscreen()); /* F11, Alt+Enter */
-      else if (ev[i].kind == 8) { if (!app_bind_capturing() && !app_racing()) app_menu_action(BM_BACK); } /* a right click: BACK in the menus, the pause menu and the results */
+      else if (ev[i].kind == 8) { if (!app_bind_capturing() && !app_racing() && !app_right_click(ev[i].x, ev[i].y)) app_menu_action(BM_BACK); } /* a right click: BACK in the menus, the pause menu and the results */
       else if (ev[i].kind == 2) app_input(ev[i].phase, ev[i].code, ev[i].flags & 1, ev[i].flags >> 1); /* (the bindings) */
       else app_touch((void *)(intptr_t)1, ev[i].phase, ev[i].x, ev[i].y);
     }
@@ -833,9 +840,16 @@ static int game(void *arg) {
     {
       int act = app_net_act(); /* the network options' buttons */
       if (act == 3) SDL_SetClipboardText(app_net_diag());
+      if (act == 4) SDL_SetClipboardText(app_clip_text());
+      if (act == 5) { /* (a paste: the clipboard's text to the join screen's field) */
+        char *t = SDL_GetClipboardText();
+        app_paste(t ? t : "");
+        SDL_free(t);
+      }
 #ifdef _WIN32
       if (act == 1) firewall_repair();
       if (act == 2) ShellExecuteA(NULL, "open", app_save_folder(), NULL, NULL, SW_SHOWNORMAL); /* (log.txt is in it) */
+      if (act == 7) ShellExecuteA(NULL, "open", app_exports_folder(), NULL, NULL, SW_SHOWNORMAL); /* (SAVE DATA's exports) */
 #endif
     }
     P.cursor_hide = app_racing() && !app_panel_open(); /* (the pointer stays for the F4 / F5 panels, which take clicks) */
@@ -894,17 +908,21 @@ static int game(void *arg) {
     const int slow = fast_menus && !smooth && app_unsmooth_race(); /* (a race of the 60 Hz game on ANGLE at 120 Hz: the interval the screen needs for it, 37 fps and all, as the option asks) */
     /* FRAME PACING (the Windows player's DEBUG OPTIONS; MENU_PC_PACE_AUTO elsewhere): applied at once. VRR CAP runs with no vsync, held a few frames a
      * second under the refresh (116 at 120 Hz), where a G-Sync / FreeSync screen refreshes with each frame */
-    const int pace = app_pc_pace();
-    static int pace_now = -1;
+    const int pace = app_pc_pace(), vs_off = app_vsync_off(), fps_cap = app_fps_cap();
+    static int pace_now = -1, vs_now = -1, cap_now = -1;
     const double cap_hz = (double)(int)(refresh_hz * 0.97);
-    if (smooth != smooth_now || slow != slow_now || pace != pace_now) {
-      smooth_now = smooth, slow_now = slow, pace_now = pace;
-      const int want = smooth ? 1 : slow ? interval_orig : interval, no_vsync = fake_hz || pace == MENU_PC_PACE_VRR_CAP;
+    const int no_vsync = fake_hz || pace == MENU_PC_PACE_VRR_CAP || vs_off;
+    if (smooth != smooth_now || slow != slow_now || pace != pace_now || vs_off != vs_now || fps_cap != cap_now) {
+      smooth_now = smooth, slow_now = slow, pace_now = pace, vs_now = vs_off, cap_now = fps_cap;
+      const int want = smooth ? 1 : slow ? interval_orig : interval;
       SDL_GL_SetSwapInterval(no_vsync ? 0 : want);
-      fprintf(stderr, "smooth motion %s: swap interval %d (frame pacing %s)\n", smooth ? "on" : "off", no_vsync ? 0 : want,
-              pace == MENU_PC_PACE_HOLD ? "HOLD" : pace == MENU_PC_PACE_GPU_WAIT ? "GPU WAIT" : pace == MENU_PC_PACE_VRR_CAP ? "VRR CAP" : "AUTO");
+      fprintf(stderr, "smooth motion %s: swap interval %d (frame pacing %s, vsync %s, fps limit %d)\n", smooth ? "on" : "off", no_vsync ? 0 : want,
+              pace == MENU_PC_PACE_HOLD ? "HOLD" : pace == MENU_PC_PACE_GPU_WAIT ? "GPU WAIT" : pace == MENU_PC_PACE_VRR_CAP ? "VRR CAP" : "AUTO", vs_off ? "off" : "on", fps_cap);
     }
-    const double step = pace == MENU_PC_PACE_VRR_CAP ? (smooth || (fast_menus && !slow) ? 1.0 / cap_hz : 1.0 / 60.0) : smooth || (fast_menus && !slow) ? 1.0 / refresh_hz : 1.0 / 60.0;
+    const int fast = smooth || (fast_menus && !slow);
+    double step = pace == MENU_PC_PACE_VRR_CAP ? (fast ? 1.0 / cap_hz : 1.0 / 60.0) : fast ? 1.0 / refresh_hz : 1.0 / 60.0;
+    /* FPS LIMIT: with vsync the most frames a second (never more than the screen shows); without, the rate held, above the refresh too */
+    if (fps_cap > 0 && fast) step = vs_off ? 1.0 / fps_cap : fmax(step, 1.0 / fps_cap);
     double p0 = now_s();
     SDL_GL_SwapWindow(P.win);
     vk_guard_frame();
@@ -924,7 +942,7 @@ static int game(void *arg) {
        * screen's own rate, and a hold at the rate the system reports fought it: a 120 Hz screen a hair faster than 120.000 drifted against the hold, and
        * while the hold's deadline sat near a refresh frames missed it, a frame in 12 shown for two refreshes, for seconds at a time. */
       swap_avg += ((t_swap1 - p0) - swap_avg) * 0.05;
-      if (swap_avg > step * 0.25 && pace != MENU_PC_PACE_HOLD && pace != MENU_PC_PACE_VRR_CAP) {
+      if (swap_avg > step * 0.25 && pace != MENU_PC_PACE_HOLD && pace != MENU_PC_PACE_VRR_CAP && !vs_off && !(fps_cap > 0 && fast)) {
         due = 0;
       } else {
         /* (far behind: from now on, with no wait now. A display a little under 60 Hz, the Pi's 59.92 Hz composite, falls 0.1 s behind every 79 s, and
@@ -1472,6 +1490,7 @@ int main(int argc, char **argv) {
   }
 #endif
   log_async_start(); /* (the log's lines written by a thread of their own, not the game's: log_async_start) */
+  savedata_apply_pending(P.save_dir); /* (an import asked for last time: before anything reads the save) */
 
   SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1"); /* a pad works with the window behind another */
 #ifdef _WIN32
@@ -1530,7 +1549,9 @@ int main(int argc, char **argv) {
     if (P.angle) angle_backend(pc[0]);
   }
 #endif
-  Uint32 flags = SDL_WINDOW_OPENGL | (check_amd ? SDL_WINDOW_HIDDEN : SDL_WINDOW_SHOWN) | SDL_WINDOW_RESIZABLE | (fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+  const int test_hidden = getenv("MT3DX_HIDDEN") != NULL; /* (test: the window never shown, so a test run takes no focus; screenshots still work) */
+  if (test_hidden) fullscreen = 0;
+  Uint32 flags = SDL_WINDOW_OPENGL | (check_amd || test_hidden ? SDL_WINDOW_HIDDEN : SDL_WINDOW_SHOWN) | SDL_WINDOW_RESIZABLE | (fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
   if (P.angle) fprintf(stderr, "--angle: skipping the driver's OpenGL ES, using ANGLE\n");
   if (getenv("MT3DX_ANGLE_AUTO")) fprintf(stderr, "ANGLE chosen automatically: the graphics card is an AMD one (--native-gl or MT3DX_NATIVE_GL=1 keeps the driver's own OpenGL ES)\n");
   P.win = P.angle || getenv("MT3DX_NOGL") ? NULL : SDL_CreateWindow("Super3DX+", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, flags); /* (MT3DX_NOGL=1: test the no-driver message) */
@@ -1601,7 +1622,7 @@ int main(int argc, char **argv) {
     int amd = (vendor && (strstr(vendor, "ATI") || strstr(vendor, "AMD"))) || (rend && (strstr(rend, "AMD") || strstr(rend, "Radeon"))) || getenv("MT3DX_FAKE_AMD"); /* (MT3DX_FAKE_AMD=1: test the switch on any card) */
     if (amd && restart_on_angle()) return 0;
   }
-  if (check_amd) SDL_ShowWindow(P.win);
+  if (check_amd && !test_hidden) SDL_ShowWindow(P.win);
 #endif
 #ifdef WMMT_WIN
   { /* AMD's own OpenGL ES showed the picture with lifted, grey blacks where ANGLE (Direct3D 11) did not (issue 15): a default framebuffer the driver encodes as sRGB is the
@@ -1662,7 +1683,7 @@ int main(int argc, char **argv) {
       break;
     }
     if (app_exit_requested()) { /* the main menu's EXIT */
-      P.exit_req = 1;
+      P.exit_req = !app_exit_for_import();
       break;
     }
     pad_repeat();
@@ -1713,6 +1734,7 @@ int main(int argc, char **argv) {
         break;
       }
     }
+    if (P.fs_want != P.fs_now && getenv("MT3DX_HIDDEN")) P.fs_now = P.fs_want; /* (a hidden test window stays as it is) */
     if (P.fs_want != P.fs_now) { /* the window mode the game options (or F11) chose */
       P.fs_now = P.fs_want;
       fprintf(stderr, "window mode: %s\n", P.fs_now ? "fullscreen" : "windowed");
@@ -1758,7 +1780,7 @@ int main(int argc, char **argv) {
         left_down = 1;
         push_ev(0, TOUCH_BEGAN, to_layout_x(e.button.x), to_layout_y(e.button.y));
       }
-      if (e.button.button == SDL_BUTTON_RIGHT && !left_down) push_ev(8, 0, 0, 0); /* a right click: the menus' BACK (issue 105) */
+      if (e.button.button == SDL_BUTTON_RIGHT && !left_down) push_ev(8, 0, to_layout_x(e.button.x), to_layout_y(e.button.y)); /* a right click: the menus' BACK (issue 105) */
       break;
     case SDL_MOUSEMOTION:
       if (left_down) push_ev(0, TOUCH_MOVED, to_layout_x(e.motion.x), to_layout_y(e.motion.y));
@@ -1772,7 +1794,6 @@ int main(int argc, char **argv) {
     case SDL_KEYDOWN:
     case SDL_KEYUP: {
       int down = e.type == SDL_KEYDOWN, sym = (int)e.key.keysym.sym;
-      if (down && !e.key.repeat && sym == SDLK_ESCAPE && !app_bind_capturing() && app_quit_request("ESC")) P.quit = 1; /* (twice in two seconds: issue 101) */
       if (down && !e.key.repeat && sym == SDLK_F3 && !app_bind_capturing()) push_ev(4, 0, 0, 0); /* F3: the input readout on and off */
       if (down && !e.key.repeat && sym == SDLK_F4 && !app_bind_capturing()) push_ev(5, 0, 0, 0); /* F4: the physics panel on and off */
       if (down && !e.key.repeat && sym == SDLK_F5 && !app_bind_capturing()) push_ev(6, 0, 0, 0); /* F5: the steering filter's tuning panel */

@@ -101,18 +101,18 @@ HOOKS = {
     A(0x898aa8d),  # CSeq::Init calls CSetting::GetSettingPt with the car model's STireDimension at ebp-0xd4
     A(0x898e699),  # CSeq::Init calls CRivalSetting::GetSettingPt (story) with the rival's STireDimension at [esp+0x14]
     A(0x8985a4a),  # CSeq::Exec calls CRivalSetting::GetSettingPt (10-in-a-row) with the next rival's at [esp+0xc]
+    A(0x898f18d),  # CSeq::Init calls CRivalSetting::GetSettingPt (a ghost without a recorded run) with the ghost's STireDimension at [esp+0x10]
+    A(0x898807e),  # CSeq::Init calls CTargetSetting::GetSettingPt (a ghost with a recorded run) with the ghost's STireDimension at [esp+8]
     A(0x8984557),  # CSeq::Exec after CLinx::Compensate: the port replaces its extrapolation of the other machines' packets (car.c lx_override)
 }
 
 
-# yt::CSampler records the player's run for ghosts: SamplingConfig, SamplingStart, Sampling stay off
-NO_RECORD = {A(0x89e1130), A(0x89e03e0), A(0x89e0428)}
+# yt::CSampler records the player's run for ghosts: SamplingConfig, SamplingStart, Sampling return at once unless rc_record is on (car.c: a ghost battle)
+RECORD_ONLY = {A(0x89e1130), A(0x89e03e0), A(0x89e0428)}
 
 
 def stubbed(a):
     n = DEMANGLED.get(a)
-    if a in NO_RECORD:
-        return True
     return TEXT[3] <= a < TEXT[3] + TEXT[5] and n is not None and (not n.startswith(LOGIC) or n.startswith(NOT_LOGIC))
 
 PLT = {}
@@ -175,7 +175,7 @@ PLT_IMPL = {  # name -> C body using the stack args at esp (no return address pu
     "fscanf": "eax = rc_fscanf(A32(0), A32(1), esp + 8);",
     "sprintf": "eax = rc_sprintf(A32(0), A32(1), esp + 8);",
     # (yt::SCarryover's file, /tmp/ytCarryover.txt, kept in memory: rc_fopen_mode)
-    "fprintf": "eax = rc_fprintf(A32(0), A32(1), esp + 8);", "fwrite": "eax = 0;",
+    "fprintf": "eax = rc_fprintf(A32(0), A32(1), esp + 8);", "fwrite": "eax = rc_fwrite(A32(0), A32(1), A32(2), A32(3));",
     "printf": "eax = 0;", "puts": "eax = 0;",
     "__cxa_guard_acquire": "eax = *(uint8_t *)VA(A32(0)) ? 0 : 1;",
     "__cxa_guard_release": "*(uint8_t *)VA(A32(0)) = 1;",
@@ -316,6 +316,8 @@ class Translator:
         for ins in f.insns:
             if ins.group(capstone.CS_GRP_JUMP) and ins.operands[0].type == X.X86_OP_IMM:
                 targets.add(ins.operands[0].imm)
+        if f.start in RECORD_ONLY:
+            out.append("  if (!rc_record) { esp += 4; eax = 0; @SAVE@ return; }")
         for ins in f.insns:
             if ins.address in targets:
                 out.append("L_%x:;" % ins.address)

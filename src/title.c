@@ -2,6 +2,7 @@
 
 #include <string.h>
 
+#include "cardb.h"
 #include "namedb.h"
 #include "phys/rc_addr.h"
 #include "titledb.h"
@@ -138,10 +139,17 @@ int title_glyphs(int id, const unsigned short **glyphs) {
 
 int title_glyph_half(int g) { return g >= 0 && g < TITLEDB_CHARS && TITLEDB_CHAR[g] <= 0x7f; }
 
+int title_glyph_of(unsigned ch) {
+  for (int g = 0; g < TITLEDB_CHARS; ++g)
+    if (TITLEDB_CHAR[g] == ch) return g;
+  return -1;
+}
+
 /* the English titles' line break */
 int title_glyph_slash(int g) { return g >= 0 && g < TITLEDB_CHARS && TITLEDB_CHAR[g] == 0x2f; }
 
 int title_model(int maker, int car, int color) {
+  if (maker >= 0 && car >= 0) cardb_base(&maker, &car); /* (a story rival's own car: as its standard one) */
   if (maker < 0 || maker >= (int)(sizeof TITLEDB_MODEL / sizeof TITLEDB_MODEL[0]) || car < 0 || car >= 12 || color < 0 || color >= 8)
     return -1;
   return TITLEDB_MODEL[maker][car][color];

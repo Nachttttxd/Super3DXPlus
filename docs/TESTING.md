@@ -28,7 +28,8 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_NOCULL=1` | every map chunk drawn whatever its distance and the view: two runs of the same self-driving race, with and without, show whether something is missing because of the culling |
 | `MT3DX_NO_FLARE=1` | without the night maps' fake bloom (render.c render_flare, the arcade's clFlare), whatever GRAPHICS > NEON GLOW says, to compare; the log's `render_flare:` line says which buffers it made |
 | `MT3DX_NOCORE=1` | the maps' blended scenery (trees, power towers, fences, frosted walls) without its solid core pass: drawn in the old way, all blended in pack order, to compare |
-| `MT3DX_HQ_STEP=<s>:<level>[,<s>:<level>...]` | render_hq's level (0 to 9: the frame's size, MSAA, bloom, the last frame's reflections; `src/render.c` HQ_LEVEL) set at the race's second s, as the frame rate's governor does on a slow device: what changes on screen when it steps (Android: in test.env) |
+| `MT3DX_HQ_STEP=<s>:<level>[,<s>:<level>...]` | render_hq's level (0 to 9: the frame's size, MSAA, bloom, NEON GLOW, the last frame's reflections; `src/render.c` HQ_LEVEL; on a Mali or with DYNAMIC RESOLUTION off 0 to 4, effects alone, HQ_FX) set at the race's second s, as the frame rate's governor does on a slow device: what changes on screen when it steps (Android: in test.env) |
+| `MT3DX_GOV_SLOW=<s>` | the frame rate's governor counts every race frame slow until second s, so it steps down (the perf log's `render_hq level` lines), then back up once the frames are fine again (20 s a step) |
 | `MT3DX_NOBREAK=1` | a 60 Hz race that falls into catch-up (a frame late, the next running two steps and late again) stays there, as before: without the one-step frame that gets it back to 60 (the log's `frame rate: ... one step this frame`) |
 | `MT3DX_HK_ARROW_SPEED=x` | Hakone's arrow boards' chase at x times the rate of its keys in the arcade's file (0.1 s a step); 0.5 by default, as 1 looked far too fast. The log says the rate |
 | `MT3DX_STORY_KM=<km>` `MT3DX_STORY_WIN=1\|0` | a story race of this many km, and its result forced to a win (or a loss), to see the end sequence: the result, the tuning points, the tuning work, the mileage |
@@ -36,7 +37,6 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_STORY_STREAK=<n>` | the story win streak shown with a won (cleared) episode: 2 to 99999 shows the result's "N WINS" |
 | `MT3DX_OWNSEL=<n>` | the card in hand is this garage car when a race starts with none (the mileage counts for it) |
 | `MT3DX_VSPAUSE=<n>` | a versus race is paused at its frame n and left after 10 s (the pilot drives the car meanwhile: the log's `versus: paused, the pilot drives...` and `the pause is left` lines) |
-| `MT3DX_BBTEST=<n>` | the black box (`bb` lines in the log: it records itself when the car turns over 200 degrees a second or the eye jumps 0.3 m) fires at the race's n-th step, to see its lines |
 | `MT3DX_RANK_TEST=<ms>` | a run of this time on course 0 is added as the player's own through the code a finished run takes (docs/RECORDS.md): it shows in the ranking and in `records/my-times.rec`; `MT3DX_RANK_TEST_CAR=<text>` makes it the first car whose name has the text (the Supra by default) |
 | `MT3DX_RANK_DEMO=<n>` | the attract mode's ranking opens on round n's course (`ORDER_TO_COURSE`'s place; 8 Nagoya, 9 Osaka); the log names its id, slot and rows. With `MT3DX_SCRIPT='3:@OK'` the boot skips to the title, the ranking follows |
 | `MT3DX_TA_START=<area>,<mm>` | the time attack starts at that area and distance, its goal 2 km on: where a road runs, how long an area is (the log names it) |
@@ -71,6 +71,7 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_TIMER=0\|1` | TIME LIMIT for this run, GAMEPLAY's and versus' own (0: the time held at 999; a versus host's goes to every player: the log's `race: TIME LIMIT off`) |
 | `MT3DX_ALLOUT=0\|1`, `MT3DX_VSTRAFFIC=n` | a versus host's GO ALL OUT; its traffic: 0 none, 1 ARCADE, 2 LIGHT, 3 NORMAL, 4 HEAVY, 5 EXTREME (every player's log has `versus: no traffic` or `versus: traffic density`) |
 | `MT3DX_VSKM=n` | a versus race of n km (short, to test the flow) |
+| `MT3DX_VS_LOADSLOW=<s>` | this machine loads a versus race s seconds late, so the others wait for it (`tools/test/vs2.ps1 -Client 'MT3DX_VS_LOADSLOW=5'`) |
 | `MT3DX_NETLOG=1`, `MT3DX_NET_LAG=ms` | the netcode's measurements; an artificial lag on received packets |
 
 ## Versus on one PC

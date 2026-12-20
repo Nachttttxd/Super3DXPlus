@@ -51,6 +51,8 @@ enum {
   S_CRASH2, S_CRASH3, S_CRASH5, S_CRASH6, /* the hits' others (Mc_Req's one-shots 5, 6, 8, 50); data from before them: crash1's and crash4's in their place */
   S_OTHER1, S_OTHER2, /* the traffic's engines (the other bank 0x9320a00: other1 for five voices, other2 for three, the trucks') */
   S_BRAKE2, /* the brakes' other squeal (initializeLoop's table: a car whose Mc_Load brake choice is 9 or 10); data from before it: brake1 */
+  S_COIN, S_COIN_FLASH, /* the Maxi Coin falling, and the flash it goes in (SE 0x50, 0x51); data from before them: silent */
+  S_PARTS_GET, /* clSeqTgCrownGetThread::run's at its frame 47, as the crown comes in (SE 0x42); data from before it: silent */
   S_COUNT
 };
 /* every car type's engine and muffler loops (S_ENG0..S_MUF3 point into these) */
@@ -67,7 +69,7 @@ static const char *EFFECT_FILES[S_COUNT - S_SLIP] = { "slip", "wall", "turbin1",
                                                       "tuning", "levelup", "jack_up", "jack_down", "tuning1",
                                                       "tuning2", "parts_comp", "rank", "win", "win_bigstar",
                                                       "turbin2", "turbin3", "backfire1", "backfire2", "approach4", "approach5", "turning5", "approach6", "odo_count", "turning4", "error",
-                                                      "hanabi1", "hanabi2", "crash2", "crash3", "crash5", "crash6", "other1", "other2", "brake2" };
+                                                      "hanabi1", "hanabi2", "crash2", "crash3", "crash5", "crash6", "other1", "other2", "brake2", "coin", "coin_flash", "parts_get" };
 static sample SAMPLES[S_COUNT];
 
 /* Loop voices map 1:1 to the first samples (to S_REV, the rotary's rev tone); one-shots get their own pool. */

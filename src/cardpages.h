@@ -1,11 +1,11 @@
-/* ---- CARD PAGES (included by menu.c): the card check's seven pages, "Card data confirmed (n/7)". Page 1 is draw_card (the machine
+/* ---- CARD PAGES (included by menu.c): the card check's eight pages, "Card data confirmed (n/8)". Page 1 is draw_card (the machine
  * registration); the others are drawn here from the arcade's own layouts (menu_extra.bin's animations: tools/extrapack.py EXTRA_ANIMS),
  * with the figures the port keeps and the arcade's fonts for them (EXF: the ASCII glyphs of fonts 1, 2 and 5). A page has no more than
  * what the port has to show; the rest is as an empty card's (zeros, dashes). View change steps through the pages, the gas confirms.
  * 2 story mode, 3 ghost versus battle, 4 its record, 5 10 out run, 6 versus player, 7 time attack (the settings are on the Car / Settings discs). ---- */
-enum { CP_REG, CP_STORY, CP_GHOST, CP_GHOST_REC, CP_TEN, CP_VS, CP_TA, CP_N };
+enum { CP_REG, CP_STORY, CP_GHOST, CP_GHOST_REC, CP_TEN, CP_VS, CP_TA, CP_TOOLS, CP_N }; /* (CP_TOOLS: the port's own page 8, cp_tools) */
 
-static const int CP_TITLE[CP_N] = { JID(0x1db2), JID(0x1db3), JID(0x1db4), JID(0x1db5), JID(0x1db6), JID(0x1db7), JID(0x1db8) };
+static const int CP_TITLE[CP_N] = { JID(0x1db2), JID(0x1db3), JID(0x1db4), JID(0x1db5), JID(0x1db6), JID(0x1db7), JID(0x1db8), JID(0x1db8) };
 
 /* the top bar's "Card data confirmed (n/5)" of page k (menu_extra.bin's titles 9 .. 15 after EX_TITLE_BASE, wherever ex_at finds it; the
  * arcade's "(n/9)" without them. Issue 55: this one still asked for 110100 after the titles moved to 116100, so pages 2 on showed "(n/9)") */
@@ -21,8 +21,8 @@ static struct {
 
 static void cardpages_init(void) {
   static const char *const WAKU[CP_N] = { NULL, "menu_g_cardcheck_2_waku", "menu_g_cardcheck_3_waku", "menu_layout_cardcheck_14_waku",
-    "menu_g_cardcheck_4_waku", "menu_g_cardcheck_5_waku", "menu_g_cardcheck_6_waku" };
-  for (int k = 1; k < CP_N; ++k) CP.waku[k] = anm_find(WAKU[k]);
+    "menu_g_cardcheck_4_waku", "menu_g_cardcheck_5_waku", "menu_g_cardcheck_6_waku", NULL };
+  for (int k = 1; k < CP_N; ++k) CP.waku[k] = WAKU[k] ? anm_find(WAKU[k]) : -1;
   CP.chara = anm_find("menu_g_cardcheck_2_chara"), CP.line = anm_find("menu_g_cardcheck_2_line");
   CP.crown = anm_find("menu_layout_cardcheck_3_crown"), CP.lv = anm_find("menu_g_cardcheck_4_lv");
   CP.point = anm_find("menu_g_cardcheck_5_point"), CP.mask = anm_find("menu_g_cardcheck_6_mask"), CP.time = anm_find("menu_g_cardcheck_6_time");
@@ -41,6 +41,32 @@ static float ex_text(int font, const char *s, float x, float y, float alpha) {
   return x;
 }
 static void ex_text_right(int font, const char *s, float xr, float y, float alpha) { ex_text(font, s, xr - ex_width(font, s), y, alpha); }
+static const char *const GB_AREA_NAME[GHOST_AREAS] = { "C1 area", "New Belt Line", "Wangan area", "Yokohane area", "Nagoya area", "Osaka area", "Hakone area", "Fukuoka area" };
+static const unsigned short GB_AREA_JP[GHOST_AREAS][8] = { /* Ｃ１エリア 新環状エリア 湾岸線エリア 横羽線エリア 名古屋エリア 大阪エリア 箱根エリア 福岡エリア */
+  { 0xff23, 0xff11, 0x30a8, 0x30ea, 0x30a2 },
+  { 0x65b0, 0x74b0, 0x72b6, 0x30a8, 0x30ea, 0x30a2 },
+  { 0x6e7e, 0x5cb8, 0x7dda, 0x30a8, 0x30ea, 0x30a2 },
+  { 0x6a2a, 0x7fbd, 0x7dda, 0x30a8, 0x30ea, 0x30a2 },
+  { 0x540d, 0x53e4, 0x5c4b, 0x30a8, 0x30ea, 0x30a2 },
+  { 0x5927, 0x962a, 0x30a8, 0x30ea, 0x30a2 },
+  { 0x7bb1, 0x6839, 0x30a8, 0x30ea, 0x30a2 },
+  { 0x798f, 0x5ca1, 0x30a8, 0x30ea, 0x30a2 },
+};
+/* the same as the Japan build says it (the table at 0x1396934), in the titles' glyphs of font 1 (16 px a character) or 5 (28): how wide it is at
+ * scale k, or 0 where they are not there (the Export build); drawn from the left x about cy, with a > 0 */
+static float jp_text(int font, const unsigned short *s, float x, float cy, float k, float a) {
+  const int base = font == 5 ? TITLE_GLYPH5 : TITLE_GLYPH1;
+  const float adv = (font == 5 ? 28.0f : 16.0f) * k;
+  int n = 0, g[16], sp;
+  for (; n < 16 && s[n]; ++n)
+    if ((g[n] = title_glyph_of(s[n])) < 0 || anm_sprite(base + g[n]) < 0) return 0.0f;
+  for (int i = 0; i < n && a > 0.0f; ++i) {
+    sp = anm_sprite(base + g[i]);
+    const float xf[6] = { x + adv * (float)i, cy - 0.5f * k * anm_sprite_height(sp), k, 0, 0, k };
+    anm_draw_sprite_xf(sp, xf, a);
+  }
+  return adv * (float)n;
+}
 
 /* whether this build's menu_extra.bin has the pages' art */
 static int cardpages_ok(void) { return CP.waku[CP_GHOST] >= 0 && CP.time >= 0 && anm_sprite(EXF_BASE + 500 + ('0' - ' ')) >= 0; }
@@ -57,28 +83,50 @@ static cp_car cp_of(const menu_state *m) {
   return (cp_car){ o->maker, menu_own_slot(o), o };
 }
 
-/* ---- 3: the ghost versus battle: the dress-up level, the results, the areas conquered (none kept) ---- */
+/* ---- 3: the ghost versus battle: the dress-up level, the Maxi Coins, the results, the crowns held (src/ghost.h) ---- */
 static void cp_ghost(const menu_state *m, float fade) {
+  static const int WAKU[GHOST_AREAS] = { PIC_menu_p_card_crown_S_waku_C1, PIC_menu_p_card_crown_S_waku_sk, PIC_menu_p_card_crown_S_waku_wg, PIC_menu_p_card_crown_S_waku_yk,
+                                         PIC_menu_p_card_crown_S_waku_ng, PIC_menu_p_card_crown_S_waku_os, PIC_menu_p_card_crown_S_waku_hk, PIC_menu_p_card_crown_S_waku_fk };
+  static const int S[GHOST_AREAS] = { PIC_menu_p_card_crown_S_C1, PIC_menu_p_card_crown_S_sk, PIC_menu_p_card_crown_S_wg, PIC_menu_p_card_crown_S_yk,
+                                      PIC_menu_p_card_crown_S_ng, PIC_menu_p_card_crown_S_os, PIC_menu_p_card_crown_S_hk, PIC_menu_p_card_crown_S_fk };
   cp_car c = cp_of(m);
-  /* the layout is the older one's (with Maxi coins): its labels' places are taken over, the coins' left out */
-  anm_swap sw[3] = { { anm_sprite(JID(0x0c55)), -1 }, { anm_sprite(JID(0x0c56)), -1 }, { anm_sprite(JID(0x0c57)), -1 } };
-  cp_anim(CP.waku[CP_GHOST], 0, fade, sw, 3);
-  if (CP.crown >= 0) anm_draw_ex(CP.crown, 0, fade, 0, -27.0f, sw, 3);
-  cp_sprite(JID(0x0c55), -14.0f, 222.0f, fade);
-  cp_sprite(JID(0x0c57), -14.0f, 285.0f, fade);
+  unsigned id[2];
+  ghost_stats st;
+  menu_own_id(c.o, id);
+  ghost_card_stats(id, &st);
+  unsigned online; /* (the server's crowns, asked as the page opened: they are the ones that count online) */
+  const int asked = ghost_crowns_poll(&online);
+  if (asked == 1) st.crowns = online;
+  cp_anim(CP.waku[CP_GHOST], 0, fade, NULL, 0);
+  if (asked == 0) ex_text(2, "Checking the server...", 380.0f, 99.0f, fade * (0.6f + 0.4f * (float)(m->clock / 20 % 2)));
+  anm_swap sw[GHOST_AREAS];
+  int n = 0;
+  for (int a = 0; a < GHOST_AREAS; ++a)
+    if (st.crowns >> a & 1) sw[n++] = (anm_swap){ anm_sprite(WAKU[a]), anm_sprite(S[a]) };
+  cp_anim(CP.crown, 0, fade, sw, n);
   char t[48];
   snprintf(t, sizeof t, "LV. %d", m->dress_lv[c.mk][c.sl]);
   ex_text(5, t, 222.0f, 157.0f, fade);
-  snprintf(t, sizeof t, "%d races %d wins", m->vs_count_car[c.mk][c.sl], m->vs_wins_car[c.mk][c.sl]);
-  ex_text(5, t, 220.0f, 222.0f, fade);
+  snprintf(t, sizeof t, "%d", st.coins);
+  ex_text(5, t, 222.0f, 265.0f, fade);
+  static const unsigned short RACES[2] = { 0x6226 }, WINS[2] = { 0x52dd }; /* (the Japan build's counters) */
+  if (jp_text(5, RACES, 0, 0, 1, 0) > 0.0f && jp_text(5, WINS, 0, 0, 1, 0) > 0.0f) {
+    snprintf(t, sizeof t, "%d", st.plays);
+    float x = ex_text(5, t, 222.0f, 212.0f, fade) + 2.0f;
+    x += jp_text(5, RACES, x, 224.0f, 0.85f, fade) + 10.0f;
+    snprintf(t, sizeof t, "%d", st.wins);
+    jp_text(5, WINS, ex_text(5, t, x, 212.0f, fade) + 2.0f, 224.0f, 0.85f, fade);
+    return;
+  }
+  snprintf(t, sizeof t, "%d races %d wins", st.plays, st.wins);
+  ex_text(5, t, 222.0f, 212.0f, fade);
 }
 
-/* ---- 4: the ghost's win / loss record in this arcade: an empty one (the port has no ghosts' matches) ---- */
+/* ---- 4: the card's own ghosts' record on this machine: who raced them, the latest 8 ---- */
 static const int CP_DIGITS[10] = { JID(0x0488), JID(0x0489), JID(0x048a), JID(0x048b), JID(0x048c), JID(0x048d), JID(0x048e), JID(0x048f), JID(0x0490), JID(0x0491) };
 static const int CP_DOTS[8] = { JID(0x06b4), JID(0x06b5), JID(0x06b6), JID(0x06b7), JID(0x06b8), JID(0x06b9), JID(0x06ba), JID(0x06bb) };
 
 static void cp_ghost_rec(const menu_state *m, float fade) {
-  (void)m;
   /* the layout's digit sprites and placeholders are out; the figures are ours */
   anm_swap sw[22];
   int n = 0;
@@ -87,12 +135,45 @@ static void cp_ghost_rec(const menu_state *m, float fade) {
   sw[n++] = (anm_swap){ anm_sprite(JID(0x17f6)), -1 };
   for (int k = 0; k < 8; ++k) sw[n++] = (anm_swap){ anm_sprite(CP_DOTS[k]), -1 };
   cp_anim(CP.waku[CP_GHOST_REC], 0, fade, sw, n);
-  ex_text(5, "0", 410.0f, 130.0f, fade);
-  ex_text_right(5, "0", 560.0f, 130.0f, fade);
+  unsigned id[2];
+  ghost_stats st;
+  menu_own_id(cp_of(m).o, id);
+  ghost_card_stats(id, &st);
+  char t[48];
+  snprintf(t, sizeof t, "%d", st.met_plays);
+  ex_text_right(5, t, 420.0f, 130.0f, fade);
+  snprintf(t, sizeof t, "%d", st.met_wins);
+  ex_text_right(5, t, 562.0f, 130.0f, fade);
   static const float COLX[5] = { 35.0f, 105.0f, 287.0f, 405.0f, 475.0f };
   static const char *const DASH[5] = { "----", "-----------", "-------", "----", "--------" };
-  for (int r = 0; r < 8; ++r)
-    for (int k = 0; k < 5; ++k) ex_text(5, DASH[k], COLX[k], 170.0f + 24.0f * (float)r, fade * 0.55f);
+  static ghost_query q;
+  q.kind = GHOST_Q_MET, q.id[0] = id[0], q.id[1] = id[1];
+  ghost_ask(&q);
+  int rows = ghost_poll(&q) == GHOST_OK ? q.n : 0;
+  for (int r = 0; r < 8; ++r) {
+    float y = 170.0f + 24.0f * (float)r;
+    if (r >= rows) {
+      for (int k = 0; k < 5; ++k) ex_text(5, DASH[k], COLX[k], y, fade * 0.55f);
+      continue;
+    }
+    const ghost *g = &q.row[r];
+    time_t w = (time_t)g->when;
+    const struct tm *tm = localtime(&w);
+    ex_text(5, g->metres > 0 ? "WIN" : "LOSE", COLX[0], y, fade);
+    float x = COLX[1];
+    for (int k = 0; k < 5 && g->name[k] >= 0; ++k, x += 28.0f * 0.7f) {
+      const float xf[6] = { x, y + 4.0f, 0.7f, 0, 0, 0.7f };
+      anm_draw_sprite_xf(anm_sprite(NAME_GLYPH5 + g->name[k]), xf, fade);
+    }
+    if (jp_text(1, GB_AREA_JP[g->area & 7], COLX[2], y + 12.0f, 1.0f, fade) <= 0.0f) ex_text(2, GB_AREA_NAME[g->area & 7], COLX[2], y + 4.0f, fade);
+    if (is_r35(&CARDB_CARS[g->maker][g->car])) snprintf(t, sizeof t, "%d/%d", g->power, g->handling);
+    else snprintf(t, sizeof t, "%dHP", car_tune_hp(CARDB_CARS[g->maker][g->car].hp, g->power));
+    ex_text(2, t, COLX[3], y + 4.0f, fade);
+    if (tm) {
+      snprintf(t, sizeof t, "%02d/%02d/%02d", (tm->tm_year + 1900) % 100, tm->tm_mon + 1, tm->tm_mday);
+      ex_text(2, t, COLX[4], y + 4.0f, fade);
+    }
+  }
 }
 
 
@@ -250,7 +331,7 @@ static void cp_story(const menu_state *m, float fade) {
 static void draw_card_page(const menu_state *m, int clock, float fade, int bars, void (*draw3d)(void *), void *ctx) {
   draw_back(ID.bg_carsel, clock % 240, fade);
   anm_draw(ID.line, clock % anm_frames(ID.line), fade);
-  if (draw3d) draw3d(ctx); /* (the car turning behind the page's layer) */
+  if (draw3d) draw3d(ctx); /* (the car turning behind the page's layer, page 8's rows too) */
   switch (m->card_page) {
   case CP_STORY: cp_story(m, fade); break;
   case CP_GHOST: cp_ghost(m, fade); break;
@@ -263,4 +344,114 @@ static void draw_card_page(const menu_state *m, int clock, float fade, int bars,
   anm_swap title = { anm_sprite(T_TOPBAR_MES), cp_title_sprite(m->card_page) };
   draw_topbar(bars, fade, &title);
   draw_bottom(bars, fade);
+}
+
+/* ---- 8: the port's own (no arcade page): the story's progress and the dress-up parts of the card, the car turning behind them as on the other pages.
+ * STORY CHAPTER SET (a set of 20 episodes: the story goes on from its first) lists the sets up to the furthest reached (cstorymax) and on to the end of
+ * the car's story (the 100th episode from where it started: set 5, 81-100, a stock car's; set 10, 181-200, a fully tuned one's, which starts at 101),
+ * those not reached grey: OK on one does nothing, but the fifth OK in a row opens it (SND_TIME_EXTEND, as FREE DRIVE: a hidden way to skip ahead).
+ * UNLOCK ALL PARTS: every dress-up part won (dress_lv 63, as the setting's ALL PARTS). Both ask for a second OK; BACK or another row cancels it. The
+ * card is confirmed from the other pages (the gas there). ---- */
+enum { CPT_SET, CPT_PARTS, CPT_ROWS };
+/* (the two buttons in the middle between the top bar, 144 px down, and the bottom bar, 640: 1024 x 768) */
+static void cpt_rect(int row, float r[4]) { r[0] = 192.0f, r[1] = 392.0f - 74.0f + 84.0f * (float)row, r[2] = 640.0f, r[3] = 64.0f; }
+static int cpt_hit(float x, float y) {
+  for (int i = 0; i < CPT_ROWS; ++i) {
+    float r[4];
+    cpt_rect(i, r);
+    if (x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]) return i;
+  }
+  return -1;
+}
+static int cpt_max_set(const menu_state *m) {
+  cp_car c = cp_of(m);
+  int d = m->st_max_div_car[c.mk][c.sl], now = m->st_div_car[c.mk][c.sl];
+  return d > now ? d : now;
+}
+/* the sets listed: those reached, and on to the end of the car's story (its 100th episode) */
+static int cpt_sets(const menu_state *m) {
+  cp_car c = cp_of(m);
+  const int end = m->tune_full[c.mk][c.sl] ? 9 : 4, max = cpt_max_set(m);
+  return (max > end ? max : end) + 1;
+}
+static void cpt_set_name(int d, char *s, int n) {
+  const int first = d / 5 * 100 + d % 5 * 20 + 1;
+  snprintf(s, (size_t)n, "%d-%d", first, first + 19);
+}
+static void cp_tools_draw(const menu_state *m, float screen_w, float screen_h) {
+  cp_car c = cp_of(m);
+  const int rival = cardb_is_rival(c.mk, c.o->car), parts_all = m->dress_lv[c.mk][c.sl] >= 63, max = cpt_max_set(m);
+  char l[CPT_ROWS][64], set[32];
+  cpt_set_name(m->card_set, set, sizeof set);
+  snprintf(l[CPT_SET], sizeof l[0], "STORY CHAPTER SET  <  %s  >", set);
+  snprintf(l[CPT_PARTS], sizeof l[0], rival ? "NO PARTS FOR THIS CAR" : parts_all ? "ALL PARTS UNLOCKED" : "UNLOCK ALL PARTS");
+  hud_ui_begin(screen_w, screen_h);
+  for (int i = 0; i < CPT_ROWS; ++i) {
+    float r[4];
+    cpt_rect(i, r);
+    const int sel = m->card_row == i, off = (i == CPT_PARTS && (rival || parts_all)) || (i == CPT_SET && m->card_set > max);
+    hud_ui_rect(r[0], r[1], r[2], r[3], 0.9f, 0.9f, 0.9f, 0.92f); /* (the car turns behind: the buttons are see-through) */
+    hud_ui_button(r[0], r[1], r[2], r[3], sel);
+    const float px = fminf(3.2f, (r[2] - 32.0f) / hud_ui_text_width(l[i], 1.0f)), g = off ? 0.55f : 1.0f;
+    hud_ui_text(l[i], r[0] + 0.5f * (r[2] - hud_ui_text_width(l[i], px)), r[1] + 0.5f * (r[3] - 7.0f * px), px, g, g, g, 0.95f);
+  }
+  char note[96] = "";
+  if (m->card_ask == 1 + CPT_SET) snprintf(note, sizeof note, "PRESS OK AGAIN TO GO TO CHAPTERS %s. BACK: CANCEL", set);
+  else if (m->card_ask == 1 + CPT_PARTS) snprintf(note, sizeof note, "PRESS OK AGAIN TO UNLOCK EVERY PART. BACK: CANCEL");
+  if (note[0]) {
+    const float px = fminf(2.4f, 900.0f / hud_ui_text_width(note, 1.0f));
+    hud_ui_text(note, 0.5f * (1024.0f - hud_ui_text_width(note, px)), 560.0f, px, 1.0f, 0.85f, 0.3f, 0.95f);
+  }
+  hud_ui_end();
+}
+/* the page's input: 0 (the card is confirmed from the other pages); *used: the input was the page's (not a page change) */
+static int cp_tools_step(menu_state *m, int dx, int dy, int ok, int back, int *used) {
+  cp_car c = cp_of(m);
+  const int max = cpt_max_set(m), sets = cpt_sets(m);
+  *used = 1;
+  if (back && m->card_ask) { snd_menu(SND_CANCEL); m->card_ask = 0; return 0; }
+  if (back) { *used = 0; return 0; }
+  if (dy) {
+    m->card_row = (m->card_row + (dy > 0 ? 1 : CPT_ROWS - 1)) % CPT_ROWS;
+    m->card_ask = m->card_knock = 0;
+    snd_menu(SND_CURSOR);
+    return 0;
+  }
+  if (dx && m->card_row == CPT_SET) {
+    m->card_set = (m->card_set + (dx > 0 ? 1 : sets - 1)) % sets;
+    m->card_ask = m->card_knock = 0;
+    snd_menu(SND_CURSOR);
+    return 0;
+  }
+  if (!ok) { *used = 0; return 0; }
+  const int rival = cardb_is_rival(c.mk, c.o->car);
+  if (m->card_row == CPT_PARTS && (rival || m->dress_lv[c.mk][c.sl] >= 63)) { snd_effect("error", 1.0f); return 0; }
+  if (m->card_row == CPT_SET && m->card_set > max) { /* (a set not reached: the fifth OK in a row opens it) */
+    m->card_ask = 0;
+    if (++m->card_knock < 5) { snd_effect("error", 1.0f); return 0; }
+    m->card_knock = 0;
+    menu_story_max(m, c.mk, c.sl);
+    m->st_max_div_car[c.mk][c.sl] = (signed char)m->card_set, m->st_max_bits_car[c.mk][c.sl] = 0;
+    m->garage_changed = 1;
+    snd_menu(SND_TIME_EXTEND);
+    fprintf(stderr, "card: chapter set %d opened\n", m->card_set);
+    return 0;
+  }
+  if (m->card_ask != 1 + m->card_row) { m->card_ask = 1 + m->card_row; snd_menu(SND_CURSOR); return 0; }
+  m->card_ask = 0;
+  menu_story_max(m, c.mk, c.sl); /* (the furthest set kept first) */
+  if (m->card_row == CPT_SET) {
+    const int d = m->card_set;
+    m->st_div = d;
+    m->st_bits = d == m->st_max_div_car[c.mk][c.sl] ? m->st_max_bits_car[c.mk][c.sl] : 0;
+    m->st_div_car[c.mk][c.sl] = m->st_div, m->st_bits_car[c.mk][c.sl] = m->st_bits;
+    m->st_bonus_car[c.mk][c.sl] &= (unsigned char)~8; /* (a new run from this set: the losses before it no longer stand between it and the undefeated bonuses) */
+    fprintf(stderr, "card: the story set to %d (episodes cleared 0x%x), the furthest %d\n", m->st_div, m->st_bits, m->st_max_div_car[c.mk][c.sl]);
+  } else {
+    m->dress_lv[c.mk][c.sl] = 63;
+    fprintf(stderr, "card: every dress-up part unlocked\n");
+  }
+  m->garage_changed = 1;
+  snd_menu(SND_SELECT);
+  return 0;
 }

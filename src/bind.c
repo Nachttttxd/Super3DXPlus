@@ -9,13 +9,14 @@
 /* SDL keycodes of the defaults (SDLK_*; no SDL here): the arrows are SDLK_SCANCODE_MASK | the scancode */
 enum {
   K_LEFT = 0x40000050, K_RIGHT = 0x4000004F, K_UP = 0x40000052, K_DOWN = 0x40000051,
-  K_ENTER = 13, K_SPACE = 32, K_BACKSPACE = 8, K_TAB = 9, K_X = 'x', K_Z = 'z', K_C = 'c', K_R = 'r', K_T = 't', K_P = 'p', K_L = 'l'
+  K_ENTER = 13, K_SPACE = 32, K_BACKSPACE = 8, K_TAB = 9, K_X = 'x', K_Z = 'z', K_C = 'c', K_R = 'r', K_T = 't', K_P = 'p', K_L = 'l',
+  K_ESC = 27, K_F10 = 0x40000043
 };
 
 static const char *const MENU_NAMES[BM_COUNT] = { "LEFT", "RIGHT", "UP", "DOWN",
                                                   "OK (GAS)", "BACK (BRAKE)", "VIEW" };
 static const char *const RACE_NAMES[BR_COUNT] = { "STEER LEFT", "STEER RIGHT", "GAS", "BRAKE", "SHIFT UP", "SHIFT DOWN", "CAMERA",
-                                                  "AT / MT", "PAUSE", "GEAR 1", "GEAR 2", "GEAR 3", "GEAR 4", "GEAR 5", "GEAR 6", "HEADLIGHT FLASH" };
+                                                  "AT / MT", "PAUSE", "GEAR 1", "GEAR 2", "GEAR 3", "GEAR 4", "GEAR 5", "GEAR 6", "HEADLIGHT FLASH", "QUIT GAME" };
 
 static bind_slot B[BIND_CONTEXTS][BR_COUNT][BIND_SLOTS];
 static const char *(*key_namer)(int code);
@@ -102,7 +103,8 @@ void bind_context_defaults(int ctx) {
     put(ctx, BR_CAMERA, 0, BIND_KEY, K_C), put(ctx, BR_CAMERA, 1, BIND_KEY, K_TAB);
     put(ctx, BR_CAMERA, PK, BIND_PAD, BP_Y), put(ctx, BR_CAMERA, PK + 1, BIND_PAD, BP_BACK);
     put(ctx, BR_TRANS, 0, BIND_KEY, K_T);
-    put(ctx, BR_PAUSE, 0, BIND_KEY, K_P), put(ctx, BR_PAUSE, PK, BIND_PAD, BP_START);
+    put(ctx, BR_PAUSE, 0, BIND_KEY, K_P), put(ctx, BR_PAUSE, 1, BIND_KEY, K_ESC), put(ctx, BR_PAUSE, PK, BIND_PAD, BP_START);
+    put(ctx, BR_QUIT, 0, BIND_KEY, K_F10);
     put(ctx, BR_FLASH, 0, BIND_KEY, K_L), put(ctx, BR_FLASH, PK, BIND_PAD, BP_X);
   }
   dirty = 1;
@@ -240,29 +242,50 @@ void bind_save(const char *dir) {
   if (!dir || !*dir) return;
   char path[1100];
   path_of(path, sizeof path, dir);
+  if (bind_save_path(path)) dirty = 0;
+}
+
+int bind_save_path(const char *path) {
   FILE *f = fopen(path, "w");
-  if (!f) return;
+  if (!f) return 0;
   fprintf(f, "bindings 1\n");
   for (int a = 0; a < BA_COUNT; ++a) fprintf(f, "x %d %d %d %d %d\n", a, AX[a].axis, AX[a].invert, AX[a].dead, AX[a].sens);
   for (int c = 0; c < BIND_CONTEXTS; ++c)
     for (int a = 0; a < bind_actions(c); ++a)
       for (int s = 0; s < BIND_SLOTS; ++s)
         if (B[c][a][s].kind != BIND_NONE) fprintf(f, "%d %d %d %d %d\n", c, c == BIND_RACE && a >= BR_RESET_FILE ? a + 1 : a, s, B[c][a][s].kind, B[c][a][s].kind == BIND_PAD ? file_code(B[c][a][s].code) : B[c][a][s].code);
-  fclose(f);
-  dirty = 0;
+  const int ok = !ferror(f);
+  return fclose(f) == 0 && ok;
 }
 
+static int load_path(const char *path);
 void bind_load(const char *dir) {
   bind_defaults();
   if (!dir || !*dir) return;
   char path[1100];
   path_of(path, sizeof path, dir);
+  load_path(path);
+}
+
+int bind_load_path(const char *path) {
   FILE *f = fopen(path, "r");
-  if (!f) return;
+  int version = 0;
+  const int ok = f && fscanf(f, "bindings %d", &version) == 1 && version == 1;
+  if (f) fclose(f);
+  if (!ok) return 0; /* (a file that is not a layout: the bindings as they are) */
+  bind_defaults();
+  load_path(path);
+  dirty = 1;
+  return 1;
+}
+
+static int load_path(const char *path) {
+  FILE *f = fopen(path, "r");
+  if (!f) return 0;
   int version = 0;
   if (fscanf(f, "bindings %d", &version) != 1 || version != 1) {
     fclose(f);
-    return;
+    return 0;
   }
   memset(B, 0, sizeof B); /* (what the file lacks is unbound) */
   int c, a, s, kind, code;
@@ -287,6 +310,11 @@ void bind_load(const char *dir) {
     if (bind_lookup(BIND_RACE, BIND_KEY, K_L) < 0) B[BIND_RACE][BR_FLASH][0] = (bind_slot){ BIND_KEY, K_L };
     if (bind_lookup(BIND_RACE, BIND_PAD, BP_X) < 0) B[BIND_RACE][BR_FLASH][BIND_KEYS] = (bind_slot){ BIND_PAD, BP_X };
   }
+  /* a file from before QUIT GAME (Esc closed the game, pressed twice): Esc the pause's second key and F10 QUIT GAME, where they are free */
+  if (count(BIND_RACE, BR_QUIT, BIND_KEY) + count(BIND_RACE, BR_QUIT, BIND_PAD) == 0) {
+    if (bind_lookup(BIND_RACE, BIND_KEY, K_ESC) < 0 && B[BIND_RACE][BR_PAUSE][1].kind == BIND_NONE) B[BIND_RACE][BR_PAUSE][1] = (bind_slot){ BIND_KEY, K_ESC };
+    if (bind_lookup(BIND_RACE, BIND_KEY, K_F10) < 0) B[BIND_RACE][BR_QUIT][0] = (bind_slot){ BIND_KEY, K_F10 };
+  }
   /* the menus must stay usable from the keyboard and from a pad: an action the file left without keys, or without pad buttons, has its defaults for them */
   static bind_slot dflt[BR_COUNT][BIND_SLOTS];
   static bind_slot keep[BR_COUNT][BIND_SLOTS];
@@ -300,6 +328,7 @@ void bind_load(const char *dir) {
         for (int s2 = 0; s2 < BIND_SLOTS; ++s2)
           if (dflt[m][s2].kind == kind) B[BIND_MENU][m][s2] = dflt[m][s2];
   dirty = 0;
+  return 1;
 }
 
 int bind_dirty(void) { return dirty; }

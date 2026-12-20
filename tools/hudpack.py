@@ -7,7 +7,8 @@ hud.bin: "WHD1", u32 count, then per sprite: name[32], u32 w, u32 h, w*h*4 bytes
 meters.bin (tools/meters.json from meterdb.py, by CARDB_PACKS index like src/meterdb.h):
   "WMT2", u32 cars, u32 sprites; cars x 2 views (behind the car, the first person) x 6 zones (3 meters x morning, night) x 9 u16 sprite numbers in
   meterdb's part order (0xffff past the last); sprites x {u32 w, h, file offset}; pixels.
-  hud.c loads only the chosen car's."""
+  hud.c loads only the chosen car's. Each car's parts are the meters with the turbo kit's boost dial (meterdb.py KIT: since issue 129 the dial of a
+  car with no turbo from the factory is among them, hud.c shows it from the first power tune), so a meters.bin from before no longer matches."""
 import json
 import os
 import struct

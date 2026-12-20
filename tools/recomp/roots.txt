@@ -195,3 +195,5 @@ _ZN3Cut7clCutInC1Ev
 _ZN3Cut7clCutIn4InitEii
 _ZN3Cut7clCutIn6UpdateEv
 _ZN2yt4CSeq3EndEv
+_ZN2yt18GetTargetRaceFieldE5ERampfb
+_ZN2yt4CSeq15Get2DInfoTargetEP13S2DInfoTarget

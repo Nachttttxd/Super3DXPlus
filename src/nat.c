@@ -396,6 +396,12 @@ void nat_open(int port) {
   T.info.port = port;
   T.cancel = 0;
   T.have_map = 0;
+  if (getenv("MT3DX_NAT_FAKE")) { /* test: MT3DX_NAT_FAKE=<ip>: the router left alone, hosted as if on this address */
+    snprintf(T.info.ip, sizeof T.info.ip, "%s", getenv("MT3DX_NAT_FAKE"));
+    T.info.mapped = 1;
+    say(NAT_READY, "GAME HOSTED. SHARE THE ROOM CODE WITH YOUR FRIENDS");
+    return;
+  }
   say(NAT_WORKING, "SETTING UP YOUR GAME...");
   if (nat_thread_start(&T.th, worker) == 0) T.running = 1;
   else say(NAT_FAILED, "COULD NOT START HOSTING");

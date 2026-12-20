@@ -47,3 +47,11 @@ __pycache__/
 /Super3DXPlus-*.old/
 /Super3DXPlus-*.apk
 /android-icon.*
+
+# a server owner's secrets: never committed (the admin key lives outside the repo; these are a backstop)
+ADMIN-KEY*
+.dev.vars
+*.secret
+
+# working notes, drafts and players' logs: never committed
+/work/

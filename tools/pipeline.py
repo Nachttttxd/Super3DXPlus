@@ -242,7 +242,7 @@ def gen(arcade, phys):
     run("tools/neondb.py", main)
     run("tools/stage/pack_cars.py", view, "--wheel-table")
     print("dress-up, names, sounds, sparks, titles...")
-    for t in ("dressdb", "weartexts", "sounddb", "sparkdb", "titledb"):
+    for t in ("dressdb", "weartexts", "sounddb", "sparkdb", "titledb", "ghostdb"):
         run("tools/%s.py" % t, main)
     run("tools/uvtab.py")
     print("story and 10-in-a-row...")
@@ -545,6 +545,8 @@ def steps(ctx):
     st += [("menu-discs", 1800, py("tools/vsdiscs.py", os.path.join(d, "sprite"))),
            ("menu", 3600, py("tools/menupack.py", view, "data/menu.bin")),
            ("extras", 600, py("tools/extrapack.py", view, "data/menu_extra.bin")),
+           ("ghosts", 600, py("tools/ghostpack.py", d, "data/ghosts.bin")),
+           ("coin", 300, py("tools/stage/pack_coin.py", view, "data/coin.wpk")),
            ("runtime-files", 300, lambda: copy_runtime(ctx))]
     if ctx.media:
         st += [("sound", 600, lambda: prepare_sound(ctx)), ("bgm", 3600, lambda: prepare_bgm(ctx)),

@@ -5,6 +5,8 @@
 #ifndef MENU_H
 #define MENU_H
 
+#include "ghost.h"
+
 /* the Windows player's GRAPHICS API (DEBUG OPTIONS): ANGLE over Vulkan (Direct3D 11 where Vulkan does not start), ANGLE over Direct3D 11, the driver's own
  * OpenGL ES; and its FRAME PACING: the hold only where the swap does not wait for the screen, the hold always, a wait for the GPU after each swap, a cap
  * a few frames under the refresh with no vsync (a G-Sync / FreeSync screen) */
@@ -13,9 +15,27 @@ enum { MENU_PC_API_VULKAN, MENU_PC_API_D3D11, MENU_PC_API_OPENGL, MENU_PC_APIS }
 enum { MENU_ASPECT_FREE, MENU_ASPECT_4_3, MENU_ASPECT_16_9, MENU_ASPECTS }; /* (ASPECT RATIO) */
 enum { MENU_PAGE_GAMEPLAY, MENU_PAGE_DISPLAY, MENU_PAGE_GRAPHICS, MENU_PAGES }; /* (the game options' pages, one screen: MENU_GRAPHICS) */
 enum { MENU_PC_PACE_AUTO, MENU_PC_PACE_HOLD, MENU_PC_PACE_GPU_WAIT, MENU_PC_PACE_VRR_CAP, MENU_PC_PACES };
+#define MENU_FPS_CAPS 8 /* (FPS LIMIT: menu.c MENU_FPS_CAP[]) */
+/* an online service in use: the services on and that one of ONLINE SERVICES SETTINGS */
+#define MENU_SRV_VS(m) ((m)->srv.on && (m)->srv.vs)
+#define MENU_SRV_GB(m) ((m)->srv.on && (m)->srv.gb)
+#define MENU_SRV_TA(m) ((m)->srv.on && (m)->srv.ta)
+/* a service the server turns away now: all of them by its gate (panic, too old), or this one by its own switch (srv.off, MENU_OFF_*) */
+enum { MENU_OFF_VS = 1, MENU_OFF_GB = 2, MENU_OFF_TA = 4 };
+#define MENU_GATED(m, f) ((m)->srv.gate || ((m)->srv.off & (f)))
+#define MENU_CAGE_COLORS 10 /* (the roll cage's colours: render.h RENDER_CAGE_COLORS) */
+#define MENU_OUT_SCALES 6 /* (Android's SCREEN RESOLUTION: app.c MENU_OUT_PCT[]) */
+extern const int MENU_OUT_PCT[MENU_OUT_SCALES];
+#define MENU_AUDIO_LATS 3 /* (AUDIO LATENCY: 2048, 1024, 512 frames a buffer) */
 
 #define MENU_VS_PLAYERS 4
+#define MENU_SRV_MAX 8
+enum { MENU_GATE_NONE, MENU_GATE_OUTDATED, MENU_GATE_DISABLED };
+enum { MENU_GATE_ASK_NONE, MENU_GATE_ASK_RETURN, MENU_GATE_ASK_GHOST };
+enum { MENU_SRV_CHECK, MENU_SRV_ONLINE, MENU_SRV_OFFLINE, MENU_SRV_NONE /* no address yet */, MENU_SRV_NOT_ONE /* it answers, but is no Super3DX+ server */ };
 #define MENU_VS_FOUND 4
+#define MENU_VS_LIST 5     /* the server browser's rows on screen */
+#define MENU_VS_LOBBIES 50 /* and the games it keeps (scrolled through) */
 /* the dress-up GET screens a race can bring (a 10-in-a-row run: a part a rival beaten) */
 #define MENU_DRESS_DUE 16
 
@@ -80,15 +100,17 @@ typedef struct {
   short name[5];   /* the car's own name (namedb.h's characters, -1 past its end), asked for when the car is registered */
   long long used;  /* when it was last driven (time_t): the car select lists the cars by it, last used first */
   double odo0;     /* the distance (m) when the game started or the card was made: THIS TIME on the card is odo - odo0 (not saved) */
+  unsigned char key[32]; /* the online services' key (cardkey.h), made the first time the card goes online: has_key */
+  signed char has_key;
 } menu_own;
-#define MENU_GARAGE_CARS 12  /* CARDB_MAX_CARS */
+#define MENU_GARAGE_CARS 32  /* CARDB_MAX_CARS at most */
 /* The per-car arrays below are indexed by a card's slot: its model's car plus MENU_GARAGE_CARS times its dup (menu_slot, menu_own_slot) */
 #define MENU_DUPS 8
 #define MENU_GARAGE_SLOTS (MENU_GARAGE_CARS * MENU_DUPS)
 
 /* The time attack ranking, the machine's (every save's runs): per course (the time attack slot, 0..14) the best runs, fastest first,
  * for the attract loop's ranking screen, the result's place and the console's RECORD TIME. */
-#define PORT_VERSION "1.2.4" /* the release's version, shown on the INFORMATION screen (and in CHANGELOG.md's heading) */
+#define PORT_VERSION "1.3.0" /* the release's version, shown on the INFORMATION screen (and in CHANGELOG.md's heading) */
 #define MENU_RANK_COURSES 16 /* the arcade's 15 slots (stage - 363) and the port's Hakone Outbound (car.c, issue 73) */
 #define MENU_RANK_KEEP 30
 typedef struct {
@@ -98,6 +120,7 @@ typedef struct {
   short hp;
   signed char grade;        /* the handling grade (car_tune_grade) */
   signed char cls;          /* the car's class when it ran (GetClass 0 N .. 46 SSS) */
+  signed char foreign;      /* an online row's car this build has not (an Export build's Gemballa): its plate "???", no horsepower */
 } menu_rank_row;
 
 typedef struct {
@@ -133,8 +156,17 @@ typedef struct {
   int all_out; /* GO ALL OUT (the versus lobby's GAME SETTINGS, saved, off by default): a versus with no boost for the car behind (car_set_go_all_out); the host's goes to all */
   int smooth_on; /* SMOOTH MOTION (graphics screen, saved, on by default): a race is drawn between the physics' steps where the display needs it (app.c want_smooth) */
   int fps_row, lock60; /* Android's 60 FPS LOCK row in the graphics screen (fps_row, set by the app), and the switch (saved): asks the system for a 60 Hz screen */
+  int clip_ok;   /* the platform has a clipboard (app_clipboard_row): the online screens' COPY, paste */
+  char clip[48]; /* the text for the clipboard (net_act 4) */
+  int out_row, out_scale; /* Android's DISPLAY > SCREEN RESOLUTION (issue 127): the row offered, and MENU_OUT_PCT's index (0 the panel's own); saved */
+  int host_fixed, host_room; /* NETWORK > HOST PORT: FIXED hosts an online game on room port host_room (NET_ROOM_PORT, picked once, -1 none yet) each time; saved */
+  int net_page; /* NETWORK OPTIONS' page: 0 its own rows, 1 ONLINE SERVICES SETTINGS */
   int net_row, net_ping, net_log, net_act; /* the network options screen (MENU_NETWORK): its row, PING ON THE HUD, DETAILED NET LOG (both saved), and the action it asks of the platform */
   char net_lines[6][72]; /* its connection lines, filled by the app */
+  /* the save data screen (MENU_SAVEDATA, GAMEPLAY's SAVE DATA): its row and mode (MENU_SD_*), the action asked of the app (MENU_SD_ACT_*), the
+   * exports found (names, a line about each) and the one chosen, the lines of what happened; sd_phone: Android's (a file picker, Downloads) */
+  int sd_row, sd_mode, sd_act, sd_n, sd_pick, sd_phone, sd_folder;
+  char sd_name[12][96], sd_file[12][96], sd_info[12][96], sd_msg[2][96]; /* (sd_name: sd_file as shown, in capitals) */
   int ten_beep; /* the 10 out run's beep as the rival's line is near (HUD OPTIONS), on by default */
   int ten_set; /* the 10 out run's soundtrack chosen on the BGM select: 0..4 (app.c's TEN_LOOP rows), 5 none */
   int ten_random; /* the 32-man level's BGM select left on RANDOM: the arcade's changing music (app.c ten_ext_music) */
@@ -209,7 +241,7 @@ typedef struct {
                     * 4 the 10-in-a-row's (menu_finish_ten), 0 the time attack's */
   int finish_streak; /* the episodes won in a row, with this win (the WIN result's "N WINS" from 2 on) */
   /* the mileage tally at the end of a session (MENU_MILAGE, menu_layout_milage): the card, the km it drove this time and its total before, the frames since it began */
-  int milage_card, milage_t, milage_race; /* milage_race: it came after a single player race (back to the menus after it), not from the title */
+  int milage_card, milage_t, milage_race; /* milage_race: 1 it came after a single player race (back to the menus after it), 2 after free drive, 0 from the title */
   long milage_this, milage_total0;
   /* on to the next race: how the race fades out (src/storymovie.h's STORYRACE_FADE: 1 black,
    * 2 white, 0 none), and so the screen while the next one loads and what it fades in from
@@ -247,12 +279,16 @@ typedef struct {
   /* the Windows player's debug rows (pc_row, app_pc_row): GRAPHICS API (MENU_PC_API_*, from the next start), FRAME PACING (MENU_PC_PACE_*) and the
    * FRAME TIMING LOG switch (saved on the option file's "pcgfx" line; read by main_sdl.c at the start, app_pc_pref) */
   int pc_row, pc_api, pc_pace, pc_log;
+  /* DISPLAY's VSYNC (0 on, 1 off), FPS LIMIT (MENU_FPS_CAP[] frames a second, 0 none) and AUDIO LATENCY (MENU_AUDIO_FRAMES[], from the next start): every
+   * desktop player's (win_row); saved on the option file's "pcsync" line, applied at once by main_sdl.c (app_vsync_off, app_fps_cap, app_audio_frames) */
+  int no_vsync, fps_cap, audio_lat;
   int center_tach; /* the touch controls' CENTER TACH (saved, off by default: hud.h center_tach, issue 63) */
   /* FOG (GRAPHICS: MENU_FOG_*, issue 82), SPEED BLUR (GRAPHICS: the arcade's radial blur at speed in tenths 0..10, issue 86) and BUMPER CAMERA FOV
    * (GAMEPLAY: 0 the arcade's, else MENU_ROOF_FOV[] degrees up and down, issue 83); all saved */
-  int fog_lv, blur_pct, roof_fov;
+  int fog_lv, blur_pct, roof_fov, chase_fov; /* (chase_fov: the same steps for the view from behind) */
   int glow_on; /* GRAPHICS > NEON GLOW: the night maps' fake bloom (render_flare), the arcade's, on */
   int menu_music, menu_music_have; /* VOLUME > MUSIC > MENU MUSIC (issue 94): the entry and select music of 3DX+ (0), 3DX (1) or Maxi 3 (2), saved; and whether the data has the other two's */
+  int dynres_row; /* DYNAMIC RESOLUTION shown (not on a Mali, whose steps are off) */
   int dyn_res; /* DISPLAY > DYNAMIC RESOLUTION (Android, hq_rows): the frame rate's steps of render_hq_level in a race; on. Off: the 3D stays as the settings ask */
   int orvis_on; /* GAMEPLAY > SPEED CAMERA FLASH (issue 100): the time attack's speed cameras flash the screen red when passed fast, as in the arcade; on */
   int bm_far; /* GRAPHICS > MIRROR DISTANCE (issue 83): MENU_BM_* how far the back mirror draws */
@@ -267,6 +303,37 @@ typedef struct {
   int aspect, aspect_row; /* the PC player's ASPECT RATIO (MENU_ASPECT_*, saved; FREE by default) and whether the display options have its row (app_aspect_row) */
   int opt_page; /* the game options' page open (MENU_GRAPHICS: MENU_PAGE_*) */
   int black_lv; /* the PC player's BLACK LEVEL row (0 off .. 10): the picture's blacks pulled down, for a display or driver that lifts them */
+  /* The online services (the ranking and ghost server, the lobby list): their switch and the servers to choose from (save_dir/online, app.c).
+   * Off, they are never asked: local ghosts, the offline records, direct connect and hosting work as ever. */
+  struct {
+    int on, asked; /* ONLINE SERVICES; the first start's question answered */
+    int vs, gb, ta; /* ONLINE SERVICES SETTINGS: online versus (the lobby browser, PUBLIC games, the server's help through routers), online Ghost VS battles,
+                     * online time attack records; each only while ONLINE SERVICES is on (MENU_SRV_VS/GB/TA). All three off turns the services off; turning
+                     * them on turns all three on */
+    int n, sel;    /* the servers (0: the project's own, always there), the one used */
+    int no_official; /* the file's "official 0" (only by editing it: the game never removes it): the project's own left out, list[0] another */
+    struct {
+      char name[40], url[72];
+      int state;   /* MENU_SRV_* */
+    } list[MENU_SRV_MAX];
+    int changed;   /* to be saved (app.c) */
+    int has_net;   /* the device has a network connection (app.c): the first start's question only then */
+    /* the screens: the list's cursor (servers, then ADD, REMOVE), the server last on it, the add screen and its field and keys, a press by mouse */
+    int row, pick, adding, key, tap;
+    char add[72];
+    int caret, sel_a, drag;
+    char note[64];
+    /* the server's gate (app.c gate_frame: its /api/info, and any answer, http_gate): MENU_GATE_OUTDATED this game too old for it (gate_need the
+     * oldest build it takes), MENU_GATE_DISABLED switched off (its owner's panic switch); the notice over the menus (gate_open: MENU_GATE_ASK_RETURN, or
+     * MENU_GATE_ASK_GHOST with OFFLINE MODE too), its button, a tap on it; the ghost battle taken offline for now (gate_offline, till the gate lifts) */
+    int gate, gate_need, gate_open, gate_btn, gate_tap, gate_offline;
+    /* the server's own switches for each service (its /api/info, or a call answered 503 "off"): MENU_OFF_* bits; the notice open for one of them
+     * (gate_why, 0 for the gate); the pace it asks for (s; app.c gate_frame, lobby.c): the browser's own refresh (0 only on REFRESH), the least
+     * time between two REFRESH presses, a hosted game's listing, an online ghost race's check */
+    int off, gate_why;
+    int list_s, refresh_s, lobby_s, link_s;
+  } srv;
+  unsigned input_n; /* presses so far (any key, button or tap on a menu): the server browser stops refreshing itself when nobody is there */
   int fw_row; /* the Windows player's rows in the network options: the firewall and the log folder (app_firewall_row) */
   int win_row, fullscreen; /* the PC player's WINDOW MODE row (win_row), and the mode: 0 windowed, 1 fullscreen */
   /* the gear key pressed; the maker under the cursor meanwhile; the screen it was pressed on
@@ -327,6 +394,9 @@ typedef struct {
   menu_own own[MENU_OWN_MAX];
   int n_own, own_sel, own_view, have_sel, card_back;
   int card_page, card_row; /* the card check's page shown (0 .. 8) and the row on, on its settings pages */
+  int card_tap; /* page 8's row tapped (1 + the row) */
+  int card_ask, card_set; /* the card check's page 8 (CP_TOOLS): the row whose OK waits for a second one (1 + the row, 0 none), the chapter set chosen */
+  int card_knock;         /* page 8: the OKs in a row on a chapter set not reached yet (the fifth opens it) */
   int grid_sel; /* the car select's tile (a car's place, or n_own: a new car's) */
   int sel_age;        /* frames since the port's own selector opened (the fade in: t is reset by each move) */
   int sel_menu;       /* what MENU_VS_SEL's three discs are: 0 the versus kinds, 1 the main menu (PLAY, SETTINGS, EXIT), 2 the settings (GAME, CONTROLS, SOUND), 3 a new car's STOCK / FULL TUNED */
@@ -338,6 +408,10 @@ typedef struct {
   int save_auto; /* the one card taken without the save screen: the screen after it follows once the app has loaded it */
   menu_rank_row rank_row[MENU_RANK_COURSES][MENU_RANK_KEEP];
   unsigned char rank_n[MENU_RANK_COURSES];
+  /* the server's ranking (src/tarank.c: each course's top ten), shown instead of the machine's while rank_online (the online services on) */
+  menu_rank_row rank_on_row[MENU_RANK_COURSES][10];
+  unsigned char rank_on_n[MENU_RANK_COURSES];
+  int rank_online;
   int dup; /* the dup of the card loaded (menu_own_load); menu_slot gives a new car's free one while one is chosen */
   /* The player's name (the card's five characters, namedb.h's, -1 past its end), asked for
    * by NAME (clSeqCardNameSelectThread) as soon as a NEW GAME starts: the grid's page
@@ -348,6 +422,9 @@ typedef struct {
   int new_named;
   int name_page, name_key, name_pop, name_char_pop;
   int st_div_car[MENU_GARAGE_MAKERS][MENU_GARAGE_SLOTS], st_bits_car[MENU_GARAGE_MAKERS][MENU_GARAGE_SLOTS];
+  /* the furthest the story got (st_div, and the episodes of that set cleared): CHAPTER SET (the card check's page 8) goes back to a set already
+   * reached and on again up to here (the save's cstorymax) */
+  int st_max_div_car[MENU_GARAGE_MAKERS][MENU_GARAGE_SLOTS], st_max_bits_car[MENU_GARAGE_MAKERS][MENU_GARAGE_SLOTS];
   signed char ten_car[MENU_GARAGE_MAKERS][MENU_GARAGE_SLOTS][10][11];
   /* each car's class (the card's +0x172: 0 N, C9..C1, B9..B1, A9..A1, S9..S1, SS9..SS1, 46
    * SSS; menu_class_update) */
@@ -367,6 +444,8 @@ typedef struct {
    * the colour select is on them (the card's COLOR key), cc_back the card screen's way back. */
   short card_plays[MENU_GARAGE_MAKERS][MENU_GARAGE_SLOTS];
   signed char ccolor[MENU_GARAGE_MAKERS][MENU_GARAGE_SLOTS];
+  /* and its roll cage's colour (issue 120, the PAINT discs' ROLL CAGE COLOR): 0 the body's paint, else render.c's colour (MENU_CAGE_COLORS) */
+  signed char cage[MENU_GARAGE_MAKERS][MENU_GARAGE_SLOTS];
   int cc_mode, cc_back;
   /* and the parts it wears, as the card keeps them for clCarConstructParam: the aero mirror
    * (card+0xc: 0 stock, 1), the wing (card+7: 0 stock, 1..3, 4 none) and the bonnet (card+6:
@@ -485,7 +564,7 @@ typedef struct {
    * distance; the app fills in what it found and the lobby each frame. */
   struct {
     int kind;            /* MENU_VS_LAN, MENU_VS_NET */
-    char ip[16]; /* the address typed, or a 15 digit room code */
+    char ip[24]; /* the address typed (with :port or not), or a room code */
     int connect;         /* the screen's ask: 1 connect (the server's: to ip; else host), -1 disconnect (the app clears it) */
     int join;            /* the screen's ask: join found game join - 1 (the app clears it) */
     int hosting;         /* the app's: this device hosts the lobby */
@@ -503,7 +582,15 @@ typedef struct {
     int timer_on, traffic_on, density; /* its rows beside all_out, saved; the host's go to all: the versus' own TIME LIMIT, the traffic, how much (car.h CAR_DENSITY_*) */
     int free; /* FREE DRIVE (hidden, experimental): this machine's own versus game, started at once, 99 km (app.c vs_menu) */
     int km_before_free; /* the lobby's distance before free drive set its 99 km, put back when it is left (issue 109) */
-    int away; /* out of the lobby, still in its game: 1 CHANGE CAR (the garage's cars, no new one), 2 CUSTOMIZE CAR (no delete); NOT READY meanwhile, back to the lobby after */
+    int away; /* out of the lobby, still in its game: 1 CHANGE CAR (the garage's cars, no new one), 2 CUSTOMIZE CAR (no delete), 3 the online lobby's GARAGE discs
+               * (CHANGE CAR or CUSTOMIZE CAR); NOT READY meanwhile, back to the lobby after */
+    int practice; /* the online lobby's PRACTICE: a free drive of this machine's own (its area, time and HP screens, then the race) while the lobby goes on;
+                   * the others see MENU_VS_PRACTICE. Over at its EXIT, when everyone else is ready (the host) or the host starts (a player) */
+    unsigned char practicing_of[MENU_VS_PLAYERS]; /* each player's, from its status */
+    int show_ip; /* the online lobby's IP ADDRESS shown (SHOW), hidden at first */
+    int copied; /* the lobby's COPY reads COPIED for these frames */
+    int caret, sel_a, drag, ctrl; /* the join screen's field: the caret (a place in ip), the selection's other end (-1 none), a mouse dragging over it,
+                                   * a Ctrl key down */
     int racing[MENU_VS_PLAYERS];
     int ramp, km;        /* the host's choice (the others: the last race's) */
     int last_place, last_n; /* the last race's place of how many (0 none) */
@@ -515,6 +602,26 @@ typedef struct {
     int focus;           /* the button the controls are on (1 + its number), 0 none yet */
     char note[64];      /* a line from the app */
     char invite[24], addr[40], natnote[64]; /* the app's, hosting online: the room code (grouped), the address it stands for, how the router took it */
+    /* the server browser (the select's third disc): the online join screen as a list of the server's public games (app.c, lobby.h); a game joined from
+     * it shows neither its room code nor its address */
+    int browse, via_browser;
+    int browse_state; /* the app's: 0 asking, 1 the list, 2 failed (browse_note why), 3 joining one */
+    int browse_n, browse_top; /* the games; the first one on screen */
+    char browse_id[MENU_VS_LOBBIES][17], browse_name[MENU_VS_LOBBIES][25];
+    unsigned char browse_pl[MENU_VS_LOBBIES], browse_max[MENU_VS_LOBBIES], browse_lock[MENU_VS_LOBBIES];
+    short browse_ping[MENU_VS_LOBBIES]; /* the server's estimate, ms (-1 unknown) */
+    char browse_note[64];
+    int browse_join;    /* the screen's ask: join row browse_join - 1 (the app clears it) */
+    int browse_refresh; /* the screen's ask: the list again (the app clears it) */
+    int public_game;    /* the host's: the game listed in the server browser (PRIVATE at first) */
+    /* passwords and kicks (protocol 180): the host's GAME SETTINGS PASSWORD makes one (host_pw, shown above the players; "" none); a joiner the host
+     * turned away for it types one on the join screen's keyboard (pw_ask: the field is pw, CONNECT tries again with it); the host's KICK beside a
+     * player (pressed twice: kick_arm, then the app's kick) */
+    char host_pw[9], pw[9];
+    int pw_ask;
+    int pw_caret, pw_sel_a, pw_drag;
+    int kick_arm, kick_arm_t; /* the place whose KICK reads SURE? (1 + it), for these frames */
+    int kick;          /* the screen's ask: kick place kick - 1 (the app clears it) */
     /* the area vote (MENU_VS_AREA, the arcade's clseqJoCourseSelectThread): the app opens it
      * (area_go) when the host's START opens the vote, fills in the others' cards from their
      * status (menu_vs_status) and the host's result (area_final); the screen keeps this
@@ -552,9 +659,38 @@ typedef struct {
       int title; /* (0 not sent) */
       int aero, mirror, wing, bonnet, wheel, neon, vinyl; /* its dress-up (menu_car's) */
       int ccolor; /* the special colour its card wears (0 its own) */
+      int cage;   /* its roll cage's colour (0 the body's) */
       int stock_hp; /* a stand-in's (a car this build has not, shown as another): the real car's stock horsepower, 0 the car's own */
     } match[MENU_VS_PLAYERS];
   } vs;
+  /* Ghost Versus Battle (src/ghostmenu.h): MENU_GHOST's step, what the store said (src/ghost.h), who is raced; what the race gave waits for
+   * MENU_GHOST_GET's screens */
+  struct {
+    int step, flow;          /* GB_* ; how the rival is looked for: 0 level, 1 battle history, 2 who defeated you, 3 card name, 4 a challenge */
+    int wait;                /* a question is out: 1 + the step its answer goes to */
+    int waited;              /* the frames it has been */
+    int online;              /* the store is the server's (ghost_online) */
+    int fail, fail_sel, fail_next; /* the server did not answer: RETRY / RACE OFFLINE GHOSTS / EXIT, and where the question's answer was to go */
+    int taken, taken_sel;    /* after a won race: the crown raced for went to another card meanwhile (reward.holder): RACE FOR THE CROWN / NOT NOW; 2 + a press */
+    ghost_query q;
+    ghost list[GHOST_ROWS];  /* the strip on show, and its place kept for the way back */
+    int n, list_sel, names_n;
+    ghost areas[GHOST_AREAS]; /* the ghosts of the player chosen, by area */
+    unsigned area_mask;
+    int level, card_level, area; /* the level chosen (GHOST_LEVELS: the top), the card's own, the area */
+    int has_history, has_rematch;
+    short name[5];           /* the name searched for */
+    ghost me, who;           /* the card as it races, and its rival */
+    int rematch, tutorial;
+    int back_to;             /* the step a rival was chosen on */
+    int scroll_from, pos;    /* the area cards' place on the screen */
+    int note, note_t;        /* a line said for a moment (GB_NOTE_*) */
+    /* after the race */
+    ghost_reward reward;
+    int finish;              /* the result on show is a ghost battle's */
+    int due;                 /* GB_DUE_*: the screens to come */
+    int get, get_t, get_out; /* the one up, its frame, its fade out */
+  } gb;
   /* Controller and keyboard input (menu_action; docs/INPUT.md): the presses since the last step, which step() makes menu_in of.
    * focus: the row of the list screens (the save slots, the option rows, the card settings' row), name_x / name_y the cursor on the
    * name grid. */
@@ -565,12 +701,16 @@ typedef struct {
    * and whether it waits for an input, and a note under the list. */
   int bind_ctx, bind_row, bind_col, bind_wait, bind_wait_t; /* bind_wait_t: the frames the wait has lasted (it gives up after 8 s) */
   char bind_note[72];
+  int bind_ask; /* the LAYOUTS list: the cell whose OK waits for a second one (1 + row * 3 + column), 0 none */
   float axis_raw[56]; /* the pad's and a wheel's axes as they are (bind.h AXIS_COUNT; the binding screen's AXES list shows them live) */
   float axis_base[56]; /* the axes as they were when the wait for one began (a wheel's pedal rests at the end of its throw) */
   int axis_cand[8], n_axis_cand, axis_choose, axis_pick; /* the wait for an axis: those that moved in its 5 s, then the choice between them */
 } menu_state;
 enum { MENU_VS_OFF, MENU_VS_CONNECTING, MENU_VS_LOBBY, MENU_VS_LOADING, MENU_VS_RACE };
-enum { MENU_VS_LAN, MENU_VS_NET, MENU_VS_KINDS };
+enum { MENU_VS_LAN, MENU_VS_NET, MENU_VS_BROWSE /* (MENU_VS_NET with vs.browse) */, MENU_VS_KINDS };
+/* the versus select's discs, left to right: LAN, SERVER BROWSER, DIRECT CONNECT (menu_extra.bin's EX_DISC + 40 + k in that order) */
+#define MENU_VS_DISC_KIND(k) ((k) == 1 ? MENU_VS_BROWSE : (k) == 2 ? MENU_VS_NET : MENU_VS_LAN)
+#define MENU_VS_KIND_DISC(kd) ((kd) == MENU_VS_BROWSE ? 1 : (kd) == MENU_VS_NET ? 2 : 0)
 #define MENU_VS_RAMPS 22
 
 /* The attract loop (mseqDemo) runs MOVIE, TITLE, RANKING, LOGO, PROLOGUE and round again; a tap
@@ -589,8 +729,12 @@ enum { MENU_MOVIE, MENU_TITLE, MENU_RANKING, MENU_LOGO, MENU_PROLOGUE, MENU_STAR
        MENU_ST_LEVEL, MENU_ST_RIVAL, MENU_PRE, MENU_ST_TUNE, MENU_TEN_COURSE, MENU_TEN_LEVEL,
        MENU_TG_GET, MENU_TG_AERO, MENU_TG_PART, MENU_TG_WEAR, MENU_OPTION, MENU_SAVE, MENU_HAVE, MENU_GARAGE,
        MENU_CARD, MENU_LVUP, MENU_ST_EFF, MENU_TG_WHEEL, MENU_TG_SELECT, MENU_TG_MAKER, MENU_NAME,
-       MENU_TG_VINYL, MENU_VS, MENU_VS_SEL, MENU_VS_AREA, MENU_VS_MATCH, MENU_SHOGO, MENU_VS_STAR, MENU_INFO, MENU_LAYOUT, MENU_POEM, MENU_BONUS, MENU_CARDSET, MENU_BINDINGS, MENU_HUDOPT, MENU_VOLUME, MENU_PORTINFO, MENU_RUMBLE, MENU_MILAGE, MENU_DISPLAY, MENU_NETWORK, MENU_GRAPHICS, MENU_TENCLR };
-enum { MENU_GAME_STORY, MENU_GAME_TEN, MENU_GAME_TA, MENU_GAME_VS };
+       MENU_TG_VINYL, MENU_VS, MENU_VS_SEL, MENU_VS_AREA, MENU_VS_MATCH, MENU_SHOGO, MENU_VS_STAR, MENU_INFO, MENU_LAYOUT, MENU_POEM, MENU_BONUS, MENU_CARDSET, MENU_BINDINGS, MENU_HUDOPT, MENU_VOLUME, MENU_PORTINFO, MENU_RUMBLE, MENU_MILAGE, MENU_DISPLAY, MENU_NETWORK, MENU_GRAPHICS, MENU_TENCLR, MENU_GHOST, MENU_GHOST_GET,
+       MENU_ONLINE_ASK /* the first start's question: online services on or off */, MENU_SERVERS /* NETWORK OPTIONS' CHANGE SERVER */,
+       MENU_SAVEDATA /* GAMEPLAY's SAVE DATA: export, import */ };
+enum { MENU_SD_MAIN, MENU_SD_PICK, MENU_SD_SURE, MENU_SD_DONE };
+enum { MENU_SD_ACT_NONE, MENU_SD_ACT_EXPORT, MENU_SD_ACT_LIST, MENU_SD_ACT_IMPORT, MENU_SD_ACT_FOLDER, MENU_SD_ACT_PHONE_PICK, MENU_SD_ACT_RESTART };
+enum { MENU_GAME_STORY, MENU_GAME_TEN, MENU_GAME_TA, MENU_GAME_VS, MENU_GAME_GHOST };
 /* ANISOTROPIC FILTERING's steps as the degree asked for (render_aniso: 1 off) */
 static const int MENU_ANISO[5] = { 1, 2, 4, 8, 16 };
 /* DRAW DISTANCE's steps (GRAPHICS, saved): the draw ranges and the far plane times these (0, the arcade's, by default) */
@@ -618,6 +762,7 @@ typedef struct {
   float model[16];
   int mirror, wing, bonnet, wheel;
   int tuned; /* the player's own car in a dress-up screen: it shows its tune's exhaust and roll cage (src/partdb.h) */
+  int cage, cage_show; /* its roll cage's colour (0 the body's), and the cage shown whatever the tune (the ROLL CAGE COLOR select's) */
   int tune_set, tune_pw, tune_hd; /* (tune_set: the tune levels it shows, not the car on hand's: the car select's tiles) */
   float lift;
   /* its under neon (menu_state.neon's) */
@@ -630,9 +775,13 @@ typedef struct {
    * columns, render_params.wheels'), at its own place */
   int turned;
   float tyre[4][16];
+  /* the driver at the wheel: constructBody shows DRIVER with the modes of a race (0, 3) alone, which the versus' cars flying in have too
+   * (clSeqJoMatchingInformation; the ghost battle's clSeqTgMatchingInformation the menus' 1) */
+  int driver;
 } menu_car;
 typedef struct {
   int n;
+  int need; /* how many of them, from the first, must be in before any is shown (0: all) */
   menu_car cars[MENU_MAX_CARS];
   float eye[3], at[3];
   float fov_x; /* radians, on the arcade's 4:3 screen */
@@ -641,6 +790,13 @@ typedef struct {
    * menu_wheel_get's) at matrix wheel_model */
   int get_wheel;
   float wheel_model[16];
+  /* the Maxi Coin screen's (src/ghostmenu.h): data/coin.wpk is wanted, how many coins are in the air and where each is; part: what draw3d draws,
+   * 1 the cars, 2 the coins */
+#define MENU_COINS 10
+  int coin, n_coin, part;
+  float coin_model[MENU_COINS][16];
+  /* the ghost battle's cars coming in: data/tgfloor.wpk's floor grid under them (Target_anm.igb's, the cars' space) */
+  int tgfloor;
 } menu_scene;
 
 /* Needs anm_load() first. Starts the attract loop. */
@@ -655,6 +811,7 @@ void menu_garage_reset(menu_state *m);
 /* The driven car's story and 10-in-a-row results back to its per car arrays; car k's
  * (own[k]) into st_div, st_bits and ten_result, k the car driven. */
 void menu_own_store(menu_state *m);
+void menu_story_max(menu_state *m, int mk, int sl);
 void menu_own_sort(menu_state *m); /* the cars by last used (the car select's order) */
 void menu_own_load(menu_state *m, int k);
 /* GetClass (0x857bb0c) of car (maker, car) by its story and 10-in-a-row results. */
@@ -679,7 +836,11 @@ int menu_title(const menu_state *m);
 /* a finished run into the course's ranking: its place (1 first), 0 not kept; the time of the fastest, 0 none */
 int menu_rank_add(menu_state *m, int course, const menu_rank_row *row);
 int menu_rank_best(const menu_state *m, int course);
+/* the ranking shown for a ranking slot: the server's while online, else the machine's; its rows (fastest first) and their count */
+int menu_rank_view(const menu_state *m, int course, const menu_rank_row **rows);
 int menu_own_find(const menu_state *m, int maker, int car, int dup);
+/* a card's number in the ghost battle's store (ghost.h) */
+void menu_own_id(const menu_own *o, unsigned id[2]);
 /* the first dup of a model no card of the save has, -1 when all MENU_DUPS are taken */
 int menu_free_dup(const menu_state *m, int maker, int car);
 /* the array slot of the car on hand (m->maker, m->car; a new car in the choosing: its free dup), and of a card */
@@ -713,6 +874,14 @@ void menu_story_lost(menu_state *m, int won);
 /* The 10-in-a-row's race: its clEffTenCourseType (0..9), EStage and level. */
 int menu_ten_course(const menu_state *m);
 int menu_ten_stage(const menu_state *m);
+/* Ghost Versus Battle: the card as it would be raced; a race set up (the rival and the rest in m->gb); after menu_finish_open, its end: WIN or
+ * LOSE, the distance, the dress-up gauge, and the screens the reward calls for queued */
+void menu_ghost_me(const menu_state *m, ghost *me);
+void menu_finish_ghost(menu_state *m, int won, float gap, float total);
+void menu_finish_ghost_reward(menu_state *m, const ghost_reward *reward);
+void menu_ghost_taken_test(menu_state *m);
+void menu_ghost_crown_test(menu_state *m, int area); /* (MT3DX_GHOST_CROWN=<area>) */ /* (MT3DX_GHOST_TAKEN: the crown-taken screen) */ /* (what the store says it gave, a moment later) */
+void menu_ghost_look(const ghost *g, int *pack, int *paint);
 /* Open the pause menu over the race. */
 void menu_pause_open(menu_state *m);
 /* (a test: choice k decided at once) */
@@ -763,6 +932,7 @@ void menu_finish_vs(menu_state *m, int place, int n, int timeup);
 int menu_vs_stars(menu_state *m, int place, int n);
 /* the stars screen (MENU_VS_STAR) for star_from and star_delta, then the lobby */
 void menu_vs_star_open(menu_state *m);
+void menu_ghost_coins_open(menu_state *m, int won, int total); /* (a test: the Maxi Coin screen by itself) */
 /* The story ending (clEndingConsole): MENU_ENDING_LEN frames; the movie's band at frame t (0
  * the whole screen, 1 the bottom 640 x 192, 2 the top: clSubScreen), the frame the skip goes
  * to, the staff roll's draw over the movie at m->ending_t, and back to the menus after it */
@@ -777,11 +947,26 @@ float menu_bgm_level(const menu_state *m);
 int menu_meter(const menu_state *m);
 /* the host closed the game under a versus race: back to MENU_VS, off, with `note` on it */
 void menu_vs_closed(menu_state *m, const char *note);
+/* a keyboard's key (an SDL key code) on the online join screen: its field's letter, digit, period or colon, or its back space (with something to
+ * delete); 1 taken */
+int menu_vs_type(menu_state *m, int key);
+/* a Ctrl key down or up (the join screen's Ctrl+A, C, X, V) */
+void menu_vs_ctrl(menu_state *m, int down);
+/* the clipboard's text for the join screen's field (asked for with net_act 5): taken if it is a room code or an address (its characters, its length) */
+void menu_vs_paste(menu_state *m, const char *text);
+/* a right click at (x, y) (1024 x 768): on the join screen's field, a paste asked for (1); anything else 0 (the menus' back) */
+int menu_vs_right_click(menu_state *m, float x, float y);
+/* (tests) the online lobby's PRACTICE pressed */
+void menu_vs_practice(menu_state *m);
+/* PRACTICE over (its race left, or its screens): back in the lobby, with `note` (NULL none) */
+void menu_vs_practice_end(menu_state *m, const char *note);
 /* The area vote's status byte (the lobby's HELLO, which the servers pass on unread): 0 the
  * lobby, 1 racing, MENU_VS_CHOOSING + card while choosing, MENU_VS_VOTED + card voted,
  * MENU_VS_OMAKASE + card voted by omakase, MENU_VS_FINAL + card the host's result */
 /* (in the lobby: 0 not ready, MENU_VS_READY ready) */
-enum { MENU_VS_READY = 12 };
+enum { MENU_VS_READY = 12, MENU_VS_PRACTICE = 13 /* (in PRACTICE: counts as ready for the host's START) */ };
+/* free drive, or the online lobby's PRACTICE: one machine's own race, untimed, no votes but its own */
+#define MENU_VS_SOLO(m) ((m)->vs.free || (m)->vs.practice)
 enum { MENU_VS_CHOOSING = 2, MENU_VS_VOTED = 16, MENU_VS_OMAKASE = 32, MENU_VS_FINAL = 48, MENU_VS_CARDS = 9 };
 /* then the time zone vote's (+ zone, 0 morning, 1 night): MENU_VS_DAY choosing, MENU_VS_DAY_VOTED
  * voted, MENU_VS_DAY_FINAL the host's result, MENU_VS_DAY_OMAKASE left to the others; and
@@ -823,6 +1008,7 @@ void menu_vs_loading(menu_state *m);
 const char *menu_vs_ramp_name(int ramp);
 /* the player's name in capitals for the online lobby (kana as romaji) */
 void menu_name_ascii(const menu_state *m, char *out, int n);
+void menu_glyphs_ascii(const short name[5], char *out, int n); /* (a name's glyphs as letters; "PLAYER" for none) */
 /* clRaceThread::finiStory on a won episode (story_n): clears it, and the division's last
  * (its 20th, A+'s fifth) moves the story on to the next division. */
 void menu_story_clear(menu_state *m, int n);

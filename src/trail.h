@@ -14,7 +14,9 @@ void trail_reset(void);
 /* one arcade frame of car slot s: its body matrix, its car (pack, body 0..3 aero), the camera's view matrix (world -> camera,
  * GL column-major) of this frame, and whether it makes trail (the arcade's enableToGenerateTailLampTrail and the car shown) */
 void trail_step(int s, const float body[16], int pack, int aero, const float view[16], int on);
-/* the trails onto the scene (view space: proj alone) */
-void trail_draw(const mat4 *proj, render_params *rp);
+/* the trails onto the scene (view space: proj alone). alpha: how far the picture is from the step before to the last one (smooth
+ * motion; 1 the last), so the trails leave from the lamps where they are drawn; shake: the turn of the camera's frame (3 x 3,
+ * row-major) the view is drawn with on top of trail_step's, NULL none */
+void trail_draw(const mat4 *proj, float alpha, const float *shake, render_params *rp);
 
 #endif

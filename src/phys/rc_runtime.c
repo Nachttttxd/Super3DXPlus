@@ -80,15 +80,52 @@ uint32_t rc_fopen(uint32_t path) {
   return 0;
 }
 
+/* a ghost's run, read and written (rc_runtime.h): handles 6 and 7 */
+#define RC_RUN_R 6u
+#define RC_RUN_W 7u
+#define RC_RUN_MAX (8u << 20) /* (a 20 km run is 200 KB) */
+int rc_record;
+const unsigned char *rc_run_in;
+size_t rc_run_in_len;
+unsigned char *rc_run_out;
+size_t rc_run_out_len;
+static size_t rc_run_in_at, rc_run_out_cap;
+static int rc_run_in_eof;
+
 static FILE *rc_file(uint32_t f) { return f >= 1 && f <= 4 ? rc_files[f - 1] : NULL; }
 
 uint32_t rc_fread(uint32_t buf, uint32_t size, uint32_t n, uint32_t f) {
+  if (f == RC_RUN_R) {
+    if (!size || !n) return 0;
+    size_t left = rc_run_in_len - rc_run_in_at, got = left / size;
+    if (got >= n) got = n;
+    else rc_run_in_eof = 1;
+    memcpy(VA(buf), rc_run_in + rc_run_in_at, got * size);
+    rc_run_in_at += got * size;
+    return (uint32_t)got;
+  }
   FILE *fp = rc_file(f);
   if (!fp || !size || !n) return 0;
   return (uint32_t)fread(VA(buf), size, n, fp);
 }
 
+uint32_t rc_fwrite(uint32_t buf, uint32_t size, uint32_t n, uint32_t f) {
+  if (f != RC_RUN_W || !size) return 0; /* (the arcade's other files are not written) */
+  size_t add = (size_t)size * n;
+  if (add > RC_RUN_MAX || rc_run_out_len + add > RC_RUN_MAX) return 0;
+  if (rc_run_out_len + add > rc_run_out_cap) {
+    size_t cap = (rc_run_out_len + add) * 2;
+    unsigned char *p = realloc(rc_run_out, cap);
+    if (!p) return 0;
+    rc_run_out = p, rc_run_out_cap = cap;
+  }
+  memcpy(rc_run_out + rc_run_out_len, VA(buf), add);
+  rc_run_out_len += add;
+  return n;
+}
+
 uint32_t rc_feof(uint32_t f) {
+  if (f == RC_RUN_R) return (uint32_t)rc_run_in_eof;
   FILE *fp = rc_file(f);
   return !fp || feof(fp) ? 1 : 0;
 }
@@ -165,6 +202,16 @@ static int rc_is_carry(const char *p) {
 }
 
 uint32_t rc_fopen_mode(uint32_t path, uint32_t mode) {
+  if (!strcmp((const char *)VA(path), RC_RUN_IN)) {
+    if (!rc_run_in || *(const char *)VA(mode) != 'r') return 0;
+    rc_run_in_at = 0, rc_run_in_eof = 0;
+    return RC_RUN_R;
+  }
+  if (!strcmp((const char *)VA(path), RC_RUN_OUT)) {
+    if (*(const char *)VA(mode) != 'w') return 0;
+    rc_run_out_len = 0;
+    return RC_RUN_W;
+  }
   if (rc_is_carry((const char *)VA(path))) {
     const char *m = (const char *)VA(mode);
     if (m[0] == 'w') rc_carry_len = 0;

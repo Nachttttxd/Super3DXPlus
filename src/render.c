@@ -88,7 +88,7 @@ static const char *FS_GLOSS =
 
 /* ---- the look file: the cars' tuning (render.h render_look) ---- */
 static render_look look_cfg = {
-  .race = { 2.0f, 0.6f, 1.0f, 1.0f, 1.0f }, .menu = { 2.5f, 0.6f, 1.0f, 1.0f, 2.0f }, .menu_glass_screen = 0.5f, .menu_ff_ambient = 0.41f, .menu_ff_fill = 1.1f, .menu_car_ambient = 0.0f,
+  .race = { 2.0f, 0.6f, 1.0f, 1.0f, 1.0f }, .menu = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f }, .menu_car_ambient = 0.0f,
 };
 static char look_path[1100];
 static time_t look_mtime;
@@ -102,28 +102,23 @@ static void look_write_default(const char *path) {
   FILE *f = fopen(path, "w");
   if (!f) return;
   fputs("# How the cars' paint and glass look: a number after each name, # starts a comment. Saved while the game runs, it applies at once.\n"
-        "# race_* is in a race (the car reflects the screen), menu_* the menus' cars (the static environment map).\n"
+        "# race_* is in a race (the car reflects the screen), menu_* the menus' cars (the arcade's own menu shading, 1 each).\n"
         "#\n"
         "# the paint's reflection: the environment map's weight times this (the arcade's own is 1)\n"
         "race_env_gain 2.0\n"
-        "menu_env_gain 2.5\n"
+        "menu_paint_reflect 1.0\n"
         "# the windows: how much of their texture's alpha they keep (lower: clearer), and how much they reflect (times the glass reflection map)\n"
         "race_glass_alpha 0.6\n"
-        "menu_glass_alpha 0.6\n"
+        "menu_window_alpha 1.0\n"
         "race_glass_reflect 1.0\n"
-        "menu_glass_reflect 1.0\n"
+        "menu_window_reflect 1.0\n"
         "# the reflection's contrast: the environment's brightness raised to this (above 1 darkens the mids, so the highlights stand out without\n"
         "# washing the paint)\n"
         "race_env_curve 1.0\n"
-        "menu_env_curve 2.0\n"
         "# the sun's glint on the paint\n"
         "race_specular 1.0\n"
         "menu_specular 1.0\n"
-        "# the menus' windows: how much of the menu's picture (the screen so far) they reflect instead of the static map (0..1)\n"
-        "menu_glass_screen 0.5\n"
-        "# the menus' lighting: the interior (fixed-function) parts' ambient and the camera light's diffuse, and an ambient added to the paint\n"
-        "menu_ff_ambient 0.41\n"
-        "menu_ff_fill 1.1\n"
+        "# an ambient light added to the menus' paint\n"
         "menu_car_ambient 0.0\n", f);
   fclose(f);
 }
@@ -132,12 +127,14 @@ static void look_read(const char *path) {
   FILE *f = fopen(path, "r");
   if (!f) return;
   struct { const char *name; float *v; } keys[] = {
-    { "race_env_gain", &look_cfg.race.env_gain }, { "menu_env_gain", &look_cfg.menu.env_gain },
-    { "race_glass_alpha", &look_cfg.race.glass_alpha }, { "menu_glass_alpha", &look_cfg.menu.glass_alpha },
-    { "race_glass_reflect", &look_cfg.race.glass_reflect }, { "menu_glass_reflect", &look_cfg.menu.glass_reflect },
+    { "race_env_gain", &look_cfg.race.env_gain }, /* (menu_env_gain, menu_glass_*, menu_env_curve, menu_glass_screen and menu_ff_*, in the files written
+     * before the menus had the arcade's programs, tuned another formula: not read) */
+    { "menu_paint_reflect", &look_cfg.menu.env_gain },
+    { "race_glass_alpha", &look_cfg.race.glass_alpha }, { "menu_window_alpha", &look_cfg.menu.glass_alpha },
+    { "race_glass_reflect", &look_cfg.race.glass_reflect }, { "menu_window_reflect", &look_cfg.menu.glass_reflect },
     { "race_specular", &look_cfg.race.specular }, { "menu_specular", &look_cfg.menu.specular },
-    { "race_env_curve", &look_cfg.race.env_curve }, { "menu_env_curve", &look_cfg.menu.env_curve },
-    { "menu_glass_screen", &look_cfg.menu_glass_screen }, { "menu_ff_ambient", &look_cfg.menu_ff_ambient }, { "menu_ff_fill", &look_cfg.menu_ff_fill }, { "menu_car_ambient", &look_cfg.menu_car_ambient },
+    { "race_env_curve", &look_cfg.race.env_curve },
+    { "menu_car_ambient", &look_cfg.menu_car_ambient },
   };
   char line[200], name[64];
   while (fgets(line, sizeof line, f)) {
@@ -169,7 +166,10 @@ void render_look_poll(void) {
  * compiled to ARB programs that the car IGBs carry (tools/stage/scene.py car_shader), the rest
  * of a car (tyres, underbody) and the traffic take the fixed-function lighting with
  * car_light.lua's material. Lights and eye are in the model's space. PROG picks the program
- * (WPK_LIT_*), CUTOUT the alpha-tested variant. */
+ * (WPK_LIT_*), CUTOUT the alpha-tested variant. MENU: the menus' cars, which the arcade loads
+ * from models of their own (BodyMenuIGB, car_common.lua BodyIGBGet with a mode other than 0):
+ * the same meshes and maps as BodyIGB's, but other car.cg and car_blend.cg programs, that read
+ * the whole of the static environment map. */
 static const char *VS_LIT =
   "attribute vec3 aPos; attribute vec2 aUV; attribute vec4 aColor; attribute vec3 aNormal;\n"
   "uniform mat4 uMVP, uMV; uniform vec3 uEye, uL0, uL1, uL2, uD0, uD1, uD2, uAmb; uniform float uPower; uniform vec2 uFog;\n"
@@ -213,8 +213,12 @@ static const char *VS_LIT =
    * sphere map's v takes the upper half of the image */
   "  vColor = vec4(d, 1.0 - uPower);\n"
   "  vHalf = normalize(normalize(uEye - aPos) + uL0); vNormal = aNormal;\n"
+  "#if MENU\n"
+  "  vEnv = normalize((uMV * vec4(aNormal, 0.0)).xyz).xy * 0.5 + 0.5;\n"
+  "#else\n"
   "  vec2 n = (uMV * vec4(aNormal, 0.0)).xy * 0.5 + 0.5;\n"
   "  vEnv = vec2(n.x, n.y * 0.5 + 0.5);\n"
+  "#endif\n"
   "#else\n"
   /* car_blend.cg: the view vector reflected about the normal in view space, the upper 40% */
   "  vFacing = dot(aNormal, uEye - aPos);\n"
@@ -223,7 +227,11 @@ static const char *VS_LIT =
   "  vec3 e = p * inversesqrt(dot(p, p) + 1.0);\n"
   "  vec3 n = normalize((uMV * vec4(aNormal, 0.0)).xyz);\n"
   "  vec2 r = e.xy - 2.0 * dot(e, n) * n.xy;\n"
+  "#if MENU\n"
+  "  vEnv = r + 0.9;\n" /* (the map repeats) */
+  "#else\n"
   "  vEnv = vec2(r.x * 0.5 + 0.5, (r.y * 0.5 + 0.5) * 0.4 + 0.6);\n"
+  "#endif\n"
   "#endif\n"
   "}\n";
 static const char *FS_LIT =
@@ -279,7 +287,12 @@ static const char *FS_LIT =
   "  c.rgb *= ao;\n"
   "#elif PROG == 1\n"
   /* the environment scaled by its own brightness, plus a specular power of 256 */
+  "#if MENU\n"
+  "  vec3 e = texture2D(uEnv, vEnv).rgb * vColor.rgb;\n"
+  "  e *= dot(e, e);\n"
+  "#else\n"
   "  vec3 e = pow(screen_env(texture2D(uEnv, vec2(vEnv.x, 1.0 - vEnv.y)).rgb), vec3(uCurve)) * vColor.rgb;\n"
+  "#endif\n"
   "  highp float s = pow(clamp(dot(normalize(vNormal), normalize(vHalf)), 0.0, 1.0), 256.0);\n"
   "#if FRAME_ENV\n"
   /* the clear coat: the frame's reflection squared (its lights, not a grey wash of the dark
@@ -292,12 +305,15 @@ static const char *FS_LIT =
   /* glass (see-through: its specular map's reflection is faint) shows what is overhead more
    * than the sky; the opaque parts (wheels, lamp bodies) as they were */
   /* the glass is drawn in two layers, the faces turned from the eye (uSide 1: the far windows, the near ones' inner skins) and then those
-   * turned to it (-1) by their normals, not their windings (the cars' models mix both): each window is one layer, the far ones under the near */
+   * turned to it (-1) by their normals: each window is one layer, the far ones under the near (the menus' cars: the near ones alone) */
   "  if ((vFacing > 0.0) == (uSide > 0.0)) discard;\n"
   /* (the one batch holds the windows and the badges, the lamp covers: only the dark, not quite opaque window texels take the look file's glass alpha) */
   "  float win = step(t.a, 0.95) * step(dot(t.rgb, vec3(0.3333)), 0.25);\n"
+  "#if MENU\n"
+  "  vec4 c = vec4(mix(t.rgb, texture2D(uEnv, vEnv).rgb, min(texture2D(uSpec, vUV).r * uLook.z, 1.0)) * ao, t.a * mix(1.0, uLook.y, win)) * vColor;\n"
+  "#else\n"
   "  vec4 c = vec4(mix(t.rgb, glass_env(texture2D(uEnv, vEnv).rgb), min(texture2D(uSpec, vUV).r * uLook.z, 1.0)) * ao, t.a * mix(1.0, uLook.y, win)) * vColor;\n"
-
+  "#endif\n"
   "#endif\n"
   "#if CUTOUT\n"
   "  if (c.a < 0.5) discard;\n"
@@ -319,8 +335,9 @@ typedef struct {
 static float frame_k;
 static int frame_wet; /* the wet road takes the last frame too (render_hq_options) */
 static int frame_env; /* lit_init: car.cg with the frame's reflection */
-/* by WPK_LIT_* * 2 + alpha-tested (car.cg's output is opaque: its pair is the same program) */
-static lit_prog lit_progs[2 * WPK_LIT_PROGS];
+/* by WPK_LIT_* * 2 + alpha-tested (car.cg's output is opaque: its pair is the same program), then the menus' car.cg and car_blend.cg */
+#define LIT_MENU (2 * (WPK_LIT_PROGS - WPK_LIT_CAR))
+static lit_prog lit_progs[2 * WPK_LIT_PROGS + LIT_MENU];
 /* the overhead map's texture unit and 1 / tan of its half angle (render_overhead) */
 #define OVER_UNIT 3
 /* the baked ambient occlusion's texture unit, and whether it shows (wpk_ao) */
@@ -545,10 +562,10 @@ static int prog_init(scene_prog *p, const char *fs) {
   return 0;
 }
 
-static int lit_init(lit_prog *p, int prog, int cutout) {
+static int lit_init(lit_prog *p, int prog, int cutout, int menu) {
   char head[128], vs[8192], fs[8192];
-  snprintf(head, sizeof head, "#define PROG %d\n#define CUTOUT %d\n#define FRAME_ENV %d\n", prog, cutout,
-           frame_env && prog == 1);
+  snprintf(head, sizeof head, "#define PROG %d\n#define CUTOUT %d\n#define FRAME_ENV %d\n#define MENU %d\n", prog, cutout,
+           frame_env && prog == 1 && !menu, menu);
   snprintf(vs, sizeof vs, "%s%s", head, VS_LIT);
   snprintf(fs, sizeof fs, "%s%s", head, FS_LIT);
   const char *attribs[] = { "aPos", "aUV", "aColor", "aNormal" };
@@ -619,8 +636,13 @@ int render_init(void) {
         lit_progs[2 * k + 1] = lit_progs[2 * k];
         continue;
       }
-      if (lit_init(&lit_progs[2 * k + c], k, c)) return -1;
+      if (lit_init(&lit_progs[2 * k + c], k, c, 0)) return -1;
     }
+  for (int i = 0; i < LIT_MENU; ++i) {
+    int k = WPK_LIT_CAR + i / 2;
+    if (k == WPK_LIT_CAR && i % 2) lit_progs[2 * WPK_LIT_PROGS + i] = lit_progs[2 * WPK_LIT_PROGS + i - 1];
+    else if (lit_init(&lit_progs[2 * WPK_LIT_PROGS + i], k, i % 2, 1)) return -1;
+  }
 #ifdef WMMT_EGL
   wmmt_glGenVertexArraysOES = (PFNGLGENVERTEXARRAYSOESPROC)eglGetProcAddress("glGenVertexArraysOES");
   wmmt_glBindVertexArrayOES = (PFNGLBINDVERTEXARRAYOESPROC)eglGetProcAddress("glBindVertexArrayOES");
@@ -637,6 +659,34 @@ int render_init(void) {
 }
 
 static int is_pot(int v) { return v > 0 && (v & (v - 1)) == 0; }
+
+/* the roll cage's colours (render_params.cage, issue 120): solid textures made when first drawn; 0 is the body's paint */
+/* (orange, green and purple are the R32's special paints as its textures have them, bnr32_body01_colB03/B07/B05; the teal Aizawa's Supra's cage,
+ * jza80_body01_Aizawa's patch) */
+static const uint8_t CAGE_RGB[RENDER_CAGE_COLORS][3] = { { 0, 0, 0 },       { 22, 22, 24 },  { 115, 118, 122 }, { 228, 228, 226 }, { 172, 18, 20 },
+                                                         { 255, 143, 18 },  { 226, 176, 12 }, { 42, 162, 116 }, { 0, 255, 234 },   { 114, 5, 176 } };
+static GLuint cage_tex[RENDER_CAGE_COLORS];
+static GLuint cage_texture(int k) {
+  if (!cage_tex[k]) {
+    uint8_t px[4 * 4 * 4];
+    for (int i = 0; i < 16; ++i) px[4 * i] = CAGE_RGB[k][0], px[4 * i + 1] = CAGE_RGB[k][1], px[4 * i + 2] = CAGE_RGB[k][2], px[4 * i + 3] = 255;
+    glGenTextures(1, &cage_tex[k]);
+    glBindTexture(GL_TEXTURE_2D, cage_tex[k]);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  }
+  return cage_tex[k];
+}
+
+/* texture t of scene s one a paint stands in for (the body's colour): its own paints', or, in an aero kit that takes the car's textures
+ * (wpk_share_sync), the car's */
+static int paint_slot(const wpk_scene *s, uint32_t t) {
+  for (uint32_t i = 0; i < s->n_paints; ++i)
+    if (s->paints[i].dst == t) return 1;
+  if (s->share && s->share_idx && t < s->n_tex && s->share_idx[t] != 0xFFFF && s->share != s) return paint_slot(s->share, s->share_idx[t]);
+  return 0;
+}
 
 /* all n bytes at off, 0 when read */
 static int read_at(int fd, void *dst, size_t n, off_t off) {
@@ -919,6 +969,7 @@ int wpk_open(wpk_scene *s, const char *path) {
 
   /* paint textures: "p<k>:<name of the texture they replace>" */
   const wpk_tex *tex = s->tex_tbl;
+  s->driver_tex = s->lit ? wpk_find_texture(s, "body04") : -1;
   for (uint32_t i = 0; s->tex_wet && !v3 && i < h.n_tex; ++i) s->tex_wet[i] = (unsigned char)road_texture(tex[i].name);
   for (uint32_t i = 0; i < h.n_tex; ++i) {
     const char *n = tex[i].name;
@@ -1528,6 +1579,7 @@ static struct {
   /* render_hq_level's: what has been given up for the frame rate, and as asked: the share
    * of the screen's size the 3D is drawn at, the samples and the bloom */
   int level, samples0;
+  int fixed; /* render_hq_fixed's: the size and samples stay level 0's, and the levels give up effects alone (HQ_FX) */
   float user_scale; /* the RESOLUTION SCALE option's share, on top of the level's */
   float scale, bloom0;
   int opt_bloom, opt_ao, opt_paint, opt_wet; /* render_hq_options' (the settings' switches) */
@@ -1917,7 +1969,7 @@ int render_hq(int samples, float bloom) {
   /* car.cg again, with the frame's reflection */
   frame_env = 1;
   lit_prog np;
-  if (lit_init(&np, WPK_LIT_CAR, 0) == 0) { /* (its output is opaque: one for both, as render_init) */
+  if (lit_init(&np, WPK_LIT_CAR, 0, 0) == 0) { /* (its output is opaque: one for both, as render_init) */
     glDeleteProgram(lit_progs[2 * WPK_LIT_CAR].id);
     lit_progs[2 * WPK_LIT_CAR] = lit_progs[2 * WPK_LIT_CAR + 1] = np;
   } else {
@@ -1955,27 +2007,56 @@ void render_ssao(float k) {
 }
 
 /* the levels' frame scale, samples (0 as asked), bloom (as asked or none), occlusion, the
- * last frame's reflections */
-static const struct { float scale; int samples, bloom, ao, env; } HQ_LEVEL[HQ_LEVELS_N] = {
-  { 1.0f, 0, 1, 1, 1 },   { 1.0f, 0, 1, 0, 1 },   { 0.9f, 0, 1, 0, 1 },   { 0.84f, 0, 1, 0, 1 },
-  { 0.84f, 2, 1, 0, 1 },  { 0.75f, 2, 1, 0, 1 },  { 0.75f, 2, 0, 0, 1 },  { 0.75f, 2, 0, 0, 0 },
-  { 0.66f, 2, 0, 0, 0 },  { 0.58f, 2, 0, 0, 0 }, /* (a weak GPU's last resorts: a Mali-G52 sat at 38 fps on level 7) */
+ * last frame's reflections, NEON GLOW (as asked or none) */
+typedef struct { float scale; int samples, bloom, ao, env, glow; } hq_level_t;
+static const hq_level_t HQ_LEVEL[HQ_LEVELS_N] = {
+  { 1.0f, 0, 1, 1, 1, 1 },   { 1.0f, 0, 1, 0, 1, 1 },   { 0.9f, 0, 1, 0, 1, 1 },   { 0.84f, 0, 1, 0, 1, 1 },
+  { 0.84f, 2, 1, 0, 1, 1 },  { 0.75f, 2, 1, 0, 1, 1 },  { 0.75f, 2, 0, 0, 1, 0 },  { 0.75f, 2, 0, 0, 0, 0 },
+  { 0.66f, 2, 0, 0, 0, 0 },  { 0.58f, 2, 0, 0, 0, 0 }, /* (a weak GPU's last resorts: a Mali-G52 sat at 38 fps on level 7) */
 };
+/* render_hq_fixed's levels: nothing made again, only passes left out (the occlusion, NEON GLOW, the bloom, the reflections) */
+#define HQ_FX_N 5
+static const hq_level_t HQ_FX[HQ_FX_N] = {
+  { 1.0f, 0, 1, 1, 1, 1 }, { 1.0f, 0, 1, 0, 1, 1 }, { 1.0f, 0, 1, 0, 1, 0 }, { 1.0f, 0, 0, 0, 1, 0 }, { 1.0f, 0, 0, 0, 0, 0 },
+};
+static const hq_level_t *hq_lv(void) { return hq.fixed ? &HQ_FX[hq.level < HQ_FX_N ? hq.level : HQ_FX_N - 1] : &HQ_LEVEL[hq.level]; }
+
+/* a Mali (or VKGL_MALI=1 as one): 1 */
+int render_is_mali(void) {
+  static int mali = -1;
+  if (mali < 0) {
+    const char *r = (const char *)glGetString(GL_RENDERER);
+    mali = (r && (strstr(r, "Mali") || strstr(r, "Immortalis"))) || getenv("VKGL_MALI");
+  }
+  return mali;
+}
 
 int render_hq_level(int level) {
   if (!hq.on) return 0;
-  level = level < 0 ? 0 : level >= HQ_LEVELS_N ? HQ_LEVELS_N - 1 : level;
+  const int top = hq.fixed ? HQ_FX_N - 1 : HQ_LEVELS_N - 1;
+  level = level < 0 ? 0 : level > top ? top : level;
   hq.level = level;
-  int samples = HQ_LEVEL[level].samples && HQ_LEVEL[level].samples < hq.samples0 ? HQ_LEVEL[level].samples : hq.samples0;
-  float scale = HQ_LEVEL[level].scale * hq.user_scale;
+  const hq_level_t *l = hq_lv();
+  int samples = l->samples && l->samples < hq.samples0 ? l->samples : hq.samples0;
+  float scale = l->scale * hq.user_scale;
   if (samples != hq.samples || scale != hq.scale) {
     hq.samples = samples;
     hq.scale = scale;
     blur.w = blur.h = 0; /* the targets again, at the new size */
   }
-  hq.bloom = HQ_LEVEL[level].bloom && hq.opt_bloom ? hq.bloom0 : 0.0f;
+  hq.bloom = l->bloom && hq.opt_bloom ? hq.bloom0 : 0.0f;
   return level;
 }
+
+int render_hq_fixed(int on) {
+  if (!hq.on || hq.fixed == !!on) return hq.level;
+  hq.fixed = !!on;
+  return render_hq_level(0);
+}
+
+int render_hq_top(void) { return hq.fixed ? HQ_FX_N - 1 : HQ_LEVELS_N - 1; }
+
+int render_hq_glow(void) { return !hq.on || hq_lv()->glow; }
 
 /* the RESOLUTION SCALE option: the share of the screen's size the 3D is drawn at (0.4 to 1), under the frame rate's own steps */
 void render_hq_scale(float scale) {
@@ -2013,7 +2094,7 @@ static void hq_resolve_bloom(void) {
     fprintf(stderr, "render_hq: %dx%d in %s\n", blur.w, blur.h, names[hq.fmt]);
     hq_said = 1;
   }
-  int ao = hq.ssao_ok && hq.view_set && HQ_LEVEL[hq.level].ao && hq.opt_ao;
+  int ao = hq.ssao_ok && hq.view_set && hq_lv()->ao && hq.opt_ao;
   if (!hq.msrt) {
     glBindFramebuffer(GL_READ_FRAMEBUFFER_, hq.ms_fbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER_, blur.fbo);
@@ -2089,12 +2170,7 @@ int render_blur_begin(float amount, int w, int h) {
   if (blur.w != w || blur.h != h || (blur.w > 0 && blur.deep != deep)) {
     if (blur.fbo) {
       /* (a Mali, whose driver lost the GPU right after a mid-race step of the size (issue 117): nothing in flight while they are made again) */
-      static int mali = -1;
-      if (mali < 0) {
-        const char *r = (const char *)glGetString(GL_RENDERER);
-        mali = (r && (strstr(r, "Mali") || strstr(r, "Immortalis"))) || getenv("VKGL_MALI");
-      }
-      if (mali) glFinish();
+      if (render_is_mali()) glFinish();
       glDeleteFramebuffers(1, &blur.fbo);
       if (hq.on && blur.drawn && !blur.kept) blur.kept = blur.tex;
       else glDeleteTextures(1, &blur.tex);
@@ -2149,12 +2225,16 @@ int render_blur_begin(float amount, int w, int h) {
   glBindFramebuffer(GL_FRAMEBUFFER, !hq.on ? blur.fbo : hq.msrt ? hq.rt_fbo : hq.ms_fbo);
   blur.amount = amount > 1.0f ? 1.0f : amount < 0.0f ? 0.0f : amount;
   const GLuint last = blur.kept ? blur.kept : blur.tex;
-  if (hq.on && frame_env && HQ_LEVEL[hq.level].env && (hq.opt_paint || hq.opt_wet)) { /* the last frame for the paint and the wet road */
+  if (hq.on && frame_env && hq_lv()->env && (hq.opt_paint || hq.opt_wet)) { /* the last frame for the paint and the wet road */
     glActiveTexture(GL_TEXTURE0 + FRAME_UNIT);
     glBindTexture(GL_TEXTURE_2D, last);
     glActiveTexture(GL_TEXTURE0);
     frame_k = hq.opt_paint ? 0.9f : 0.0f;
     frame_wet = hq.opt_wet;
+  } else if (hq.on && frame_env) { /* (the reflections given up: not the last frame's texture left bound there, stale or being drawn to) */
+    glActiveTexture(GL_TEXTURE0 + FRAME_UNIT);
+    glBindTexture(GL_TEXTURE_2D, white_tex);
+    glActiveTexture(GL_TEXTURE0);
   }
   if (hq.on) { /* the last frame as the cars' environment */
     glActiveTexture(GL_TEXTURE0 + OVER_UNIT);
@@ -2592,10 +2672,10 @@ static void lit_begin(lit_draw *d, const mat4 *mvp, const mat4 *model, const flo
     float n = sqrtf(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]);
     for (int k = 0; k < 3; ++k) d->l[i][k] = n > 0 ? l[k] / n : 0;
   }
-  /* the menus' third light, from the camera (fixed-function parts only, see render_params.ff_fill): along the view, in the model's frame */
+  /* the menus' last light (fixed-function parts only, see render_params.ff_fill), in the model's frame */
   {
-    const float *v = p->view.m;
-    float w[3] = { -v[2], -v[6], -v[10] }, l[3];
+    const float *w = p->fill_dir;
+    float l[3];
     for (int k = 0; k < 3; ++k) l[k] = -(m[4 * k] * w[0] + m[4 * k + 1] * w[1] + m[4 * k + 2] * w[2]);
     float n = sqrtf(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]);
     for (int k = 0; k < 3; ++k) d->l[2][k] = n > 0 ? l[k] / n : 0;
@@ -2606,6 +2686,7 @@ static void lit_begin(lit_draw *d, const mat4 *mvp, const mat4 *model, const flo
 }
 
 static const lit_prog *lit_use(lit_draw *d, int idx, const render_params *p) {
+  if (p->menu && idx / 2 >= WPK_LIT_CAR) idx += 2 * (WPK_LIT_PROGS - WPK_LIT_CAR);
   const lit_prog *lp = &lit_progs[idx];
   if (d->cur != idx) glUseProgram(lp->id);
   d->cur = idx;
@@ -2854,6 +2935,7 @@ void wpk_draw(const wpk_scene *s, const mat4 *view_proj, const mat4 *model, cons
       const int cored = blend == 1 && !s->lit && !s->solid && b->cutout && core_on;
       const int core = pass == WPK_CUTOUT && cored, fringe = pass == WPK_BLEND && cored;
       if (kind != pass && !core) continue;
+      if (p->menu == 1 && s->lit && s->driver_tex >= 0 && b->tex == (uint32_t)s->driver_tex) continue;
       if (s->lit) {
         const lit_prog *lp = lit_use(&ld, 2 * b->prog + (kind == WPK_CUTOUT), p);
         glass_lp = lp;
@@ -2932,19 +3014,30 @@ void wpk_draw(const wpk_scene *s, const mat4 *view_proj, const mat4 *model, cons
         }
         last_flags = b->flags;
       }
-      glBindTexture(GL_TEXTURE_2D, b->tex == 0xFFFF ? white_tex : s->textures[b->tex]);
+      if (p->cage > 0 && p->cage < RENDER_CAGE_COLORS && ch->group == WPK_ROLLBAR && b->tex != 0xFFFF && paint_slot(s, b->tex)) {
+        GLuint ct = cage_texture(p->cage);
+        glBindTexture(GL_TEXTURE_2D, ct);
+      } else {
+        glBindTexture(GL_TEXTURE_2D, b->tex == 0xFFFF ? white_tex : s->textures[b->tex]);
+      }
       bind_batch(s, b, &bound);
       if (core != core_set) glUniform1f(pr->alpha_ref, (core_set = core) ? CORE_ALPHA : 0.5f);
       /* a car's glass (blended, no depth write, one batch for all its windows): the far windows' faces first, then the near's, so one seen
-       * through another layers right (the faces turned away from the eye, then those turned to it) */
+       * through another layers right (the faces turned away from the eye, then those turned to it). The menus' as the arcade's: the faces
+       * turned to the eye alone, writing depth (two layers darkened what is seen through a windscreen) */
       int glass2 = s->lit && b->prog == WPK_LIT_CAR_BLEND && glass_lp && glass_lp->side >= 0;
-      if (glass2) {
+      const int one_glass = glass2 && p->menu && pass == WPK_BLEND;
+      if (one_glass) {
+        glUniform1f(glass_lp->side, -1.0f);
+        glDepthMask(GL_TRUE);
+      } else if (glass2) {
         glUniform1f(glass_lp->side, 1.0f);
         glDrawElements(GL_TRIANGLES, (GLsizei)b->count, GL_UNSIGNED_SHORT, (const void *)(uintptr_t)b->ioff);
         glUniform1f(glass_lp->side, -1.0f);
         p->draws++;
       }
       glDrawElements(GL_TRIANGLES, (GLsizei)b->count, GL_UNSIGNED_SHORT, (const void *)(uintptr_t)b->ioff);
+      if (one_glass) glDepthMask(GL_FALSE);
       if (b->tex != 0xFFFF) s->tex_warm[b->tex] = 1;
       s->pools[b->pool].warm = 1;
       p->draws++;
@@ -3013,6 +3106,7 @@ static int senv_blit(int w, int h) {
   return 1;
 }
 #endif
+
 
 int render_screen_env(int w, int h) {
   if (hq.on) return blur.w > 0;

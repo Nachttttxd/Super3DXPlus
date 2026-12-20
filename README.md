@@ -9,6 +9,9 @@ This is an accessibility-focused native port of *Wangan Midnight Maximum Tune 3D
 
 The goal of this project is to allow you to play the game natively, and access its features like car saving/loading without needing to run several additional programs and compatibility layers to do so.
 
+Join the Discord community here:
+https://discord.com/invite/khk4RWWpEj
+
 Showcase videos: 
 
 https://www.youtube.com/watch?v=WwAjkctDoF4 (Solo play)
@@ -113,6 +116,7 @@ Re3DX+ was touch-only, Japan-only, and basic in functionality. Super3DX+ adds:
 - Menus and flow reworked for a non-arcade setting, as authentic as possible
 - A rebuilt car save/load system, like a modern Banapass-style garage
 - The original race UI restored, with touch controls optional
+- Ghost Versus Battle, with the arcade's own starter ghosts, crowns, Maxi Coins and dress-up parts to earn (`docs/GHOST.md`)
 - Restored features: 10 Outrun music, story-mode visual upgrades (roll cages, exhaust, Gatchan's Celsior parts), body color customization, and more
 - Many bug fixes, such as broken texture conversions and missing tuning parts
 
@@ -132,9 +136,6 @@ Only tested on a Raspberry Pi 5 (8 GB). Other models should work with simple con
 
 ## Status
 
-**Not implemented:**
-- Ghost VS. Battle / Crowns (lack of interest - Super3DX+ is strictly native, doesn't use a server to sync crowns, so it would be quite boring.)
-
 **Known bugs:**
 - Bumper/roof camera does not work with unlocked framerates. This is due to massive instability and game breaking bugs it was causing, so this will present at the original 60hz update rate for now. In the future it is going to require rebuilding from the ground up in order to get it working in a stable way.
 - Menu slider animations are buggy.
@@ -148,7 +149,7 @@ Only tested on a Raspberry Pi 5 (8 GB). Other models should work with simple con
 **Maybe later (NOT planned atm. Just possibly could be added down the line):**
 - Rollback netcode for Online VS
 - Easier EXE installer / updater
-- Implementation of online leaderboards/ghost battles, with community-hosted servers.
+- Online leaderboards and ghost battles, with community-hosted servers. Ghost Versus Battle is offline for now.
 
 
 ## Licence and credits
