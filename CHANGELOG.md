@@ -4,7 +4,22 @@ What Super3DX+ adds or changes compared with [Re3DX+](NOTICE.md). Longer explana
 
 ## Unreleased
 
-**Versus: protocol 181** (smaller race packets, the race data check): it does not race 1.3.0.
+**Versus: protocol 182** (smaller race packets, the race data check, host hand-off): it does not race 1.3.0.
+
+- **Versus: the game goes on when the host leaves.** STOP HOSTING with other players in the lobby hands the game to the player who joined
+  first: their game opens a new lobby with the same settings and password, and everyone else moves to it on their own. If that player does not
+  answer in 10 seconds, the next one is asked.
+- **Versus: type your own lobby password.** GAME SETTINGS > PASSWORD opens a keyboard: type one and press SET, or press RANDOM for a made-up
+  one as before.
+- **Versus: broken rival packets are ignored.** A packet with a position that is not a number, or that moves a car more than 4 metres in one
+  frame, is dropped and logged instead of throwing the car across the map.
+- **Ghost battle: crowns weaken the longer they are held.** As in the arcade, a crown ghost held a long time gets easier to beat. Online, the
+  clock starts after 15 days (the server owner can change this, or turn it off).
+- **Time attack: your online place after a new best**, during the race: "NEW BEST: 12TH OF 80 ONLINE, 3RD OF 9 IN THIS CAR".
+- **Online: delete your own runs.** NETWORK OPTIONS > ONLINE SERVICES SETTINGS > DELETE MY ONLINE RUNS removes the card's ghosts, crowns and
+  time attack times from the server (press twice). Only the card you are using; your saves stay.
+- **No network, no online rows.** Without a network connection, the online services rows are hidden and the online modes work as off. They
+  come back within a few seconds of the network returning.
 
 - **Versus: a player leaving before a route split no longer crashes the others (issues 139, 140).** The arcade waits at a split until every machine
   has voted on the way to go, and a machine that had left kept its last "not voted yet" for ever: the others never decided and drove off the end

@@ -16,10 +16,11 @@ enum { MENU_ASPECT_FREE, MENU_ASPECT_4_3, MENU_ASPECT_16_9, MENU_ASPECTS }; /* (
 enum { MENU_PAGE_GAMEPLAY, MENU_PAGE_DISPLAY, MENU_PAGE_GRAPHICS, MENU_PAGES }; /* (the game options' pages, one screen: MENU_GRAPHICS) */
 enum { MENU_PC_PACE_AUTO, MENU_PC_PACE_HOLD, MENU_PC_PACE_GPU_WAIT, MENU_PC_PACE_VRR_CAP, MENU_PC_PACES };
 #define MENU_FPS_CAPS 8 /* (FPS LIMIT: menu.c MENU_FPS_CAP[]) */
-/* an online service in use: the services on and that one of ONLINE SERVICES SETTINGS */
-#define MENU_SRV_VS(m) ((m)->srv.on && (m)->srv.vs)
-#define MENU_SRV_GB(m) ((m)->srv.on && (m)->srv.gb)
-#define MENU_SRV_TA(m) ((m)->srv.on && (m)->srv.ta)
+/* an online service in use: the services on and that one of ONLINE SERVICES SETTINGS, and the device on a network (without one the services work
+ * as off: the local ghosts and ranking, and the online rows hidden) */
+#define MENU_SRV_VS(m) ((m)->srv.on && (m)->srv.vs && (m)->srv.has_net)
+#define MENU_SRV_GB(m) ((m)->srv.on && (m)->srv.gb && (m)->srv.has_net)
+#define MENU_SRV_TA(m) ((m)->srv.on && (m)->srv.ta && (m)->srv.has_net)
 /* a service the server turns away now: all of them by its gate (panic, too old), or this one by its own switch (srv.off, MENU_OFF_*) */
 enum { MENU_OFF_VS = 1, MENU_OFF_GB = 2, MENU_OFF_TA = 4 };
 #define MENU_GATED(m, f) ((m)->srv.gate || ((m)->srv.off & (f)))
@@ -317,7 +318,8 @@ typedef struct {
       int state;   /* MENU_SRV_* */
     } list[MENU_SRV_MAX];
     int changed;   /* to be saved (app.c) */
-    int has_net;   /* the device has a network connection (app.c): the first start's question only then */
+    int has_net;   /* the device has a network connection (app.c, looked at again every few seconds in the menus): the first start's question
+                    * and the online rows only then */
     /* the screens: the list's cursor (servers, then ADD, REMOVE), the server last on it, the add screen and its field and keys, a press by mouse */
     int row, pick, adding, key, tap;
     char add[72];
@@ -332,6 +334,9 @@ typedef struct {
      * time between two REFRESH presses, a hosted game's listing, an online ghost race's check */
     int off, gate_why;
     int list_s, refresh_s, lobby_s, link_s;
+    /* ONLINE SERVICES SETTINGS' DELETE MY ONLINE RUNS (the card in use's, on the server in use): pressed once it asks again (del_arm frames), twice
+     * del_go (app.c sends it); del_state 1 sent, 2 done, 3 failed, 4 no card in hand */
+    int del_arm, del_go, del_state;
   } srv;
   unsigned input_n; /* presses so far (any key, button or tap on a menu): the server browser stops refreshing itself when nobody is there */
   int fw_row; /* the Windows player's row in the network options: the firewall (app_firewall_row); OPEN LOG FOLDER goes with win_row */
@@ -619,6 +624,10 @@ typedef struct {
      * player (pressed twice: kick_arm, then the app's kick) */
     char host_pw[9], pw[9];
     int pw_ask;
+    /* the host's own password, typed on the join screen's keyboard over GAME SETTINGS (pw_edit): SET takes pw_new, RANDOM makes one */
+    int pw_edit;
+    char pw_new[9];
+    int pw_new_caret, pw_new_sel_a, pw_new_drag;
     int pw_caret, pw_sel_a, pw_drag;
     int kick_arm, kick_arm_t; /* the place whose KICK reads SURE? (1 + it), for these frames */
     int kick;          /* the screen's ask: kick place kick - 1 (the app clears it) */

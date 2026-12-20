@@ -50,6 +50,20 @@ typedef struct {
 #define NET_RULE_NO_TRAFFIC 1
 #define NET_RULE_DENSITY(r) ((r) >> 1 & 7)
 
+/* the host's hand-off (vs_host.h vs_host_handoff): the game moving to player `to`'s machine, with the host's settings (cfg, app.c vs_move_cfg) and,
+ * once that machine's game is open, its room code or LAN address (code; "" until then). net_move: 1 and the latest once one came. The new host
+ * sends its code with net_send_code (port: its game's; code: "" a LAN game, the host takes the address it sees) */
+#define NET_MOVE_CFG 16
+#define NET_MOVE_CODE 40
+typedef struct {
+  uint32_t to;
+  unsigned char cfg[NET_MOVE_CFG];
+  int cfg_len;
+  char code[NET_MOVE_CODE];
+} net_move_t;
+int net_move(net_move_t *m);
+void net_send_code(int port, const char *code);
+
 /* open the client to the server at `host` (dotted IPv4); 0 on success */
 int net_open(const char *host, int port, uint32_t id);
 void net_close(void);

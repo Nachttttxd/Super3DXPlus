@@ -3,11 +3,11 @@
 // with a key the owner makes on the page (kept as its SHA-256, shown once). Every call sends "Authorization: Admin <key>".
 // A moderator looks and reviews: the crowns, the cards, the names to look at, a run to download; marks a name as fine, reports a card to the owner.
 // Only the owner removes a crown, deletes a card's runs, bans, and makes or removes moderators. Everything done is in the log.
-import { AREAS, Answer, COURSES, fail, ghostRow, json, sha256hex, taBoard, taKey } from "./common.js";
+import { AREAS, Answer, COURSES, crownDecayColumn, crownHours, fail, ghostRow, json, sha256hex, taBoard, taKey } from "./common.js";
 import { CARS } from "./cars.js";
 import { nameText, fold } from "./names.js";
 import { PAGE, SCRIPT, STYLE } from "./adminpage.js";
-import { alert, gateForget, relaySet, relayStatus } from "./relay.js";
+import { alert, gateForget, relaySet, relayStatus, setSetting, settings } from "./relay.js";
 
 const now = () => Math.floor(Date.now() / 1000);
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -172,11 +172,15 @@ export async function admin(req, env, url, p) {
 
     // the crowns, with their holders' runs
     if (get && call === "crowns") {
+      await crownDecayColumn(env);
+      const s = await settings(env),
+        now = Math.floor(Date.now() / 1000);
       const { results } = await env.DB.prepare(
-        "SELECT w.area, w.since, w.defences, c.*, g.ms, g.run_len, g.at AS run_at, g.info FROM crowns w JOIN cards c ON c.id = w.card LEFT JOIN ghosts g ON g.card = w.card AND g.area = w.area ORDER BY w.area"
+        "SELECT w.area, w.since, w.defences, w.decay, c.*, g.ms, g.run_len, g.at AS run_at, g.info FROM crowns w JOIN cards c ON c.id = w.card LEFT JOIN ghosts g ON g.card = w.card AND g.area = w.area ORDER BY w.area"
       ).all();
       return json({
-        crowns: results.map((r) => ({ area: r.area, since: r.since, defences: r.defences, ms: r.ms, run_len: r.run_len, run_at: r.run_at, card: cardRow(r), info: r.info ? JSON.parse(r.info) : null })),
+        decay_days: s.crown_decay_days,
+        crowns: results.map((r) => ({ area: r.area, since: r.since, defences: r.defences, decay: r.decay, hours: crownHours(r, s, now), ms: r.ms, run_len: r.run_len, run_at: r.run_at, card: cardRow(r), info: r.info ? JSON.parse(r.info) : null })),
       });
     }
 
@@ -311,6 +315,27 @@ export async function admin(req, env, url, p) {
       const c = await env.DB.prepare("SELECT card FROM crowns WHERE area = ?1").bind(area).first();
       await env.DB.prepare("DELETE FROM crowns WHERE area = ?1").bind(area).run();
       await log(env, u, `removed the crown of area ${area}${c ? " from " + c.card.slice(0, 12) : ""}`);
+      return json({ ok: true });
+    }
+    // hours added to (or taken from) a crown's count: its ghost weakens as if held that much longer
+    if (post && call === "crown-decay") {
+      ownerOnly(u);
+      const b = await input(req);
+      if (!Number.isInteger(b.area) || b.area < 0 || b.area >= AREAS) fail(400, "bad area");
+      if (!Number.isInteger(b.add) || b.add < -100000 || b.add > 100000) fail(400, "bad hours");
+      await crownDecayColumn(env);
+      const r = await env.DB.prepare("UPDATE crowns SET decay = MAX(0, MIN(100000, decay + ?2)) WHERE area = ?1").bind(b.area, b.add).run();
+      if (!r.meta?.changes) fail(404, "no crown there");
+      await log(env, u, `${b.add >= 0 ? "added" : "took"} ${Math.abs(b.add)} hours ${b.add >= 0 ? "to" : "from"} the crown of area ${b.area}`);
+      return json({ ok: true });
+    }
+    if (post && call === "crown-decay-days") {
+      ownerOnly(u);
+      const d = (await input(req)).days;
+      if (d !== "off" && (!Number.isInteger(d) || d < 0 || d > 3650)) fail(400, "bad days (0 to 3650, or off)");
+      await setSetting(env, "crown_decay_days", String(d));
+      gateForget();
+      await log(env, u, `crowns weaken on their own ${d === "off" ? "never" : "after " + d + " days"}`);
       return json({ ok: true });
     }
     if (post && call === "ta-remove") {

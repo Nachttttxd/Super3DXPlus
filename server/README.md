@@ -39,6 +39,9 @@ Signing in is guarded: 5 wrong keys from one client lock it out for 15 minutes (
 On your PC, put `ADMIN_KEY=...` in `server/.dev.vars` instead (it is not committed).
 
 - **Crowns:** each area's holder, since when, defences, the run's time. Download the run, or remove the crown (it goes back to the arcade's first holder).
+  Crown decay: as in the arcade, a crown ghost gets weaker the longer it is held (full strength until 48 hours, weakest at 288). On the server the
+  clock starts after `crown_decay_days` (15 by default; Change it, or "off"); the owner can add or take away days for one crown (+1 day, +5 days, Undo).
+  A database from before it gets the `crowns.decay` column on its own the first time it is used.
 - **Time attack:** each course's ranking (every card's best, or one car's), with the gap to the best. Download a run, pass a time, report it, remove it (the owner's), ban the card. A time more than 3% faster than the course's best when it comes in is marked "too fast?" and hidden from players until someone passes it.
 - **To look at:** names with a word on the list (`src/names.js`; mild swearing is left alone) and cards a moderator reported. A name passed as fine isn't flagged again unless it changes.
 - **Cards:** search by name or id; a card's ghosts, races and crowns. Delete all its runs (and its crowns and challenges), ban or unban it.
@@ -65,6 +68,7 @@ A downloaded run (`.s3dxghost`) can be raced in the game: start it with `MT3DX_G
 | `GET /api/name?name=` , `GET /api/player?card=&found=1`, `GET /api/searched` | the name search |
 | `GET /api/run?card=&area=` | a ghost's run |
 | `POST /api/hello`, `POST /api/ghost` | a card's name; a ghost on its own (tests) |
+| `POST /api/mine/delete` | the player deletes the card's own ghosts, crowns, challenges and time attack times (only the card of the token: no card id is taken) |
 
 Every call except `/api/info` sends `Authorization: Card <token>`, and each card is limited to 120 calls a minute. A new card costs nothing, so each address is limited too, by Cloudflare's rate limiting (counted in memory, never stored): 300 calls a minute, and 30 a minute of the calls that write (`API_LIMIT` and `WRITE_LIMIT` in wrangler.toml). A player makes about 5 writes a minute. They are off when `ALLOW_LAN=1` (local tests only).
 

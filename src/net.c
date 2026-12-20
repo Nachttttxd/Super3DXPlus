@@ -2,6 +2,7 @@
 #include "net.h"
 
 #include <errno.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,7 +15,7 @@
 #include "netsock.h"
 #include "stun.h"
 
-enum { HELLO = 1, LOBBY, START, GO, RACE, BYE, DISCOVER, OFFER, CLOSED, REFUSED = 12 /* (after PING and PONG) */, RACEZ = 14 /* (after PUNCH) */ };
+enum { HELLO = 1, LOBBY, START, GO, RACE, BYE, DISCOVER, OFFER, CLOSED, REFUSED = 12 /* (after PING and PONG) */, RACEZ = 14 /* (after PUNCH) */, MOVE, CODE /* (vs_host.c's hand-off) */ };
 
 /* RACEZ's car link packet: raw deflate (zlib), one stream kept and reset for each packet (no allocation a frame) */
 static int race_deflate(const unsigned char *in, unsigned char *out, int cap) {
@@ -71,6 +72,7 @@ static struct {
   int go_new;
   int closed; /* the host's CLOSED came */
   int refused; /* the host's REFUSED came: its reason (net.h NET_REFUSED_*) */
+  net_move_t move; /* the host's latest MOVE (move.to 0: none) */
   char pass[NET_PASS]; /* the password the HELLOs carry */
   uint32_t race; /* the race this machine is in (0 none) */
   /* the newest race packet from each machine, not yet handed over */
@@ -452,6 +454,26 @@ static void got(const unsigned char *b, int len, double now) {
     N.closed = 1;
     return;
   }
+  if (b[3] == MOVE) { /* the game moving to another machine (vs_host.c move_to): from the host's address only, as the rest */
+    if (len < 6 || 5 + p[4] + 1 > len || p[4] > NET_MOVE_CFG) return;
+    const int cl = p[5 + p[4]];
+    if (cl >= NET_MOVE_CODE || 6 + p[4] + cl > len) return;
+    net_move_t mv;
+    memset(&mv, 0, sizeof mv);
+    mv.to = get32(p);
+    mv.cfg_len = p[4];
+    memcpy(mv.cfg, p + 5, (size_t)mv.cfg_len);
+    for (int k = 0; k < cl; ++k) {
+      const unsigned char c = p[6 + p[4] + k];
+      if (c < 0x20 || c > 0x7e) return;
+      mv.code[k] = (char)c;
+    }
+    if (!mv.to) return;
+    if (N.move.to != mv.to || strcmp(N.move.code, mv.code)) fprintf(stderr, "versus: the game moves to %08x%s\n", mv.to, mv.code[0] ? ", its game is ready" : "");
+    N.move = mv;
+    N.last_heard = now;
+    return;
+  }
   if (b[3] == REFUSED) { /* (from the host's address only: the socket is connected to it) */
     if (len >= 1 && p[0] >= NET_REFUSED_PASSWORD && p[0] <= NET_REFUSED_FULL) N.refused = p[0];
     return;
@@ -579,6 +601,18 @@ void net_race_send(const unsigned char *packet, int len) {
   put32(b + 4, N.race);
   b[8] = (unsigned char)N.go.pcb;
   if (len >= PACKET_COUNT + 4) tx_count = get32(packet + PACKET_COUNT); /* (this machine's frame, to measure the others' packets' age by) */
+  { /* test: MT3DX_VSBADPKT: a packet in 50 with its place not a number and one in 50 with it 50 km away (the others drop them: car.c link_plausible).
+     * (A packet every other frame instead of each was tried, Dec 20: the arcade's link stops the race at its countdown without one a frame.) */
+    if (getenv("MT3DX_VSBADPKT") && len == CAR_LINK_PACKET && (tx_count % 50u == 0u || tx_count % 50u == 25u)) {
+      static unsigned char bad[CAR_LINK_PACKET];
+      memcpy(bad, packet, CAR_LINK_PACKET);
+      float v;
+      memcpy(&v, bad + 0x220 + 4, 4);
+      v = tx_count % 50u == 0u ? NAN : v + 5.0e7f;
+      memcpy(bad + 0x220 + 4, &v, 4);
+      packet = bad;
+    }
+  }
   int ms = rtt < 0 ? 0xffff : rtt > 60000.0 ? 60000 : (int)(rtt + 0.5);
   /* RACEZ: the car link packet deflated (a fifth to a third of its 632 bytes: most of it is zeros or stays the same), each on its own, so a lost
    * one costs nothing more. A 3-player host sends four of these a frame: 1.2 Mbit/s up as RACE, which filled slow uploads (the to-do's ping spikes) */
@@ -947,4 +981,21 @@ void log_mask_ip(const char *ip, char out[24]) {
   int a = 0, b = 0;
   if (ip && ip_at(ip, 0, &a, &b) && ip_is_private(a, b)) snprintf(out, 24, "%.20s", ip);
   else snprintf(out, 24, "[public ip hidden]");
+}
+
+int net_move(net_move_t *m) {
+  if (!net_is_open() || !N.move.to) return 0;
+  *m = N.move;
+  return 1;
+}
+
+void net_send_code(int port, const char *code) {
+  if (!net_is_open()) return;
+  unsigned char b[4 + 3 + NET_MOVE_CODE];
+  const size_t cl = code ? strlen(code) : 0;
+  if (cl >= NET_MOVE_CODE) return;
+  head(b, CODE);
+  b[4] = (unsigned char)port, b[5] = (unsigned char)(port >> 8), b[6] = (unsigned char)cl;
+  memcpy(b + 7, code, cl);
+  tx(b, 7 + (int)cl);
 }

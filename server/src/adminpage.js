@@ -152,17 +152,32 @@ async function show() {
 }
 
 async function showCrowns() {
-  const { crowns } = await api("crowns");
+  const { crowns, decay_days } = await api("crowns");
   const by = new Map(crowns.map((c) => [c.area, c]));
+  const owner = me.role === "owner";
+  // decay: the game's crown ghost weakens with the hours its crown has been held (the arcade's: from 48 h to 288 h), counted from decay_days on
+  const weak = (h) => h <= 48 ? "full strength" : h >= 288 ? "weakest" : Math.round((h - 48) / 2.4) + "% weakened";
+  const setDays = () => {
+    const v = prompt("Crowns start to weaken on their own after how many days held? (0 to 3650, or off)", decay_days);
+    if (v === null) return;
+    const t = v.trim().toLowerCase();
+    act("Decay", "crown-decay-days", { days: t === "off" ? "off" : Number(t) });
+  };
   return el("div", {}, el("p", { class: "note" }, "An area with no holder is still the arcade's first holder's. Download a run to race it with the game's MT3DX_GHOST_REVIEW switch."),
-    el("table", {}, el("tr", {}, ["Area", "Holder", "Since", "Defences", "Run", ""].map((h) => el("th", {}, h))),
+    el("p", {}, "A crown's ghost weakens a little each hour from 2 days held to 12 (as the arcade's), counted from " +
+      (decay_days === "off" ? "nothing on its own (only the hours added here)" : decay_days + " days held") + ". ",
+      owner ? el("button", { on: { click: setDays } }, "Change") : null),
+    el("table", {}, el("tr", {}, ["Area", "Holder", "Since", "Defences", "Decay", "Run", ""].map((h) => el("th", {}, h))),
       AREAS.map((name, a) => {
         const c = by.get(a);
-        if (!c) return el("tr", {}, el("td", {}, name), el("td", { colspan: "5", class: "note" }, "the arcade's first holder"));
+        if (!c) return el("tr", {}, el("td", {}, name), el("td", { colspan: "6", class: "note" }, "the arcade's first holder"));
+        const decay = (add, label, ask) => el("button", { on: { click: () => act("Decay", "crown-decay", { area: a, add }, ask) } }, label);
         return el("tr", {}, el("td", {}, name), el("td", {}, cardCell(c.card)), el("td", {}, when(c.since)), el("td", {}, c.defences),
+          el("td", {}, c.hours + " h: " + weak(c.hours), el("div", { class: "note" }, c.decay ? c.decay + " h added here" : ""),
+            owner ? el("div", { class: "acts" }, decay(24, "+1 day"), decay(120, "+5 days"), c.decay ? decay(-c.decay, "Undo", "Take back the " + c.decay + " hours added to the " + name + " crown?") : null) : null),
           el("td", {}, time(c.ms), el("div", { class: "note" }, c.info ? c.info.power + c.info.handling + " tune, " + when(c.run_at) : "")),
           el("td", {}, el("div", { class: "acts" }, el("button", { on: { click: () => download(c.card.id, a) } }, "Download run"),
-            me.role === "owner" ? el("button", { class: "danger", on: { click: () => act("Remove", "crown-remove", { area: a }, "Take the " + name + " crown from " + (c.card.name || short(c.card.id)) + "? It goes back to the arcade's first holder.") } }, "Remove crown") : null)));
+            owner ? el("button", { class: "danger", on: { click: () => act("Remove", "crown-remove", { area: a }, "Take the " + name + " crown from " + (c.card.name || short(c.card.id)) + "? It goes back to the arcade's first holder.") } }, "Remove crown") : null)));
       })));
 }
 

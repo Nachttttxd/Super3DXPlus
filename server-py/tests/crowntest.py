@@ -22,3 +22,25 @@ print("top area 0:", t[0]["card"][:8] if t[0] else None, "defences", t[0]["defen
 print("D beats C:", race(D, [3, 3, 3, -1, -1], {"opp": cid}, 1, 1))
 st, b = call("GET", "/api/top", C); t = json.loads(b)["crowns"]; print("top area 0 now:", t[0]["card"][:8], "| D is", hashlib.sha256(D.encode()).hexdigest()[:8])
 print("C's mailbox:", [(g["card"][:8], g["metres"]) for g in json.loads(call("GET", "/api/rematch", C)[1])["ghosts"]])
+# decay: the hours sent with a crown (crown_decay_days, the owner's added hours)
+t = json.loads(call("GET", "/api/top", C)[1])["crowns"]
+h0 = t[0].get("hours")
+print("decay hours of a fresh crown:", h0)
+if h0 != 0: print("BAD: a fresh crown should count 0 hours")
+akey = os.environ.get("S3DX_ADMIN_KEY")
+if akey:
+    def adm(path, body):
+        r = urllib.request.Request(BASE + "/admin/api/" + path, data=json.dumps(body).encode(), method="POST"); r.add_header("Authorization", "Admin " + akey); r.add_header("content-type", "application/json")
+        try:
+            with urllib.request.urlopen(r, timeout=20) as a: return a.status
+        except urllib.error.HTTPError as e: return e.code
+    hrs = lambda: json.loads(call("GET", "/api/top", C)[1])["crowns"][0].get("hours")
+    a = adm("crown-decay", {"area": 0, "add": 100}); h = hrs(); print("add 100 h:", a, "->", h)
+    if (a, h) != (200, 100): print("BAD: added hours")
+    a = adm("crown-decay", {"area": 0, "add": -500}); h = hrs(); print("take 500 h:", a, "->", h)
+    if (a, h) != (200, 0): print("BAD: taken hours")
+    a = adm("crown-decay", {"area": 5, "add": 10}); print("no crown in area 5:", a)
+    if a != 404: print("BAD: no crown")
+    a, b = adm("crown-decay-days", {"days": 0}), adm("crown-decay-days", {"days": -3}); print("days 0:", a, "bad days:", b)
+    if (a, b) != (200, 400): print("BAD: days")
+    adm("crown-decay-days", {"days": 15})

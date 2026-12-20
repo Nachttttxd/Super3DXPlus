@@ -32,6 +32,8 @@ typedef struct {
   int metres;                /* HISTORY, REMATCH: how far this ghost was ahead (> 0: it won) */
   int crown;                 /* it holds its area's crown */
   int defences;              /* TOP: the races the crown was kept in */
+  int decay_h;               /* TOP from a server: 1 + the hours it counts the crown as held (the arcade's crown ghost weakens from 48 to 288; the owner can
+                              * add hours or stop the clock), 0: counted from when */
   unsigned run_len, run_sum; /* the recorded run's, 0: none, the game drives it */
 } ghost;
 

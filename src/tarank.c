@@ -26,6 +26,8 @@ static struct {
   time_t last_all;
   tarank_row rows[ROWS_MAX];
   int n;
+  tarank_place place; /* the last run's, until tarank_placed takes it */
+  int placed;
 } T;
 
 void tarank_set(const char *url) {
@@ -165,12 +167,31 @@ int tarank_poll(const tarank_row **rows, int *n) {
   }
   if (phase == HELLO) start(RUN);
   else if (phase == RUN) {
-    fprintf(stderr, "ta ranking: run of %d ms on course %d sent: %.*s\n", T.run.ms, T.run.course, (int)(len < 120 ? len : 120), body ? body : "");
+    fprintf(stderr, "ta ranking: run of %d ms on course %d sent: %.*s\n", T.run.ms, T.run.course, (int)(len < 160 ? len : 160), body ? body : "");
     T.all_due = 1;
+    if (body) { /* where it stands (a server before the places: none) */
+      tarank_place *pl = &T.place;
+      memset(pl, 0, sizeof *pl);
+      const char *e = body + len;
+      pl->kept = strstr(body, "\"kept\":true") != NULL;
+      pl->flagged = strstr(body, "\"flagged\":true") != NULL;
+      if (j_num(body, e, "rank", &pl->rank) && j_num(body, e, "of", &pl->of) && pl->rank >= 1 && pl->of >= pl->rank && pl->of < 10000000) {
+        if (!(j_num(body, e, "car_rank", &pl->car_rank) && j_num(body, e, "car_of", &pl->car_of) && pl->car_rank >= 1 && pl->car_of >= pl->car_rank))
+          pl->car_rank = pl->car_of = 0;
+        T.placed = 1;
+      } else if (pl->flagged)
+        T.placed = 1;
+    }
   } else if (parse_all(body, len)) {
     fprintf(stderr, "ta ranking: %d rows\n", T.n);
     *rows = T.rows, *n = T.n;
     return 1;
   }
   return 0;
+}
+
+int tarank_placed(tarank_place *p) {
+  if (!T.placed) return 0;
+  T.placed = 0, *p = T.place;
+  return 1;
 }

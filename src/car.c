@@ -1050,8 +1050,43 @@ static void lx_arrived(int pcb, const unsigned char *packet) {
   lx_err[pcb].n++;
 }
 
+/* A rival's packet that cannot be a car's (a modded or broken game, a damaged packet): its place, speed or acceleration not a number or off any
+ * course, or the car further from its last packet than any car goes in the frames between. Dropped (the car keeps its last good packet; a jump that
+ * lasts is taken from its second packet on, so a real one is not lost), and counted in the log. */
+#define LINK_FAR_MM 1.0e8f   /* (100 km from the map's origin) */
+#define LINK_STEP_MM 4000.0f /* (a frame's move: 864 km/h) */
+static struct {
+  float pos[3];
+  uint32_t count;
+  int has, dropped;
+} link_chk[CAR_LINK_MACHINES];
+static int link_plausible(int pcb, const unsigned char *packet) {
+  float v[9];
+  uint32_t count;
+  memcpy(v, packet + LX_POS, 12), memcpy(v + 3, packet + LX_VEL, 12), memcpy(v + 6, packet + LX_ACC, 12), memcpy(&count, packet + LX_COUNT, 4);
+  const char *why = NULL;
+  for (int i = 0; i < 9 && !why; ++i)
+    if (!isfinite(v[i]) || fabsf(v[i]) > LINK_FAR_MM) why = i < 3 ? "its place" : i < 6 ? "its speed" : "its acceleration";
+  if (getenv("MT3DX_VSBADPKT_IN") && (count % 97u) == 0u) why = "a test's"; /* (test: one in 97 taken as bad) */
+  if (!why && link_chk[pcb].has) {
+    const uint32_t d = count - link_chk[pcb].count;
+    if (d > 0 && d < 600) {
+      const float dx = v[0] - link_chk[pcb].pos[0], dy = v[1] - link_chk[pcb].pos[1], dz = v[2] - link_chk[pcb].pos[2];
+      if (sqrtf(dx * dx + dy * dy + dz * dz) > LINK_STEP_MM * (float)d) why = "its jump";
+    }
+  }
+  if (!why || !strcmp(why, "its jump")) { /* (a jump: the next packet is measured from it) */
+    memcpy(link_chk[pcb].pos, v, 12), link_chk[pcb].count = count, link_chk[pcb].has = 1;
+  }
+  if (!why) return 1;
+  if (++link_chk[pcb].dropped <= 5 || link_chk[pcb].dropped % 300 == 0)
+    fprintf(stderr, "versus: machine %d's packet dropped: %s does not add up (%d so far)\n", pcb, why, link_chk[pcb].dropped);
+  return 0;
+}
+
 void car_link_deliver(int pcb, const unsigned char *packet, int len) {
   if (!rc_link_rx || pcb < 0 || pcb >= CAR_LINK_MACHINES || len < CAR_LINK_PACKET || (link_gone >> pcb & 1u)) return;
+  if (!link_plausible(pcb, packet)) return;
   lx_arrived(pcb, packet);
   memcpy(VA(rc_link_rx + LINK_BUF * (uint32_t)pcb), packet, CAR_LINK_PACKET);
 }
@@ -1205,6 +1240,7 @@ int car_start(car_state *c, int course, int manual, const car_spec *spec) {
     rc_link_pcb = (uint32_t)P.vs_pcb;
     rc_link_tx = rc_alloc(LINK_BUF);
     rc_link_rx = rc_alloc(LINK_BUF * CAR_LINK_MACHINES);
+    memset(link_chk, 0, sizeof link_chk);
     rc_on_link_receive = link_receive;
     rc_on_link_send = link_send;
     fprintf(stderr, "versus pcb %d place %d others %d ramp %d (ERamp %u): stage %u area %u dist %.0f goal %.0f, power %d handling %d\n", P.vs_pcb, place,

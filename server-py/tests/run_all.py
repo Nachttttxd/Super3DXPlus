@@ -30,7 +30,7 @@ def main():
     log = open(os.path.join(tmp, "server.log"), "w")
     srv = subprocess.Popen([sys.executable, SERVER, "--config", os.path.join(tmp, "cfg.json")], stdout=log, stderr=subprocess.STDOUT)
     url = "http://127.0.0.1:%d" % port
-    env = dict(os.environ, S3DX_URL=url, PYTHONIOENCODING="utf-8")
+    env = dict(os.environ, S3DX_URL=url, PYTHONIOENCODING="utf-8", S3DX_ADMIN_KEY=key)
     try:
         for _ in range(50):
             try:

@@ -756,7 +756,7 @@ static struct {
   char url[80], tok[65], me[65]; /* me: this card's id there (its token's SHA-256) */
   char hex[O_CARDS][65];         /* the server's cards met */
   int n_hex;
-  struct { int set; char card[65]; long long when; int defences; unsigned starter[2]; } top[GHOST_AREAS]; /* the crowns, as last asked */
+  struct { int set; char card[65]; long long when; int defences, decay_h; unsigned starter[2]; } top[GHOST_AREAS]; /* the crowns, as last asked */
   int top_known;
   ghost_query *q;                /* the question under way */
   unsigned char *body;           /* a POST's */
@@ -1102,6 +1102,7 @@ static int o_answer(ghost_query *q, int status, const char *body, size_t len) {
           snprintf(O.top[area].card, sizeof O.top[area].card, "%s", hex);
           O.top[area].when = j_int(a, b, "since", &v) ? v : 0;
           O.top[area].defences = j_int(a, b, "defences", &v) ? (int)v : 0;
+          O.top[area].decay_h = j_int(a, b, "hours", &v) && v >= 0 && v < 1000000 ? 1 + (int)v : 0;
         }
       }
       ++area;
@@ -1111,7 +1112,7 @@ static int o_answer(ghost_query *q, int status, const char *body, size_t len) {
       const int h = crown_holder(k);
       if (h < 0) return 0;
       ghost *r = give(q, h);
-      r->when = O.top[k].set ? O.top[k].when : 0, r->defences = O.top[k].set ? O.top[k].defences : 0;
+      r->when = O.top[k].set ? O.top[k].when : 0, r->defences = O.top[k].set ? O.top[k].defences : 0, r->decay_h = O.top[k].set ? O.top[k].decay_h : 0;
     }
     return 1;
   }
@@ -1138,7 +1139,7 @@ static int o_answer(ghost_query *q, int status, const char *body, size_t len) {
     if (crown) { /* (the crowns as they are now: this card's) */
       O.top[q->who.area].set = 1;
       snprintf(O.top[q->who.area].card, sizeof O.top[q->who.area].card, "%s", O.me);
-      O.top[q->who.area].when = (long long)time(NULL), O.top[q->who.area].defences = 0;
+      O.top[q->who.area].when = (long long)time(NULL), O.top[q->who.area].defences = 0, O.top[q->who.area].decay_h = 0;
     }
     q_submit_as(q, &sv);
     /* the crown went to another card while this race ran: who has it now (the first win in takes it; this one may race them for it) */
@@ -1159,10 +1160,11 @@ static int o_answer(ghost_query *q, int status, const char *body, size_t len) {
         snprintf(O.top[a].card, sizeof O.top[a].card, "%s", hex);
         O.top[a].when = j_int(t + 1, e, "since", &v) ? v : 0;
         O.top[a].defences = j_int(t + 1, e, "defences", &v) ? (int)v : 0;
+        O.top[a].decay_h = j_int(t + 1, e, "hours", &v) && v >= 0 && v < 1000000 ? 1 + (int)v : 0;
         q->reward.taken = 1;
         q->reward.holder = S.g[k];
         q->reward.holder.crown = 1;
-        q->reward.holder.when = O.top[a].when, q->reward.holder.defences = O.top[a].defences;
+        q->reward.holder.when = O.top[a].when, q->reward.holder.defences = O.top[a].defences, q->reward.holder.decay_h = O.top[a].decay_h;
         fprintf(stderr, "ghosts: the crown was taken by another card during the race\n");
       }
     }

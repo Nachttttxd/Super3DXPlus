@@ -3136,7 +3136,7 @@ static void draw_display(const menu_state *m, int clock, int bars, float screen_
 
 /* the network options screen (MENU_NETWORK): what helps when versus will not connect: the firewall, the log folder, the diagnostics for a bug report, the ping on the
  * HUD and the detailed net log; the connection's live numbers below the rows (the app fills m->net_lines) */
-static int NET_ACT_ID[5] = { 1, 2, 3, 6, 7 }; /* app_net_act's: 1 firewall, 2 log folder, 3 diagnostics to the clipboard; (6: CHANGE SERVER, 7: ONLINE SERVICES
+static int NET_ACT_ID[6] = { 1, 2, 3, 6, 7, 8 }; /* app_net_act's: 1 firewall, 2 log folder, 3 diagnostics to the clipboard; (6: CHANGE SERVER, 7: ONLINE SERVICES
                                                 * SETTINGS, the menu's own) */
 static int net_host_pick; /* (HOST PORT's row: 0 RANDOM, k + 1 the room port k; net_rows sets it from the options, net_step takes a step back) */
 static int net_rows(menu_state *m, orow r[10]) {
@@ -3145,11 +3145,16 @@ static int net_rows(menu_state *m, orow r[10]) {
     r[n++] = (orow){ "ONLINE VERSUS", "Find and host public VS games with the server browser, and let the server help\nplayers connect through routers. Off: LAN and direct connect only.", OK_SWITCH, &m->srv.vs };
     r[n++] = (orow){ "ONLINE GHOST BATTLES", "Race other players' ghosts and hold crowns on the server.\nOff: the ghosts on this machine only.", OK_SWITCH, &m->srv.gb };
     r[n++] = (orow){ "ONLINE TIME ATTACK", "Send your time attack records to the server and see its rankings.\nOff: the records on this machine only.", OK_SWITCH, &m->srv.ta };
+    r[n++] = (orow){ m->srv.del_arm ? "PRESS AGAIN TO DELETE" : m->srv.del_state == 1 ? "DELETING..." : m->srv.del_state == 2 ? "DELETED FROM THE SERVER"
+                     : m->srv.del_state == 3 ? "COULD NOT DELETE. TRY AGAIN" : m->srv.del_state == 4 ? "CHOOSE A CARD FIRST" : "DELETE MY ONLINE RUNS",
+                     "Remove this card's ghosts, crowns and time attack times from the server.\nYour cards and records on this machine stay.", OK_ACT, &NET_ACT_ID[5] };
     return n;
   }
-  r[n++] = (orow){ "ONLINE SERVICES", "Online time attack records, Ghost VS battles and the lobby browser, from a server. Off: local only.", OK_SWITCH, &m->srv.on };
-  if (m->srv.on) r[n++] = (orow){ "ONLINE SERVICES SETTINGS", "Choose which online services to use.", OK_ACT, &NET_ACT_ID[4] };
-  if (m->srv.on) r[n++] = (orow){ "CHANGE SERVER", "Choose the server for the online services, or add one.", OK_ACT, &NET_ACT_ID[3] };
+  if (m->srv.has_net) { /* (no network: the online rows hidden, until there is one) */
+    r[n++] = (orow){ "ONLINE SERVICES", "Online time attack records, Ghost VS battles and the lobby browser, from a server. Off: local only.", OK_SWITCH, &m->srv.on };
+    if (m->srv.on) r[n++] = (orow){ "ONLINE SERVICES SETTINGS", "Choose which online services to use.", OK_ACT, &NET_ACT_ID[4] };
+    if (m->srv.on) r[n++] = (orow){ "CHANGE SERVER", "Choose the server for the online services, or add one.", OK_ACT, &NET_ACT_ID[3] };
+  }
   if (m->fw_row) r[n++] = (orow){ "ALLOW THROUGH FIREWALL", "Allow the game through Windows Firewall. Use this if friends can't join your game.", OK_ACT, &NET_ACT_ID[0] };
   if (m->win_row) r[n++] = (orow){ "OPEN LOG FOLDER", "Open the folder that contains log.txt, to attach it to a bug report.", OK_ACT, &NET_ACT_ID[1] };
   if (m->win_row) r[n++] = (orow){ "COPY DIAGNOSTICS", "Copy the connection details below to the clipboard.", OK_ACT, &NET_ACT_ID[2] };
@@ -3185,6 +3190,7 @@ static void net_step(menu_state *m, const menu_in *in) {
     option_back_to(m, OK_NET);
     return;
   }
+  if (m->srv.del_arm > 0) --m->srv.del_arm; /* (PRESS AGAIN: 3 s) */
   orow r[10];
   int n = net_rows(m, r);
   const int on = m->srv.on, modes = m->srv.vs << 2 | m->srv.gb << 1 | m->srv.ta;
@@ -3193,6 +3199,10 @@ static void net_step(menu_state *m, const menu_in *in) {
     if (m->net_row >= 0 && m->net_row < n && r[m->net_row].kind == OK_ACT) {
       if (*r[m->net_row].v == 6) servers_enter(m);
       else if (*r[m->net_row].v == 7) m->net_page = 1, m->net_row = 0;
+      else if (*r[m->net_row].v == 8) { /* DELETE MY ONLINE RUNS: twice */
+        if (m->srv.del_arm) m->srv.del_arm = 0, m->srv.del_go = m->srv.del_state != 1;
+        else if (m->srv.del_state != 1) m->srv.del_arm = 180, m->srv.del_state = 0;
+      }
       else m->net_act = *r[m->net_row].v;
     }
   }
@@ -11578,6 +11588,7 @@ static float vs_jk_x(int col) { return 166.0f + (float)(col / 5) * 118.0f + (flo
 static int vs_join(const menu_state *m) { return m->vs.kind == MENU_VS_NET && !m->vs.hosting && m->vs.state <= MENU_VS_CONNECTING; }
 /* the online lobby is up (hosting: from the start, its own connection still on its way) */
 static int vs_online(const menu_state *m) { return m->vs.kind == MENU_VS_NET && !vs_join(m); }
+static int vs_pwe(const menu_state *m);
 
 /* a button's place: under VS_KEYS the games found nearby's rows (LAN); the online screens' own (vs_join, vs_online); the join screen's keys on the name
  * entry's grid */
@@ -11618,7 +11629,7 @@ static void vs_button(const menu_state *m, int b, float r[4]) {
     r[0] = VS_LEFT, r[1] = 584.0f, r[2] = 410.0f, r[3] = 56.0f;
     return;
   }
-  if (vs_join(m)) { /* CONNECT and HOST GAME under the field */
+  if (vs_join(m) || vs_pwe(m)) { /* CONNECT and HOST GAME under the field (the host's password: SET and RANDOM) */
     r[0] = b == VS_HOSTNET ? 524.0f : VS_LEFT, r[1] = 290.0f, r[2] = 440.0f, r[3] = 60.0f;
     return;
   }
@@ -11668,6 +11679,8 @@ static int vs_host(const menu_state *m) { return m->vs.state == MENU_VS_LOBBY &&
 
 /* the host's GAME SETTINGS page is up in the lobby's place */
 static int vs_rules(const menu_state *m) { return m->vs.rules_open && vs_host(m) && !m->vs.area_go; }
+/* the host types the game's password over GAME SETTINGS: the field, SET (VS_CONNECT's place), RANDOM (VS_HOSTNET's) and the join screen's keyboard */
+static int vs_pwe(const menu_state *m) { return m->vs.pw_edit && vs_rules(m); }
 
 static int vs_visible(const menu_state *m, int b);
 
@@ -11685,6 +11698,7 @@ static int vs_hit(const menu_state *m, float x, float y) {
 /* whether button b is there and on now */
 static int vs_visible(const menu_state *m, int b) {
   if (b >= VS_JK) return vs_join(m) && m->vs.state == MENU_VS_OFF && (!m->vs.browse || m->vs.pw_ask);
+  if (vs_pwe(m)) return b >= VS_JK || b == VS_CONNECT || b == VS_HOSTNET;
   if (b >= VS_R_OUT && b <= VS_R_BACK)
     return vs_rules(m) && (b != VS_R_DENSITY || m->vs.traffic_on) && ((b != VS_R_KM && b != VS_R_PASS) || m->vs.kind == MENU_VS_NET);
   if (vs_rules(m)) return 0; /* (the lobby's are under the page) */
@@ -11788,9 +11802,13 @@ static void vs_away_return(menu_state *m) {
 
 /* a row of the host's GAME SETTINGS changed, by a press (dir 0: on, round at the end) or left and right */
 static void vs_rule_turn(menu_state *m, int b, int dir) {
-  if (b == VS_R_PASS) { /* PASSWORD: a new one (the app makes it: "*"), or none */
-    snprintf(m->vs.host_pw, sizeof m->vs.host_pw, "%s", m->vs.host_pw[0] ? "" : "*");
-    snd_menu(SND_CURSOR);
+  if (b == VS_R_PASS) { /* PASSWORD: none, or the keyboard to type one (SET) or have one made (RANDOM: the app makes it, "*") */
+    if (m->vs.host_pw[0]) m->vs.host_pw[0] = 0, snd_menu(SND_CURSOR);
+    else {
+      m->vs.pw_edit = 1, m->vs.pw_new[0] = 0, m->vs.pw_new_caret = 0, m->vs.pw_new_sel_a = -1, m->vs.pw_new_drag = 0;
+      m->vs.focus = 1 + VS_JK; /* (the keyboard's first key) */
+      snd_menu(SND_SELECT);
+    }
     return;
   }
   if (b == VS_R_DENSITY) m->vs.density = (m->vs.density + (dir < 0 ? CAR_DENSITIES - 1 : 1)) % CAR_DENSITIES;
@@ -11837,6 +11855,10 @@ typedef struct {
 static int srv_field_on(const menu_state *m);
 /* the field being typed in now (1), if any */
 static int fld_now(menu_state *m, fld_t *f) {
+  if (m->screen == MENU_VS && vs_pwe(m)) { /* (the host's own password) */
+    *f = (fld_t){ m->vs.pw_new, 8, &m->vs.pw_new_caret, &m->vs.pw_new_sel_a, &m->vs.pw_new_drag, 1, "" };
+    return 1;
+  }
   if (m->screen == MENU_VS && vs_join(m) && m->vs.state == MENU_VS_OFF && !m->vs.rules_open && m->vs.pw_ask) { /* (a game's password) */
     *f = (fld_t){ m->vs.pw, 8, &m->vs.pw_caret, &m->vs.pw_sel_a, &m->vs.pw_drag, 1, "" };
     return 1;
@@ -12359,7 +12381,13 @@ static void vs_step(menu_state *m, const menu_in *in) {
   if (m->vs.kick_arm_t > 0 && !--m->vs.kick_arm_t) m->vs.kick_arm = 0;
   if (m->vs.state >= MENU_VS_LOADING) return; /* the race is on its way */
   if (!vs_rules(m)) m->vs.rules_open = 0; /* (its lobby gone) */
-  if (vs_rules(m)) {
+  if (!vs_rules(m)) m->vs.pw_edit = 0;
+  if (vs_pwe(m) && in->back) { /* (the password's back: GAME SETTINGS again, no password) */
+    snd_menu(SND_CANCEL);
+    m->vs.pw_edit = 0, m->vs.focus = VS_R_PASS + 1;
+    return;
+  }
+  if (vs_rules(m) && !vs_pwe(m)) {
     const int f = m->vs.focus - 1;
     if (in->back) {
       snd_menu(SND_CANCEL);
@@ -12418,6 +12446,11 @@ static void vs_step(menu_state *m, const menu_in *in) {
   } else if (b < VS_KEYS && m->vs.kind != MENU_VS_NET) {
     /* a game found nearby: join it */
     m->vs.join = b + 1;
+    snd_menu(SND_SELECT);
+  } else if ((b == VS_CONNECT || b == VS_HOSTNET) && vs_pwe(m)) { /* the host's password: SET (the one typed) or RANDOM */
+    if (b == VS_CONNECT && !m->vs.pw_new[0]) return;
+    snprintf(m->vs.host_pw, sizeof m->vs.host_pw, "%s", b == VS_CONNECT ? m->vs.pw_new : "*");
+    m->vs.pw_edit = 0, m->vs.focus = VS_R_PASS + 1;
     snd_menu(SND_SELECT);
   } else if (b >= VS_JK) { /* the online join screen's keyboard */
     int row, col;
@@ -12560,7 +12593,7 @@ static const char *const VS_RULE_HINT[6] = {
   "Toggle traffic cars. Hakone never has traffic in VS.",
   "How much traffic is on the road. ARCADE: Depends on how tuned the cars are.",
   "How far the race goes, 1 to 50 km.",
-  "Players need it to join. Shown above the players.",
+  "Type one or have one made. Players need it to join.",
 };
 static const char *const VS_DENSITY_NAME[CAR_DENSITIES] = { "ARCADE", "LIGHT", "NORMAL", "HEAVY", "EXTREME" };
 /* the host's GAME SETTINGS, in the lobby's place (its frame is draw_vs's) */
@@ -12668,28 +12701,8 @@ static void draw_vs_browse(const menu_state *m, int clock) {
   if (m->vs.note[0]) hud_ui_text(m->vs.note, VS_LEFT, 612, fminf(2.4f, 904.0f / hud_ui_text_width(m->vs.note, 1.0f)), 1, 0.85f, 0.4f, 1);
 }
 
-static void draw_vs_join(const menu_state *m, int clock, float screen_w, float screen_h) {
-  const int off = m->vs.state == MENU_VS_OFF;
-  float r[4];
-  if (m->vs.browse && !m->vs.pw_ask) {
-    draw_vs_browse(m, clock);
-    return;
-  }
-  vs_label(m->vs.pw_ask ? "THIS GAME HAS A PASSWORD" : "JOIN A GAME", VS_LEFT, 140, 3.5f, 0.95f);
-  vs_label(m->vs.pw_ask ? "PASSWORD" : "ROOM CODE OR IP ADDRESS", VS_LEFT, 186, 2.2f, 0.75f);
-  if (m->vs.pw_ask) draw_fld(m->vs.pw, m->vs.pw_caret, m->vs.pw_sel_a, off, clock);
-  else draw_fld(m->vs.ip, m->vs.caret, m->vs.sel_a, off, clock);
-  vs_button(m, VS_CONNECT, r);
-  hud_ui_button(r[0], r[1], r[2], r[3], vs_lit(m, VS_CONNECT));
-  vs_centred(off ? "CONNECT" : "CANCEL", r, 4.0f, 1, 1, 1, 0.95f);
-  if (vs_visible(m, VS_HOSTNET)) {
-    vs_button(m, VS_HOSTNET, r);
-    hud_ui_button(r[0], r[1], r[2], r[3], vs_lit(m, VS_HOSTNET));
-    vs_centred("HOST GAME", r, 4.0f, 1, 1, 1, 0.95f);
-  }
-  if (m->vs.note[0]) hud_ui_text(m->vs.note, VS_LEFT, 362, fminf(2.4f, 904.0f / hud_ui_text_width(m->vs.note, 1.0f)), 1, 0.85f, 0.4f, 1);
-  if (!off) return;
-  /* the keyboard: sprites, out of the UI and back */
+/* the join screen's keyboard (the name entry's panel, font 8's characters, its ring): sprites, out of the UI and back */
+static void draw_vs_keys(const menu_state *m, int clock, float screen_w, float screen_h) {
   hud_ui_end();
   anm_draw(ID.name_select, 0, 1);
   int focus = m->vs.focus - 1 - VS_JK, held = m->vs.held - 1 - VS_JK;
@@ -12719,6 +12732,45 @@ static void draw_vs_join(const menu_state *m, int clock, float screen_w, float s
     const float ppx = held == 10 ? 5.5f : 5.0f;
     hud_ui_text(".", x - 0.5f * hud_ui_text_width(".", ppx), y - 3.5f * ppx, ppx, 1, 1, 1, 1);
   }
+}
+
+static void draw_vs_join(const menu_state *m, int clock, float screen_w, float screen_h) {
+  const int off = m->vs.state == MENU_VS_OFF;
+  float r[4];
+  if (m->vs.browse && !m->vs.pw_ask) {
+    draw_vs_browse(m, clock);
+    return;
+  }
+  vs_label(m->vs.pw_ask ? "THIS GAME HAS A PASSWORD" : "JOIN A GAME", VS_LEFT, 140, 3.5f, 0.95f);
+  vs_label(m->vs.pw_ask ? "PASSWORD" : "ROOM CODE OR IP ADDRESS", VS_LEFT, 186, 2.2f, 0.75f);
+  if (m->vs.pw_ask) draw_fld(m->vs.pw, m->vs.pw_caret, m->vs.pw_sel_a, off, clock);
+  else draw_fld(m->vs.ip, m->vs.caret, m->vs.sel_a, off, clock);
+  vs_button(m, VS_CONNECT, r);
+  hud_ui_button(r[0], r[1], r[2], r[3], vs_lit(m, VS_CONNECT));
+  vs_centred(off ? "CONNECT" : "CANCEL", r, 4.0f, 1, 1, 1, 0.95f);
+  if (vs_visible(m, VS_HOSTNET)) {
+    vs_button(m, VS_HOSTNET, r);
+    hud_ui_button(r[0], r[1], r[2], r[3], vs_lit(m, VS_HOSTNET));
+    vs_centred("HOST GAME", r, 4.0f, 1, 1, 1, 0.95f);
+  }
+  if (m->vs.note[0]) hud_ui_text(m->vs.note, VS_LEFT, 362, fminf(2.4f, 904.0f / hud_ui_text_width(m->vs.note, 1.0f)), 1, 0.85f, 0.4f, 1);
+  if (!off) return;
+  draw_vs_keys(m, clock, screen_w, screen_h);
+}
+
+/* the host's password (vs_pwe): the field, SET and RANDOM, the keyboard */
+static void draw_vs_pw(const menu_state *m, int clock, float screen_w, float screen_h) {
+  float r[4];
+  vs_label("PASSWORD FOR THIS GAME", VS_LEFT, 140, 3.5f, 0.95f);
+  vs_label("TYPE ONE, OR LET THE GAME MAKE ONE", VS_LEFT, 186, 2.2f, 0.75f);
+  draw_fld(m->vs.pw_new, m->vs.pw_new_caret, m->vs.pw_new_sel_a, 1, clock);
+  vs_button(m, VS_CONNECT, r);
+  hud_ui_button(r[0], r[1], r[2], r[3], vs_lit(m, VS_CONNECT));
+  vs_centred("SET", r, 4.0f, 1, 1, 1, m->vs.pw_new[0] ? 0.95f : 0.4f);
+  vs_button(m, VS_HOSTNET, r);
+  hud_ui_button(r[0], r[1], r[2], r[3], vs_lit(m, VS_HOSTNET));
+  vs_centred("RANDOM", r, 4.0f, 1, 1, 1, 0.95f);
+  draw_vs_keys(m, clock, screen_w, screen_h);
 }
 
 /* the online lobby (vs_online): the room code and the address (SHOW), GAME SETTINGS or AUTO READY, GARAGE, STOP HOSTING or LEAVE LOBBY; the players, the
@@ -12863,6 +12915,14 @@ static void draw_vs(const menu_state *m, int clock, int bars, float screen_w, fl
   draw_topbar(bars, 1, &title);
   draw_bottom(bars, 1);
   hud_ui_begin(screen_w, screen_h);
+  if (vs_pwe(m)) { /* the host's password: the join screen's look */
+    draw_vs_pw(m, clock, screen_w, screen_h);
+    hud_ui_end();
+    hud_draw_menu_keys(screen_w, screen_h, m->key_held, 0, 1);
+    anm_fill(0, 0, 0, 1.0f - fade);
+    if (m->flash) anm_fill(1, 1, 1, (float)m->flash / FLASH_LEN);
+    return;
+  }
   if (vs_rules(m)) {
     draw_vs_rules(m);
     hud_ui_end();

@@ -36,6 +36,8 @@ const DEFAULTS = {
   refresh_s: "5",
   lobby_s: "30",
   link_s: "20",
+  // the crowns (index.js crownHours): a crown ghost starts to weaken once held this many days (the arcade: 2), "off": only when the owner says
+  crown_decay_days: "15",
 };
 const HOST_FRESH = 45; // (a host refreshes its registration every 30 s, and its polls mark it seen at most every 20)
 const SEEN_EVERY = 20;
@@ -78,6 +80,7 @@ export function gateForget() {
   gate.at = 0;
 }
 const live = async (env) => (await gateNow(env)).s;
+export const liveSettings = live;
 
 // which service a call belongs to (its switch: SERVICE_KEY), "" for none (/api/info, /api/hello)
 const SERVICE_KEY = { versus: "vs_on", ghosts: "ghosts_on", ta: "ta_on" };
