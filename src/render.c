@@ -2825,6 +2825,10 @@ void wpk_draw(const wpk_scene *s, const mat4 *view_proj, const mat4 *model, cons
     if (ch->group >= WPK_CTIRE && ch->group < WPK_CTIRE + 4) {
       if (!p->wheel_custom) continue;
       wheel = (int)(ch->group - WPK_CTIRE);
+    } else if (ch->group >= WPK_WHEEL_MID && ch->group < WPK_WHEEL_LOW + 4) { /* (the menus' wheel model or the race's) */
+      int low = ch->group >= WPK_WHEEL_LOW;
+      if (low != (p->race_wheels != 0) || p->wheel_custom) continue;
+      wheel = (int)(ch->group - (low ? WPK_WHEEL_LOW : WPK_WHEEL_MID));
     } else if (wheel >= 0 && p->wheel_custom) {
       continue;
     }

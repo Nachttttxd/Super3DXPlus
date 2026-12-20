@@ -23,8 +23,10 @@ data/cars/<folder>.wpk, dressed the way the arcade's car.lua describes it:
 - TireStatus.file[1]: the stock tyre model (the second is the tuned car's; each holds all four
   tyres at the FD3S's places, TIRE_W1_FL..RR), moved to TireLocation.normal and scaled by
   TireStatus.scale[1] (front, rear: scale_x across, scale_zy for the diameter).
-- the wheel of TireStatus.wheel_name in wheel_list.lua (its def_mid model, WHEEL_L / WHEEL_R
-  at the hub), scaled like the tyre times the wheel's own scale. Its IGB blends it, but it
+- the wheel of TireStatus.wheel_name in wheel_list.lua (WHEEL_L / WHEEL_R at the hub), scaled like the tyre times the wheel's
+  own scale, twice: its def_mid model for the menus (WHEEL_MID + corner) and its def_low2 for the race (WHEEL_LOW +
+  corner), each with the tyre (issue 145: constructTire's WheelIGBGet index is 1 in the race's modes 0 and 3, 2 elsewhere); a
+  character's car (no wheel_name: its wheels are in the tyre model) has its tyres in pack.WHEEL + corner, the same everywhere. Its IGB blends it, but it
   is drawn with the solid meshes: in the blend pass nothing writes depth, so the hub axle
   behind the wheel face (a black hexagonal post) showed through the centre cap.
 - BodyColorTexture.normal: paint 0 replaces the BaseTexture pages in place; paint k >= 1
@@ -33,7 +35,7 @@ data/cars/<folder>.wpk, dressed the way the arcade's car.lua describes it:
 - the tyres and wheels in chunk groups of their own per corner (pack.WHEEL + FL, FR, RL, RR),
   so the game can turn them as the arcade does.
 - the tyres again as clCarModelData::constructTire sets them for a dress-up wheel (the
-  construct param's wheel not 0x8f): TireStatus.scale[2] (TireScaleGet's first argument 1)
+  construct param's wheel not 0x8f): the list's second tyre model (TireFileGet(1)), TireStatus.scale[2] (TireScaleGet's first argument 1)
   at CustomTireLocation (TireLocationGet's second), in pack.CTIRE + corner. The wheel itself
   is drawn from its own pack (--wheels).
 - lit (WPK3): normals, and per mesh the arcade's car program (car.cg, car_blend.cg) with its
@@ -46,9 +48,9 @@ usage: pack_cars.py <arcade root> <out dir> [folder...]
        pack_cars.py <arcade root> <out dir> --chara [folder...]
 --chara packs the story rivals' own cars (data/characar/<folder>, the list RIVALDB_CHARA in
 src/rivaldb.h) the same way, each with its one paint.
---wheels packs the dress-up wheels (src/dressdb.h DRESS_WHEELS): wheel_list.lua's last model
-(the one a car's own wheel is packed from) with the texture set's textures, scaled by the
-wheel's own scale, WHEEL_L in chunk group pack.WHEEL, WHEEL_R in pack.WHEEL + 1, at the hub;
+--wheels packs the dress-up wheels (src/dressdb.h DRESS_WHEELS): wheel_list.lua's mid model (the menus')
+and low2 model (the race's), each with the texture set's textures for it, scaled by the wheel's own
+scale, WHEEL_L in chunk group WHEEL_MID / WHEEL_LOW, WHEEL_R in + 1, at the hub;
 and each one's GET screen model (data/menu3d/wheel/<menu3d>.igb) as it is.
 --wheel-table writes, by car (CARDB_PACKS) and body (normal, aero A..C), where a dress-up wheel
 goes and how it is scaled: CustomTireLocation and TireStatus.scale[2], front and rear.
@@ -181,7 +183,7 @@ def tyres(loc, scale, base=pack.WHEEL):
     return fn
 
 
-def wheels(loc, scale, own):
+def wheels(loc, scale, own, base=pack.WHEEL):
     """WHEEL_L on the left (+x) hubs, WHEEL_R on the right"""
     def fn(m):
         side = 1.0 if any(n.endswith("_L") for n in m["path"]) else -1.0
@@ -189,7 +191,7 @@ def wheels(loc, scale, own):
         for k in (0, 1):
             s = scale[k]
             sc = (s["scale_x"] * own[0], s["scale_zy"] * own[1], s["scale_zy"] * own[2])
-            out.append((m["matrix"] @ placement(sc, (side * loc[k][0], 0, loc[k][1])), corner(k, side)))
+            out.append((m["matrix"] @ placement(sc, (side * loc[k][0], 0, loc[k][1])), corner(k, side, base)))
         return out
     return fn
 
@@ -203,16 +205,28 @@ def custom_tyres(car, body):
     return loc, scale
 
 
+# a car's tyre and wheel again per corner with each of the wheel's models: WHEEL_MID + corner the detailed one the menus' cars wear,
+# WHEEL_LOW + corner the race's (render.h WPK_WHEEL_MID, WPK_WHEEL_LOW; here, not in pack.py, so that only this step's data changes)
+WHEEL_MID = 0x184
+WHEEL_LOW = 0x188
+# the wheel's models: (igb_files index, chunk group base): the menus' detailed one and the race's (constructTire's WheelIGBGet index 2 and 1)
+WHEEL_MODELS = ((-1, WHEEL_MID), (1, WHEEL_LOW))
+
+
 def pack_wheel(root, wheel, tex_set, out):
-    """a dress-up wheel, at the hub with its own scale: WHEEL_L in pack.WHEEL, WHEEL_R in + 1"""
+    """a dress-up wheel, at the hub with its own scale: the menus' model with WHEEL_L in WHEEL_MID, WHEEL_R in + 1, the race's in
+    WHEEL_LOW and + 1 (each model with its own textures of the set: WheelBaseTextureGet / WheelTextureGet by the same index)"""
     own = np.diag([wheel.get("scale_x", 1.0), wheel.get("scale_y", 1.0), wheel.get("scale_z", 1.0), 1.0]).astype(np.float32)
-    igb = f"{root}/{wheel['igb_files'][-1]}"
     swaps = {}
     sets = wheel.get("texture") or []
-    if tex_set < len(sets):
-        swaps[wheel["base_textures"][-1].rsplit(".", 1)[0]] = f"{root}/{sets[tex_set][-1]}"
     side = lambda m: 0 if any(n.endswith("_L") for n in m["path"]) else 1
-    places = [(igb, lambda m: [(m["matrix"] @ own, pack.WHEEL + side(m))])]
+    places = []
+    for i, base in WHEEL_MODELS:
+        if len(wheel["igb_files"]) < 2 and base == WHEEL_LOW:
+            continue
+        if tex_set < len(sets):
+            swaps[wheel["base_textures"][i].rsplit(".", 1)[0]] = f"{root}/{sets[tex_set][i]}"
+        places.append((f"{root}/{wheel['igb_files'][i]}", lambda m, base=base: [(m["matrix"] @ own, base + side(m))]))
     textures, order, meshes, _ = pack.collect([], None, (MAX_TEX,) * 3, places, swaps, lit=True,
                                               opaque=lambda m: True)
     short = {n: n.replace("\\", "/").rsplit("/", 1)[-1] for n in order}
@@ -297,16 +311,22 @@ def pack_car(root, folder, npaint, wheel_list, out, kind="car", body="normal"):
     ts = car["TireStatus"]
     loc = car["TireLocation"][body]
     scale = ts["scale"][0]
-    places = [(path(ts["file"][0]), tyres(loc, scale))]
     wheel = next((w for w in wheel_list if w.get("name") == ts.get("wheel_name")), None)
     if wheel and wheel.get("igb_files"):
+        # the tyre with each of the wheel's models, a corner's tyre and wheel in one chunk (they turn about its centre)
         own = (wheel.get("scale_x", 1.0), wheel.get("scale_y", 1.0), wheel.get("scale_z", 1.0))
-        places.append((path(wheel["igb_files"][-1]), wheels(loc, scale, own)))
-    else:
+        places = []
+        for i, base in WHEEL_MODELS:
+            if len(wheel["igb_files"]) < 2 and base == WHEEL_LOW:
+                continue
+            places += [(path(ts["file"][0]), tyres(loc, scale, base)), (path(wheel["igb_files"][i]), wheels(loc, scale, own, base))]
+    else:  # (the story's characters' cars: their wheels are in the tyre model, the same in the menus and the race)
         print(folder, "no wheel", ts.get("wheel_name"))
+        places = [(path(ts["file"][0]), tyres(loc, scale))]
     if kind == "car":
+        # a dress-up wheel's tyres: TireFileGet(1), the list's second (constructTire asks for it when the wheel is not the car's own)
         cloc, cscale = custom_tyres(car, body)
-        places.append((path(ts["file"][0]), tyres(cloc, cscale, pack.CTIRE)))
+        places.append((path(ts["file"][1] if len(ts["file"]) > 1 else ts["file"][0]), tyres(cloc, cscale, pack.CTIRE)))
     # some car.lua end a table with an empty "-- ダミー" aero_c that overrides the real one:
     # the stock body's textures and paints then
     tex = lambda t: car[t][body] if car[t].get(body) else car[t]["normal"]

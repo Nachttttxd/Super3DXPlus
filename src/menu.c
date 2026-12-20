@@ -2621,7 +2621,21 @@ float menu_mip_bias(const menu_state *m) { return MIP_BIAS[m->mip >= 0 && m->mip
 #define OPTL_X_ON 330.0f
 #define OPTL_GAP 10.0f
 #define OPTL_DY 28.0f /* the options' rows (25 with more than 9 of them, so the last still clears the note); the debug options' are further apart */
-static float optl_dy(int n) { return n > 12 ? 20.5f : n > 11 ? 22.0f : n > 9 ? 25.0f : OPTL_DY; } /* (12 rows: the PC's GRAPHICS, the last clear of the note) */
+static float optl_dy(int n) { (void)n; return OPTL_DY; } /* (the rows stay full size: a longer list scrolls, optl_window) */
+/* A list at OPTL_DY with more rows than fit above the note shows OPTL_SHOWN of them, from the first the window has: the window moves only when the
+ * chosen row would leave it (the rows a tap or click finds are the ones shown), and a bar at the right shows where it is. */
+#define OPTL_SHOWN 9
+static int optl_first;
+static int optl_window(int n, int sel, float dy, int follow) {
+  if (dy != OPTL_DY || n <= OPTL_SHOWN) return optl_first = 0;
+  if (follow && sel >= 0 && sel < n) {
+    if (sel < optl_first) optl_first = sel;
+    if (sel >= optl_first + OPTL_SHOWN) optl_first = sel - OPTL_SHOWN + 1;
+  }
+  if (optl_first > n - OPTL_SHOWN) optl_first = n - OPTL_SHOWN;
+  if (optl_first < 0) optl_first = 0;
+  return optl_first;
+}
 #define OPTL_DY_DEBUG 36.0f
 
 /* a choice of several (TEXTURES, a percentage, a named step): one box with the value's name in it and an arrow at each end, not LESS / MORE chips */
@@ -2711,6 +2725,10 @@ static int page_rows(menu_state *m, int page, orow r[16]) {
     r[n++] = (orow){ "NEON GLOW", "The glow around neon signs, Tokyo Tower, and billboards at night.", OK_SWITCH, &m->glow_on };
     r[n++] = (orow){ "REFLECTION", "Reflections of the surroundings on car paint and glass.", OK_SWITCH, &m->over_on };
     r[n++] = (orow){ "TAIL LIGHT TRAILS", "The streaks left behind by other cars' tail lights.", OK_SWITCH, &m->trail_on };
+    {
+      static const char *const WHEEL_NAME[2] = { "ARCADE", "DETAILED" };
+      r[n++] = (orow){ "RACE WHEELS", "The wheels cars wear in races. ARCADE: the arcade's lighter race models.\nDETAILED: the menus' detailed ones.", OK_STEP, &m->hd_wheels, 1, WHEEL_NAME };
+    }
     if (m->hq_rows) {
       r[n++] = (orow){ "HD TEXTURES", "Use the optional upscaled textures.", OK_SWITCH, &m->hd_tex };
       r[n++] = (orow){ "WET ROAD", "Adds screen-space reflections to the road surface.", OK_SWITCH, &m->wet_on };
@@ -2801,8 +2819,11 @@ static int optl_step(menu_state *m, const orow *rows, int n, int *sel, const men
 /* a tap: the row (select) and the chip on it (tab) */
 static void optl_pointer(const menu_state *m, menu_in *in, const orow *rows, int n, float dy) {
   float x = m->tap_x, y = m->tap_y;
-  int row = (int)floorf((y - (OPTL_Y0 - 0.5f * dy)) / dy);
-  if (row < 0 || row >= n) return;
+  const int first = optl_window(n, -1, dy, 0), shown = n - first < OPTL_SHOWN || dy != OPTL_DY ? n - first : OPTL_SHOWN;
+  int at = (int)floorf((y - (OPTL_Y0 - 0.5f * dy)) / dy);
+  if (at < 0 || at >= shown) return;
+  int row = first + at;
+  y += dy * (float)first; /* (as if the list were drawn from its first row: the chips' test below) */
   in->select = row;
   if (IS_SUB(&rows[row])) {
     in->tab = 0;
@@ -2818,10 +2839,16 @@ static void optl_pointer(const menu_state *m, menu_in *in, const orow *rows, int
 static void draw_optlist(const menu_state *m, const orow *rows, int n, int sel, float dy, float screen_w, float screen_h) {
   const float k = 1.6f, half = 0.5f * dy - 2.0f, name_px = dy > 30.0f ? 3.0f : 2.4f, chip_px = dy > 30.0f ? 2.6f : 2.0f, chip_h = dy > 30.0f ? 24.0f : 20.0f;
   if (sel < 0 || sel >= n) sel = 0;
+  const int first = optl_window(n, sel, dy, 1), last = dy == OPTL_DY && n > OPTL_SHOWN ? first + OPTL_SHOWN : n;
   hud_ui_begin(screen_w, screen_h);
-  for (int r = 0; r < n; ++r) {
+  if (last - first < n) { /* the scroll bar: the list's height, the part shown lit */
+    const float top = OPTL_Y0 - 0.5f * dy + 2.0f, h = dy * (float)OPTL_SHOWN - 4.0f;
+    hud_ui_rect(620.0f * k, top * k, 6.0f * k, h * k, 0, 0, 0, 0.45f);
+    hud_ui_rect(620.0f * k, (top + h * (float)first / (float)n) * k, 6.0f * k, h * (float)OPTL_SHOWN / (float)n * k, 1.0f, 0.42f, 0.05f, 0.95f);
+  }
+  for (int r = first; r < last; ++r) {
     const orow *o = &rows[r];
-    float y = OPTL_Y0 + dy * (float)r;
+    float y = OPTL_Y0 + dy * (float)(r - first);
     int on = o->v ? *o->v : 0, row_on = r == sel;
     hud_ui_rect(0, (y - half) * k, 640.0f * k, 2.0f * half * k, 0, 0, 0, r & 1 ? 0.25f : 0.38f);
     if (row_on) {

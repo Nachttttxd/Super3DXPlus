@@ -678,6 +678,7 @@ def preflight():
 SKIP_HASH = ("tools/dev/", "tools/test/", "tools/pi/", "tools/setupkit.py", "tools/setup_", "tools/headline/dev/", "tools/headline/README.md", "tools/demangle.cpp",
              "tools/vkprogs/", "tools/vkglsl.py",  # (the Android app's Vulkan shader table: build_apk.py's, none of the data's)
              "tools/vs_server.py",  # (the stand-alone versus server)
+             "tools/cardimport.py",  # (the YACardEmu card import: writes saves, no data)
              "tools/perf_summary.py",  # (reads players' perf logs)
              "tools/fonts/", "tools/par.py")  # (the fonts used only where the system has none, Termux's; the process pool, which changes no output)
 

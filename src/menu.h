@@ -287,6 +287,7 @@ typedef struct {
   /* FOG (GRAPHICS: MENU_FOG_*, issue 82), SPEED BLUR (GRAPHICS: the arcade's radial blur at speed in tenths 0..10, issue 86) and BUMPER CAMERA FOV
    * (GAMEPLAY: 0 the arcade's, else MENU_ROOF_FOV[] degrees up and down, issue 83); all saved */
   int fog_lv, blur_pct, roof_fov, chase_fov; /* (chase_fov: the same steps for the view from behind) */
+  int hd_wheels; /* GRAPHICS > RACE WHEELS: 1 DETAILED (the menus' wheel models in the race too), 0 ARCADE (the race's own lighter ones, issue 145) */
   int glow_on; /* GRAPHICS > NEON GLOW: the night maps' fake bloom (render_flare), the arcade's, on */
   int menu_music, menu_music_have; /* VOLUME > MUSIC > MENU MUSIC (issue 94): the entry and select music of 3DX+ (0), 3DX (1) or Maxi 3 (2), saved; and whether the data has the other two's */
   int dynres_row; /* DYNAMIC RESOLUTION shown (not on a Mali, whose steps are off) */

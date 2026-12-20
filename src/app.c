@@ -1757,6 +1757,8 @@ static int options_load(void) {
   if (n >= 3 && fscanf(f, " hostport %d %d", &hp[0], &hp[1]) == 2) G.menu.host_fixed = hp[0] != 0, G.menu.host_room = hp[1] >= 0 && hp[1] < 256 ? hp[1] : -1;
   int os = 0; /* (SCREEN RESOLUTION, after it: the panel's own unless the file says otherwise) */
   if (n >= 3 && fscanf(f, " outscale %d", &os) == 1) G.menu.out_scale = os >= 0 && os < MENU_OUT_SCALES ? os : 0;
+  int hw = 0; /* (RACE WHEELS, after it: the arcade's unless the file says DETAILED) */
+  if (n >= 3 && fscanf(f, " hdwheels %d", &hw) == 1) G.menu.hd_wheels = hw != 0;
   fclose(f);
   if (n < 3) return 0;
   G.menu.aa_mode = have_g2 && g2[0] >= 0 && g2[0] <= 2 ? g2[0] : hq[5] ? 2 : 1;
@@ -1775,8 +1777,8 @@ static int options_load(void) {
 }
 
 static void options_save(void) {
-  static int last[112] = { -1 };
-  int now[112] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
+  static int last[113] = { -1 };
+  int now[113] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
                   G.menu.bm_on, G.menu.hd_tex, G.menu.bloom_on, G.menu.ssao_on, G.menu.wet_on, G.menu.paint_on,
                   G.menu.aa4, G.menu.hires };
   for (int g = 0; g < 3; ++g)
@@ -1815,6 +1817,7 @@ static void options_save(void) {
   now[107] = G.menu.dyn_res;
   now[108] = G.menu.chase_fov;
   now[109] = G.menu.no_vsync, now[110] = G.menu.fps_cap, now[111] = G.menu.audio_lat;
+  now[112] = G.menu.hd_wheels;
   static int host_was[3] = { -1, -1, -1 }; /* (HOST PORT and SCREEN RESOLUTION: not in now[], full) */
   const int host_now = host_was[0] != G.menu.host_fixed || host_was[1] != G.menu.host_room || host_was[2] != G.menu.out_scale;
   host_was[0] = G.menu.host_fixed, host_was[1] = G.menu.host_room, host_was[2] = G.menu.out_scale;
@@ -1880,6 +1883,7 @@ static void options_save(void) {
   fprintf(f, "pcsync %d %d %d\n", now[109], now[110], now[111]);
   fprintf(f, "hostport %d %d\n", G.menu.host_fixed, G.menu.host_room);
   fprintf(f, "outscale %d\n", G.menu.out_scale);
+  fprintf(f, "hdwheels %d\n", now[112]);
   fclose(f);
   memcpy(last, now, sizeof last);
   G.options_global = 1;
@@ -2670,6 +2674,7 @@ int app_init(const char *data_dir, int fb_width, int fb_height, float screen_w, 
   G.rp.range[WPK_SHORT] = 7000.0f;
   G.rp.range[WPK_LONG] = 10000.0f;
   G.rp.lamps_on = 1; /* the race's cars: clCarConstructParam mode 0 (3 the official machine) */
+  G.rp.race_wheels = 1; /* (their wheels' race models, issue 145) */
   G.rp.no_gloss = getenv("WMMT_NO_GLOSS") != NULL; /* test: the maps without their reflections */
   G.no_over = getenv("WMMT_NO_OVERHEAD") != NULL;
   G.no_sharp = getenv("WMMT_NO_SHARPEN") != NULL;
@@ -8567,6 +8572,7 @@ static void app_frame_body(float dt) {
   }
   SEG_END(SEG_SKY);
   set_car_light(&G.rp, &CAR_LIGHT[G.track_city][G.track_zone], &view);
+  G.rp.race_wheels = !G.menu.hd_wheels; /* (GRAPHICS > RACE WHEELS) */
   render_begin(&G.rp);
   for (int pass = 0; pass < WPK_PASSES; ++pass) {
     render_blend_pass(pass == WPK_BLEND);

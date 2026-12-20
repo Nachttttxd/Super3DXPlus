@@ -26,6 +26,10 @@ What Super3DX+ adds or changes compared with [Re3DX+](NOTICE.md). Longer explana
   new save with the car or adds it to one of yours: the car, colour and name, class and title, story progress and wins in a row, the story tune,
   dress-up level and parts worn (aero, wheels, bonnet, wing, mirror, neon, sticker), special colours, Maxi Coins and ghost battles won, versus
   stars, the 10 out run medals, mileage and the time attack bests. It tells you when the garage is full, and backs up what it changes.
+- **Race wheels as the arcade has them (issue 145).** The arcade's cars wear a lighter model of their wheels in races and the detailed
+  one in the menus; a dress-up wheel also has its own tyres. Every car wore the detailed wheels everywhere here. Now they are as the
+  arcade has them, and GRAPHICS > RACE WHEELS > DETAILED keeps the detailed ones in races. The car packs change: the update repacks
+  the cars (a few minutes), not the whole data.
 - **No stray countdown tick at a story cutscene's start (issue 144).** The last seconds' tick sounded once as a story race's cutscene began
   (its clock not set yet reads 0). It now sounds only as the clock counts down a second.
 - **No network, no online rows.** Without a network connection, the online services rows are hidden and the online modes work as off. They
