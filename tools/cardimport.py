@@ -275,6 +275,22 @@ def read_card(path, main, keys_cache, names=None):
 CARS = {}  # model: (label, colour index, colour name, pack, stock hp)
 
 
+# The two versions' names for the same car (tools/cardb.py LABEL_ALIASES): Japan's first, Export's second. A garage line written with the
+# build's own name keeps the card's ghost link (ghost_card_id hashes the label), so the name follows the save's build.
+LABEL_ALIASES = [("Mazda ROADSTER [NCEC]", "Mazda MX－5 [NCEC]"), ("Mazda Mazdaspeed Atenza [GG3P]", "Mazda Mazdaspeed6 [GG3P]"),
+                 ("TOYOTA ARISTO V300 [JZS161]（個タク仕様）", "TOYOTA ARISTO V300 [JZS161]（Taxi）"),
+                 ("TOYOTA CELSIOR [UCF10]（個タク仕様）", "TOYOTA CELSIOR [UCF10]（Taxi）")]
+# the Gemballa cars (models 0 to 14, five colours each): the Japan version's, and the Export one's built with them (issue 79). The setup's
+# cars.json has them only when its last build did; their packs are the same in every build.
+GEMBALLA = [("GEMBALLA Avalanche", "gem_997_AVA", ("Silver", "Red", "Yellow", "White", "Black")),
+            ("GEMBALLA 3.8RS", "gem_964_38RS", ("Red", "Yellow", "Silver", "White", "Black")),
+            ("GEMBALLA RSR", "gem_964_RSR", ("Yellow", "Red", "Silver", "White", "Black"))]
+
+
+def is_gemballa(model):
+    return 0 <= model < 15
+
+
 def load_cars():
     p = os.path.join(HERE, "cars.json")
     if not os.path.isfile(p):
@@ -286,6 +302,32 @@ def load_cars():
             for k, col in enumerate(car["colors"]):
                 pk = packs.index(col["folder"]) if col.get("folder") in packs else -1
                 CARS.setdefault(col["model"], (car["label"], k, col["name"], pk, car.get("hp", 0)))
+    for i, (label, folder, colors) in enumerate(GEMBALLA):
+        for k, name in enumerate(colors):
+            CARS.setdefault(5 * i + k, (label, k, name, packs.index(folder) if folder in packs else -1, 300))
+
+
+def same_car(a, b):
+    """the same car's name, in either version's words"""
+    return a == b or (a, b) in LABEL_ALIASES or (b, a) in LABEL_ALIASES
+
+
+def label_for(model, target):
+    """the car's name as the target build has it (target: build-info's dict, or None: as cars.json has it)"""
+    label = CARS[model][0]
+    region = (target or {}).get("region")
+    for jp, ex in LABEL_ALIASES:
+        if label in (jp, ex):
+            return jp if region == "Japan" else ex if region == "Export" else label
+    return label
+
+
+def can_take(model, target):
+    """None if the target build has this car, else why not"""
+    if is_gemballa(model) and target and target.get("region") == "Export" and not target.get("gemballa"):
+        return ("%s: this build has no Gemballa cars. Run the setup with your Japan game folder beside the Export one to add them "
+                "(it offers to), or import into a Japan build." % CARS[model][0])
+    return None
 
 
 # ---- the saves ----
@@ -329,20 +371,29 @@ def save_info(save_dir):
     return info
 
 
-def plan(cards, labels):
-    """each card's label in the garage (a second card of a model is "<label> #1" and so on); the problem, if the garage is full"""
-    taken, out = list(labels), []
+def _split_dup(label):
+    base, _, n = label.rpartition(" #")
+    return (base, int(n)) if base and n.isdigit() else (label, 0)
+
+
+def plan(cards, labels, target=None):
+    """each card's label in the garage (a second card of a model is "<label> #1" and so on); the problem, if the garage is full
+    (a card already there under the other version's name for the car counts as the same car)"""
+    taken, out = [_split_dup(l) for l in labels], []
     for c in cards:
-        base = CARS[c.model][0]
+        why = can_take(c.model, target)
+        if why:
+            return None, why
+        base = label_for(c.model, target)
         if len(taken) >= OWN_MAX:
             return None, "The garage is full (%d cars). Make room in the game first, or make a new save." % OWN_MAX
         for d in range(DUPS):
             lab = base if d == 0 else "%s #%d" % (base, d)
-            if lab not in taken:
+            if not any(n == d and same_car(b, base) for b, n in taken):
                 break
         else:
             return None, "The garage already has %d %s cards, the most it holds of one car." % (DUPS, base)
-        taken.append(lab)
+        taken.append((base, d))
         out.append(lab)
     return out, None
 
@@ -518,14 +569,14 @@ def backup(save_dir, files):
     return dest
 
 
-def import_cards(save_dir, cards, slot, new_save, names):
+def import_cards(save_dir, cards, slot, new_save, names, target=None):
     """write the cards into save `slot` (a new one when new_save); returns (lines of what was done, problem or None)"""
     garage = os.path.join(save_dir, "garage%d" % slot)
     records = os.path.join(save_dir, "records", "card%d.dat" % slot)
     ghosts = os.path.join(save_dir, "ghosts", "cards")
     if new_save and os.path.exists(garage):
         return [], "Save %d is not empty." % slot
-    labels, problem = plan(cards, [] if new_save else garage_cars(garage))
+    labels, problem = plan(cards, [] if new_save else garage_cars(garage), target)
     if problem:
         return [], problem
     bk = backup(save_dir, [garage, records, ghosts])
@@ -610,6 +661,11 @@ def cli(argv):
     load_cars()
     bl = builds()
     build = next(((d, i) for d, i in bl if a.build and os.path.samefile(d, a.build)), bl[-1] if bl else None)
+    if a.build and (not build or not os.path.samefile(build[0], a.build)):  # (a build somewhere else)
+        try:
+            build = (a.build, json.load(open(os.path.join(a.build, "build-info.json"), encoding="utf-8")))
+        except (OSError, ValueError):
+            raise SystemExit("%s has no build-info.json: is it a Super3DX+ game folder?" % a.build)
     main_path = a.main or find_main(build)
     if not main_path:
         raise SystemExit("I cannot find your game's main: give it with --main.")
@@ -635,7 +691,7 @@ def cli(argv):
         raise SystemExit("All %d saves are in use: add the cars to one of them (--add N)." % SAVES)
     if not a.yes and input("\n%s save %d in %s? [y/N] " % ("Add to" if a.add else "Make a new", slot, save_dir)).strip().lower()[:1] != "y":
         return 1
-    done, problem = import_cards(save_dir, cards, slot, not a.add, names)
+    done, problem = import_cards(save_dir, cards, slot, not a.add, names, build and build[1])
     print("\n".join(done))
     if problem:
         raise SystemExit(problem)
@@ -702,8 +758,14 @@ def gui():
         b = build_now()
         return b and os.path.join(b[0], "save")
 
+    def target():
+        """the build whose car names the save gets (with another save folder: the build chosen before it)"""
+        b = build_now()
+        return b[1] if b else st.get("target")
+
     def other_save(d):
         if d:
+            st["target"] = target()
             st["save_dir"] = d
             bvar.set("(save folder: %s)" % d)
             svar.set("")
@@ -782,7 +844,7 @@ def gui():
             messagebox.showwarning("Card import", "The game is running. Close it first: it would write its own save over this one.")
             return
         slot, new = int(pick.split("save ")[1].split()[0]), pick.startswith("New")
-        labels, problem = plan(st["cards"], [] if new else garage_cars(os.path.join(sd, "garage%d" % slot)))
+        labels, problem = plan(st["cards"], [] if new else garage_cars(os.path.join(sd, "garage%d" % slot)), target())
         if problem:
             messagebox.showwarning("Card import", problem)
             return
@@ -790,7 +852,7 @@ def gui():
         if not messagebox.askyesno("Card import", "%s save %d:\n\n%s\n\nThe files it changes are backed up first. Go ahead?" %
                                    ("Make" if new else "Add to", slot, what)):
             return
-        done, problem = import_cards(sd, st["cards"], slot, new, st["names"])
+        done, problem = import_cards(sd, st["cards"], slot, new, st["names"], target())
         if problem:
             messagebox.showerror("Card import", problem)
         else:
