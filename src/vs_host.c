@@ -36,6 +36,7 @@ typedef struct {
   int profile_len;
   double seen;
   int raced; /* its race packets are coming: a silence of TIMEOUT_RACED is its leaving (not a slow start) */
+  int loaded; /* it has said LOADED since the GO (it may say 1 again a frame later, racing) */
 } player;
 
 static struct {
@@ -228,6 +229,7 @@ static void got(const unsigned char *b, int len, const addr *from, double now, c
                memcmp(q->profile, p + 6 + NET_NAME, (size_t)n);
     q->from = *from;
     q->status = p[4];
+    if (p[4] == VS_HOST_LOADED) q->loaded = 1;
     memcpy(q->name, p + 5, NET_NAME);
     q->profile_len = n;
     memcpy(q->profile, p + 6 + NET_NAME, (size_t)n);
@@ -246,7 +248,7 @@ static void got(const unsigned char *b, int len, const addr *from, double now, c
     int r = (int)(H.race_id % RACES);
     H.race[r] = H.race_id;
     H.machines[r] = H.n;
-    for (int k = 0; k < H.n; ++k) H.machine[r][k] = H.p[k].id, H.p[k].status = 1, H.p[k].raced = 0;
+    for (int k = 0; k < H.n; ++k) H.machine[r][k] = H.p[k].id, H.p[k].status = 1, H.p[k].raced = H.p[k].loaded = 0;
     fprintf(stderr, "versus host: race %u, ramp %d, %d km, %d players\n", H.race_id, H.ramp, H.km, H.n);
     for (int k = 0; k < H.n; ++k) {
       unsigned char g[1024];
@@ -337,6 +339,12 @@ void vs_host_close(void) {
 
 int vs_host_is_open(void) { return H.open; }
 
+int vs_host_loaded(uint32_t id) {
+  for (int k = 0; H.open && k < H.n; ++k)
+    if (H.p[k].id == id) return H.p[k].loaded || H.p[k].raced;
+  return -1;
+}
+
 void vs_host_password(const char *pass) {
   memset(H.pass, 0, sizeof H.pass);
   for (int i = 0; pass && pass[i] && i < NET_PASS; ++i) H.pass[i] = pass[i] >= 'a' && pass[i] <= 'z' ? (char)(pass[i] - 32) : pass[i];
@@ -423,7 +431,7 @@ void vs_host_poll(double now, const char *name) {
   }
   int dropped = 0;
   for (int i = H.n - 1; i >= 0; --i)
-    if (now - H.p[i].seen > (H.p[i].status == 1 ? (H.p[i].raced ? TIMEOUT_RACED : TIMEOUT_RACING) : H.p[i].status == 13 ? TIMEOUT_RACING : TIMEOUT)) {
+    if (now - H.p[i].seen > (H.p[i].status == 1 || H.p[i].status == VS_HOST_LOADED ? (H.p[i].raced ? TIMEOUT_RACED : TIMEOUT_RACING) : H.p[i].status == 13 ? TIMEOUT_RACING : TIMEOUT)) {
       fprintf(stderr, "versus host: %.16s timed out\n", (const char *)H.p[i].name);
       memmove(&H.p[i], &H.p[i + 1], sizeof H.p[0] * (size_t)(H.n - i - 1));
       H.n--;

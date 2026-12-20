@@ -10,6 +10,9 @@
  * own player's id, the lobby's host whenever it is in; 0 on success */
 int vs_host_open(uint32_t owner, int online); /* online: a random high port first, not the usual one; 2 + k: room port k first (NETWORK > HOST PORT FIXED) */
 void vs_host_close(void);
+/* the race's player `id` has loaded it (said LOADED since the GO, or its race packets are coming): 1, 0 not yet, -1 not in this lobby */
+#define VS_HOST_LOADED 70 /* (menu.h MENU_VS_LOADED) */
+int vs_host_loaded(uint32_t id);
 int vs_host_is_open(void);
 /* the UDP port it took (0 closed) */
 int vs_host_port(void);

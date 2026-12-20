@@ -6227,7 +6227,8 @@ static int vs_others_loaded(void) {
     if (k == G.vs_go.pcb || (G.vs_seen_loaded >> k & 1)) continue;
     for (int i = 0; i < l->n; ++i) {
       if (l->player[i].id != G.vs_go.player[k].id) continue;
-      if (l->player[i].status == MENU_VS_LOADED) G.vs_seen_loaded |= 1 << k;
+      /* (the host's own server remembers a LOADED the lobby's next update already overwrote with 1) */
+      if (l->player[i].status == MENU_VS_LOADED || (vs_host_is_open() && vs_host_loaded(l->player[i].id) > 0)) G.vs_seen_loaded |= 1 << k;
       else all = 0;
     }
   }
@@ -6566,6 +6567,10 @@ static void menu_frame(float dt, double frame_start) {
   /* loaded: it says so (menu_vs_status) and waits for the race's other machines' (one gone from
    * the lobby does not hold it, nor longer than VS_WAIT_MAX); then the race (the loading page
    * shown a moment at least) */
+  /* test: MT3DX_VS_LOADSLOW=<s> this machine loads a versus race s seconds late (the others wait for it) */
+  static int slow_t;
+  slow_t = vs ? slow_t + 1 : 0;
+  if (vs && getenv("MT3DX_VS_LOADSLOW") && slow_t < atoi(getenv("MT3DX_VS_LOADSLOW")) * 60) G.menu.ready = 0;
   if (vs && G.menu.ready && !G.menu.vs.loaded) {
     G.menu.vs.loaded = 1;
     fprintf(stderr, "versus: race loaded (%d frames)\n", G.menu.t);
@@ -7544,7 +7549,8 @@ static void app_frame_body(float dt) {
     vs_profile(profile);
     /* (a host relays the others' packets all through it too) */
     if (vs_host_is_open()) vs_host_poll(now_ms() * 1e-3, name);
-    net_poll(now_ms() * 1e-3, 1, name, profile, VS_PROFILE_LEN);
+    /* (LOADED still for the race's first seconds: a machine slower to load sees it, not only 1) */
+    net_poll(now_ms() * 1e-3, G.race_frames < 180 ? MENU_VS_LOADED : 1, name, profile, VS_PROFILE_LEN);
     vs_left_check();
     if (G.vs_left_t && ++G.vs_left_t > 180) G.vs_left_t = 0;
     /* the host closed its game (or went quiet once the race is on: its app gone): the notice,
