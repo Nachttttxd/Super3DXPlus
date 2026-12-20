@@ -2624,7 +2624,7 @@ float menu_mip_bias(const menu_state *m) { return MIP_BIAS[m->mip >= 0 && m->mip
 static float optl_dy(int n) { (void)n; return OPTL_DY; } /* (the rows stay full size: a longer list scrolls, optl_window) */
 /* A list at OPTL_DY with more rows than fit above the note shows OPTL_SHOWN of them, from the first the window has: the window moves only when the
  * chosen row would leave it (the rows a tap or click finds are the ones shown), and a bar at the right shows where it is. */
-#define OPTL_SHOWN 9
+#define OPTL_SHOWN 8 /* (room above and below for the arrows that say there is more) */
 static int optl_first;
 static int optl_window(int n, int sel, float dy, int follow) {
   if (dy != OPTL_DY || n <= OPTL_SHOWN) return optl_first = 0;
@@ -2843,8 +2843,20 @@ static void draw_optlist(const menu_state *m, const orow *rows, int n, int sel, 
   hud_ui_begin(screen_w, screen_h);
   if (last - first < n) { /* the scroll bar: the list's height, the part shown lit */
     const float top = OPTL_Y0 - 0.5f * dy + 2.0f, h = dy * (float)OPTL_SHOWN - 4.0f;
-    hud_ui_rect(620.0f * k, top * k, 6.0f * k, h * k, 0, 0, 0, 0.45f);
-    hud_ui_rect(620.0f * k, (top + h * (float)first / (float)n) * k, 6.0f * k, h * (float)OPTL_SHOWN / (float)n * k, 1.0f, 0.42f, 0.05f, 0.95f);
+    hud_ui_rect(612.0f * k, top * k, 12.0f * k, h * k, 0, 0, 0, 0.45f);
+    hud_ui_rect(612.0f * k, (top + h * (float)first / (float)n) * k, 12.0f * k, h * (float)OPTL_SHOWN / (float)n * k, 1.0f, 0.42f, 0.05f, 0.95f);
+    /* a double arrow each way there are more rows: under the list while some are below, over it once some are above; they bob */
+    const float bob = 2.5f * fabsf(sinf((float)m->t * 0.1f)), s = 9.0f, cx = 320.0f;
+    for (int d = 0; d < 2; ++d) {
+      const int down = d == 0;
+      if (down ? last >= n : first <= 0) continue;
+      const float y0 = down ? top + h + 8.0f + bob : top - 8.0f - bob, dir = down ? 1.0f : -1.0f;
+      for (int i = 0; i < 2; ++i) {
+        const float y = y0 + dir * 5.0f * (float)i;
+        hud_ui_tri((cx - s) * k, (y - dir * 0.5f * s) * k, (cx + s) * k, (y - dir * 0.5f * s) * k, cx * k, (y + dir * 0.5f * s) * k,
+                   1.0f, 0.55f, 0.15f, i ? 0.6f : 1.0f);
+      }
+    }
   }
   for (int r = first; r < last; ++r) {
     const orow *o = &rows[r];

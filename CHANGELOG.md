@@ -30,6 +30,8 @@ What Super3DX+ adds or changes compared with [Re3DX+](NOTICE.md). Longer explana
   one in the menus; a dress-up wheel also has its own tyres. Every car wore the detailed wheels everywhere here. Now they are as the
   arcade has them, and GRAPHICS > RACE WHEELS > DETAILED keeps the detailed ones in races. The car packs change: the update repacks
   the cars (a few minutes), not the whole data.
+- **Long option pages scroll.** A page with more rows than fit shows 8 at full size and moves with the selection; a scroll bar on the right
+  and bobbing double arrows above and below say there is more.
 - **No stray countdown tick at a story cutscene's start (issue 144).** The last seconds' tick sounded once as a story race's cutscene began
   (its clock not set yet reads 0). It now sounds only as the clock counts down a second.
 - **No network, no online rows.** Without a network connection, the online services rows are hidden and the online modes work as off. They
