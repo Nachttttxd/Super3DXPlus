@@ -2641,9 +2641,15 @@ static float optl_dy(int n) { (void)n; return OPTL_DY; } /* (the rows stay full 
  * chosen row would leave it (the rows a tap or click finds are the ones shown), and a bar at the right shows where it is. */
 #define OPTL_SHOWN 8 /* (room above and below for the arrows that say there is more) */
 static int optl_first;
+/* a swipe moved the window (optl_swipe): it stays there, the selection out of it, until the selection or the list changes or another screen opens */
+static int optl_hold, optl_hold_sel, optl_hold_n;
 static int optl_window(int n, int sel, float dy, int follow) {
   if (dy != OPTL_DY || n <= OPTL_SHOWN) return optl_first = 0;
-  if (follow && sel >= 0 && sel < n) {
+  if (optl_hold && follow) {
+    if (optl_hold == 1) optl_hold = 2, optl_hold_sel = sel, optl_hold_n = n; /* (the first frame after the swipe: what it was over) */
+    else if (sel != optl_hold_sel || n != optl_hold_n) optl_hold = 0;
+  }
+  if (follow && !optl_hold && sel >= 0 && sel < n) {
     if (sel < optl_first) optl_first = sel;
     if (sel >= optl_first + OPTL_SHOWN) optl_first = sel - OPTL_SHOWN + 1;
   }
@@ -9024,6 +9030,7 @@ void menu_garage_reset(menu_state *m) {
 }
 
 static void go(menu_state *m, int screen) {
+  optl_hold = 0; /* (a list a swipe moved: back to following its selection) */
   m->screen = screen;
   m->vs.caret = m->vs.sel_a = -1, m->vs.drag = 0; /* (the join screen's field: its caret at the end) */
   if (screen != MENU_VS_SEL) m->sel_menu = 0; /* (the port's own choices ride on that screen's discs: selmenu_enter) */
@@ -9127,6 +9134,41 @@ static int srv_hit(const menu_state *m, float x, float y);
 static int gb_fail_hit(float x, float y);
 static int gb_taken_hit(float x, float y);
 static void viewer_pointer(menu_state *m, int btn, int phase, float x, float y);
+/* A swipe up or down on a list that scrolls (EXTRAS, GRAPHICS, the OPTION pages with more rows than fit): the list moves with the finger. A touch
+ * there that hardly moves is a tap where it began, when the finger comes off (so a swipe begun on a chip changes nothing). */
+static struct { void *id; int on, moved, first0, n; float x0, y0; } OSW;
+static int optl_scroll_n(menu_state *m) {
+  orow r[EXTRAS_N > 16 ? EXTRAS_N : 16];
+  const int n = m->screen == MENU_EXTRAS ? extras_rows(m, r) : m->screen == MENU_GRAPHICS ? graphics_rows(m, r) : m->screen == MENU_OPTION ? option_rows(m, r) : 0;
+  return n > OPTL_SHOWN && (m->screen == MENU_EXTRAS || optl_dy(n) == OPTL_DY) ? n : 0;
+}
+static int optl_swipe(menu_state *m, void *id, int phase, float x, float y) {
+  x *= 640.0f / 1024.0f, y *= 480.0f / 768.0f;
+  if (phase == TOUCH_BEGAN) {
+    if (OSW.on) return 0;
+    const int n = optl_scroll_n(m);
+    const float top = OPTL_Y0 - 0.5f * OPTL_DY, bottom = top + OPTL_DY * (float)OPTL_SHOWN;
+    if (!n || y < top || y >= bottom || x >= 640.0f) return 0;
+    OSW.id = id, OSW.on = 1, OSW.moved = 0, OSW.first0 = optl_first, OSW.n = n, OSW.x0 = x, OSW.y0 = y;
+    return 1;
+  }
+  if (!OSW.on || id != OSW.id) return 0;
+  const float d = y - OSW.y0;
+  if (phase == TOUCH_MOVED) {
+    if (!OSW.moved && fabsf(d) > 8.0f) OSW.moved = 1;
+    if (OSW.moved) {
+      int f = OSW.first0 - (int)lroundf(d / OPTL_DY);
+      f = f < 0 ? 0 : f > OSW.n - OPTL_SHOWN ? OSW.n - OPTL_SHOWN : f;
+      if (f != optl_first) snd_menu(SND_CURSOR);
+      optl_first = f, optl_hold = optl_hold ? optl_hold : 1;
+    }
+    return 1;
+  }
+  OSW.on = 0; /* (the finger off) */
+  if (!OSW.moved) m->tap_x = OSW.x0, m->tap_y = OSW.y0, m->tap = 1;
+  return 1;
+}
+
 void menu_touch(menu_state *m, void *id, int phase, float x, float y) {
   if (phase == TOUCH_BEGAN) m->ctl_touch = 1;
   if (m->finish) {
@@ -9162,6 +9204,7 @@ void menu_touch(menu_state *m, void *id, int phase, float x, float y) {
     }
   }
   if (fld_touch(m, phase, x, y)) return; /* (the online join screen's field: its caret and selection) */
+  if (!m->pause.open && (phase != TOUCH_BEGAN || hud_menu_key(x, y) == 0) && optl_swipe(m, id, phase, x, y)) return; /* (a list that scrolls: moved by a swipe) */
   if (phase == TOUCH_ENDED) m->vs.held = 0, m->test_hold = 0;
 
   if (phase == TOUCH_ENDED && !m->back_touch) m->key_held = 0;

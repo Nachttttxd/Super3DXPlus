@@ -86,6 +86,8 @@
 - Fixed a stack overrun in versus races: the profile sent every frame of a race was written into a buffer three bytes too short.
 - **Android: smoother night races on slower phones (issues 133, 135).** When a race can't hold 60 fps, the game now also turns NEON GLOW off for a while. On Mali GPUs, and with DYNAMIC RESOLUTION off, the resolution stays as it is and the game turns effects off one at a time instead (ambient occlusion, NEON GLOW, bloom, reflections), then back on once the frame rate recovers. Before, nothing was lowered there.
 - `tools/perf_summary.py` sums up a perf.log and log.txt for reading an issue's logs.
+- **Long option pages scroll by touch:** swipe up or down anywhere on the list (a mouse drag does the same on PC). A touch that doesn't move is
+  still a tap, made when the finger lifts, so a swipe that starts on a setting doesn't change it.
 - **Gas and brake bound to an unplugged wheel no longer hold the car back (issue 151).** A pedal bound to a wheel that isn't connected read
   as half pressed, so a keyboard player drove with half the brake on. An Xbox pad is also no longer listed as a wheel (its rumble made it look
   like one), so its stick and triggers don't also move the WHEEL AXIS bindings.

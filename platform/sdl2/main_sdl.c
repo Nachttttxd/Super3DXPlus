@@ -1740,6 +1740,26 @@ int main(int argc, char **argv) {
         SDL_PushEvent(&ev);
         break;
       }
+      /* MT3DX_DRAG="<s>:<x>,<y>,<x2>,<y2>;...": a left-button drag (a swipe) from one place to the other at those seconds, window pixels */
+      static int di;
+      s = getenv("MT3DX_DRAG");
+      for (int k = 0; s && *s; s = strchr(s, ';') ? strchr(s, ';') + 1 : NULL, ++k) {
+        double at;
+        int x0, y0, x1, y1;
+        if (k < di || sscanf(s, "%lf:%d,%d,%d,%d", &at, &x0, &y0, &x1, &y1) < 5 || t < at) continue;
+        di = k + 1;
+        SDL_Event ev = { 0 };
+        ev.type = SDL_MOUSEBUTTONDOWN, ev.button.button = SDL_BUTTON_LEFT, ev.button.x = x0, ev.button.y = y0;
+        SDL_PushEvent(&ev);
+        for (int j = 1; j <= 10; ++j) {
+          SDL_Event mv = { 0 };
+          mv.type = SDL_MOUSEMOTION, mv.motion.x = x0 + (x1 - x0) * j / 10, mv.motion.y = y0 + (y1 - y0) * j / 10;
+          SDL_PushEvent(&mv);
+        }
+        ev.type = SDL_MOUSEBUTTONUP, ev.button.x = x1, ev.button.y = y1;
+        SDL_PushEvent(&ev);
+        break;
+      }
       /* MT3DX_KEYS="<s>:<key name>;..." presses and lets go of that keyboard key (SDL_GetKeyFromName: Return, Left, Delete, Escape, A ...)
        * at those seconds: the keyboard path, bindings and all */
       s = getenv("MT3DX_KEYS");
