@@ -1,7 +1,5 @@
 # Changelog
 
-What Super3DX+ adds or changes compared with [Re3DX+](NOTICE.md). Longer explanations are in `docs/`.
-
 ## 1.3.1
 
 **Versus: protocol 182** (smaller race packets, the race data check, host hand-off): it does not race 1.3.0.
