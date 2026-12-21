@@ -12,6 +12,10 @@ What Super3DX+ adds or changes compared with [Re3DX+](NOTICE.md). Longer explana
   with the wheel, the right stick or the shoulder buttons. Its settings (OK) change the background (the menu's, black, white, green or blue),
   the field of view, the distance, the auto orbit and the lighting. VIEW or H hides everything; BACK, Esc or a tap brings it back. Looking at a
   car changes nothing in your save.
+- **Trim colours show their own name (issue 149).** Picking the colour that makes a car another trim (the RX-7 Type R Bathurst R, the Evos' RS,
+  the R34 V-spec II Nür, the Impreza spec C and type RA) now changes the logos on the colour select, and the name plate in versus and ghost
+  battles, as the arcade does.
+- **Gemballa logos (issue 146):** the Export build with the Gemballa cars finds their logos even when the Japan copy is missing one of them.
 - **Setup: from the Japan version to English.** Building the Export version next to a Japan build offers to copy its saves across, and the
   Japan build's last screen says how to get English (an Export copy of the game is needed).
 - **Versus: the game goes on when the host leaves.** STOP HOSTING with other players in the lobby hands the game to the player who joined

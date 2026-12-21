@@ -636,9 +636,11 @@ def placeholders(root, jp):
             groups[md5(os.path.join(ex, f))].append(f)
     out = {}
     for h, fs in groups.items():
-        jm = [md5(os.path.join(jd, f)) for f in fs if os.path.isfile(os.path.join(jd, f))]
-        if len(fs) >= 3 and len(jm) == len(fs) and len(set(jm)) >= 2 and h not in jm:
-            out.update({f: os.path.join(jd, f) for f in fs})
+        # (the Japan dump's copies of those it has: a dump without one of them, another version's, still gives the others; issue 146)
+        there = [f for f in fs if os.path.isfile(os.path.join(jd, f))]
+        jm = [md5(os.path.join(jd, f)) for f in there]
+        if len(fs) >= 3 and len(there) >= 2 and len(set(jm)) >= 2 and h not in jm:
+            out.update({f: os.path.join(jd, f) for f in there})
     return out
 
 
@@ -672,6 +674,7 @@ def gemballa_extras(mp, elf, names, root, have):
         for car in mk["cars"]:
             want.update(car[k] for k in ("logo", "drive", "speed", "bglogo", "plate"))
             want.update(c["swatch"] for c in car["colors"])
+            want.update(c[k] for c in car["colors"] for k in ("logo", "bglogo", "plate") if c.get(k, 0) > 0)  # (each colour's own, issue 149)
             want.update(c["swatch"] for c in car.get("custom", []))
     sprites = [(sid, im) for sid, im in pictures.items()]  # (over menu.bin's blank ones, whether it has them or not)
     for sid in sorted(want - set(pictures)):
@@ -782,6 +785,16 @@ def main():
         im = Image.open(f"{root}/{names[sid]}").convert("RGBA")
         w, h = im.size
         sprites.append((UV_BASE + n, im.crop((round(u0 * w), round(v0 * h), round(u1 * w), round(v1 * h)))))
+    # the trim colours' own logos and name plates (the Bathurst R, the Evos' RS, the R34 Nur, the GDB spec C, the GC8 type RA: cardb.py, issue 149),
+    # which menu.bin (from the cars' own) leaves out
+    import json as _json
+    cars = _json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "cars.json"), encoding="utf-8"))
+    taken = have | {sid for sid, _ in sprites}
+    for sid in sorted({c[k] for mk in cars["makers"] if not mk.get("restored") for car in mk["cars"] for c in car["colors"]
+                       for k in ("logo", "bglogo", "plate") if c.get(k, 0) > 0} - taken):
+        im = arcade_sprite(mp, elf, names, root, sid)
+        if im is not None:
+            sprites.append((sid, im))
     gem_sprites, gem_pictures, gem_anims = gemballa_extras(mp, elf, names, root, have | {sid for sid, _ in sprites})
     sprites += gem_sprites
     new, idlist, anims = pack_anims(mp, elf, names, root, have | {sid for sid, _ in sprites}, gem_anims, gem_pictures)

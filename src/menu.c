@@ -570,6 +570,13 @@ static int has(const char *s, const char *word) {
 static cardb_car CC_CAR;
 
 static const cardb_car *chosen_car(const menu_state *m, int car) { return m->cc_mode && car == m->car ? &CC_CAR : &CARDB_CARS[m->maker][car]; }
+/* the colour of chosen_car(m, car) whose logos the screen shows: the one under the cursor on the colour select, the card's elsewhere, none (the car's
+ * own) on the car select; the roll cage's colours are the card's colour's (issue 149) */
+static int shown_color(const menu_state *m, int car) {
+  if (m->screen == MENU_CAR || car != m->car) return -1;
+  if (m->screen == MENU_COLOR && m->cc_mode != 2) return m->sel;
+  return m->cc_mode && m->cc_mode != 3 ? 0 : m->color;
+}
 
 int menu_cc_unlocked(const menu_state *m, int mk, int sl) {
   int n = CARDB_CARS[mk][sl % MENU_GARAGE_CARS].ncustom;
@@ -612,16 +619,17 @@ static int ncars(const menu_state *m) { return CARDB_NCARS[m->maker]; }
 static int car_places(const menu_state *m) { return ncars(m) > MENU_MAX_CARS ? CAR_RING : ncars(m); }
 static float car_step(const menu_state *m) { return 6.2831853f / (float)car_places(m); }
 
-/* the car info bubble (menu_g_carsel_car) and the background logo of `car` */
-static int car_swaps(const cardb_car *c, anm_swap *sw) {
-  sw[0] = (anm_swap){ anm_sprite(T_CAR_LOGO), anm_sprite(c->logo) };
+/* the car info bubble (menu_g_carsel_car) and the background logo of `car` in colour `color` (-1 the car's own: the car select's): a trim
+ * colour's own (the Bathurst R, the R34 Nur: get_car_model_data's model logos, issue 149) */
+static int car_swaps(const cardb_car *c, int color, anm_swap *sw) {
+  sw[0] = (anm_swap){ anm_sprite(T_CAR_LOGO), anm_sprite(cardb_logo(c, color)) };
   sw[1] = (anm_swap){ anm_sprite(T_CAR_DRIVE), anm_sprite(c->drive) };
   sw[2] = (anm_swap){ anm_sprite(T_CAR_SPEED), anm_sprite(c->speed) };
   return 3;
 }
 
-static void draw_bg_logo(const cardb_car *c, int frame, float alpha) {
-  anm_swap sw = { anm_sprite(T_BG_LOGO), anm_sprite(c->bglogo) };
+static void draw_bg_logo(const cardb_car *c, int color, int frame, float alpha) {
+  anm_swap sw = { anm_sprite(T_BG_LOGO), anm_sprite(cardb_bglogo(c, color)) };
   anm_draw_ex(ID.logo, frame, alpha, 0, 0, &sw, 1);
 }
 
@@ -1334,11 +1342,11 @@ static void draw_car_select(const menu_state *m, int clock, void (*draw3d)(void 
   int car = m->screen == MENU_CAR ? m->sel : m->car;
   const cardb_car *c = chosen_car(m, car);
   draw_back(ID.bg_carsel, clock % 240, 1);
-  draw_bg_logo(c, clock % 240, 1);
+  draw_bg_logo(c, shown_color(m, car), clock % 240, 1);
   anm_draw(ID.line, clock % anm_frames(ID.line), 1);
   if (draw3d) draw3d(ctx);
   anm_swap sw[3 + 12 + 1];
-  int n = car_swaps(c, sw);
+  int n = car_swaps(c, shown_color(m, car), sw);
   anm_draw_ex(ID.car_info, clock % 240, 1, 0, 0, sw, n);
   int r35 = has(c->label, "[R35]");
   if (m->screen == MENU_CAR) {
@@ -2260,7 +2268,7 @@ static void draw_setting(const menu_state *m, int clock, void (*draw3d)(void *),
   menu_tune(m, &power, &handling);
   int full = m->tune_full[m->maker][menu_slot(m)];
   draw_back(ID.bg_carsel, clock % 240, 1);
-  draw_bg_logo(c, clock % 240, 1);
+  draw_bg_logo(c, shown_color(m, m->car), clock % 240, 1);
   anm_draw(ID.line, clock % anm_frames(ID.line), 1);
   if (draw3d) draw3d(ctx);
   /* the choices on the course band, the chosen ones lit */
@@ -5512,11 +5520,11 @@ static int garage_step(menu_state *m, const menu_in *in) {
 static void draw_garage(const menu_state *m, int clock, void (*draw3d)(void *), void *ctx, int bars) {
   const cardb_car *c = chosen_car(m, m->car);
   draw_back(ID.bg_carsel, clock % 240, 1);
-  draw_bg_logo(c, clock % 240, 1);
+  draw_bg_logo(c, shown_color(m, m->car), clock % 240, 1);
   anm_draw(ID.line, clock % anm_frames(ID.line), 1);
   if (draw3d) draw3d(ctx);
   anm_swap sw[3 + 12 + 1];
-  int n = car_swaps(c, sw);
+  int n = car_swaps(c, shown_color(m, m->car), sw);
   anm_draw_ex(ID.car_info, clock % 240, 1, 0, 0, sw, n);
   if (m->n_own > 1) anm_draw(ID.car_arrow, clock % 60, 1);
   anm_swap none = { anm_sprite(T_COL_FONT), -1 };
@@ -13642,7 +13650,7 @@ static void draw_vs_area(const menu_state *m, int clock, int bars, float screen_
   float fade = m->t < FADE ? (float)(m->t + 1) / FADE : 1.0f;
   draw_back(ID.bg, clock % 600, fade);
   anm_draw(ID.line, 0, fade);
-  draw_bg_logo(chosen_car(m, m->car), clock % 240, fade);
+  draw_bg_logo(chosen_car(m, m->car), shown_color(m, m->car), clock % 240, fade);
   /* the cities' picture (Japan's map with the city's name) for Nagoya, Osaka, Fukuoka, Hakone, and the route's 3D miniature for every city, over it
    * (the arcade's mapChange shows only the picture for those four, the newer builds both: issue 12) */
   static const int CITY_MAP[4] = { JID(0x1832), JID(0x15b9), JID(0x19a4), JID(0x1831) };
@@ -13819,7 +13827,7 @@ static void match_plate(const menu_state *m, int i, float x, float y, float sy, 
   int anim = ph ? ID.plate_ph : ID.plate;
   if (anim < 0) return;
   anm_swap sw[] = {
-    { anm_sprite(T_PLATE_CAR), anm_sprite(c->plate) }, { anm_sprite(T_PLATE_POWER), -1 },
+    { anm_sprite(T_PLATE_CAR), anm_sprite(cardb_plate(c, m->vs.match[i].color)) }, { anm_sprite(T_PLATE_POWER), -1 },
     { anm_sprite(T_PLATE_HANDLING), -1 }, { anm_sprite(T_PLATE_CLASS), -1 },
     { anm_sprite(T_PLATE_TITLE), -1 }, { anm_sprite(T_PLATE_NAME), -1 },
   };
@@ -14759,8 +14767,9 @@ static void draw_viewer(const menu_state *m, int clock, void (*draw3d)(void *), 
     char name[96];
     const int k = viewer_own(m);
     int mk = m->vw.maker, cr = m->vw.car;
-    if (k >= 0) mk = m->own[k].maker, cr = m->own[k].car;
-    if (mk >= 0 && mk < CARDB_ALL && cr >= 0 && cr < CARDB_NCARS[mk]) viewer_label(CARDB_CARS[mk][cr].label, name, sizeof name);
+    int col = m->vw.color;
+    if (k >= 0) mk = m->own[k].maker, cr = m->own[k].car, col = m->own[k].color;
+    if (mk >= 0 && mk < CARDB_ALL && cr >= 0 && cr < CARDB_NCARS[mk]) viewer_label(cardb_trim(&CARDB_CARS[mk][cr], col), name, sizeof name);
     else name[0] = 0;
     float npx = 3.2f, chip_x, cy, cw, ch;
     viewer_chip(0, &chip_x, &cy, &cw, &ch);
@@ -16408,7 +16417,7 @@ static void menu_draw_screen(const menu_state *m, float screen_w, float screen_h
   else draw_back(ID.bg, clock % 600, fade);
   anm_draw(ID.line, 0, fade);
   if (trans && draw3d) draw3d(ctx);
-  if (!(m->screen == MENU_VS_SEL && m->sel_menu)) draw_bg_logo(chosen_car(m, m->car), clock % 240, fade); /* (the port's own selectors have none) */
+  if (!(m->screen == MENU_VS_SEL && m->sel_menu)) draw_bg_logo(chosen_car(m, m->car), shown_color(m, m->car), clock % 240, fade); /* (the port's own selectors have none) */
   int arrow;
   int f = layout_frame(m, &arrow);
   if (m->screen == MENU_GAME && game_slots() == 4) {

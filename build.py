@@ -767,7 +767,7 @@ CORE_SAME = (
 )
 # The same for a core newer than CORE_NOW (CORE_NOW's entries above stay as they are: changing it would bring back the old builds' upgrades):
 # a build-info.json whose core is one of CORE_SAME_TODAY's keeps its data while the tools' core is CORE_TODAY.
-CORE_TODAY = "21b807deb2db353d3e35b5f1eff489bd1017793edea95f4aab50ef43575bc3e5"  # (core_hash() of these tools; tools/test/check_core.py says when it is stale)
+CORE_TODAY = "87e5884c93bcf57392f0e05768cf45b942c350ff151174c01a0d070a2b7e4391"  # (core_hash() of these tools; tools/test/check_core.py says when it is stale)
 CORE_SAME_TODAY = (
     "5e3abfd014563455ba1b09495b9ca50eb8088e79429e9d63b1fac22b43ef3d30",  # 1.3.0: since then the faster conversion (steps side by side, the menu's pictures read once, its packing on every core; pipeline.py, menupack.py) and the fonts' fallback (sysdeps.py, infopage.py): every data file the same, compared byte for byte
 )

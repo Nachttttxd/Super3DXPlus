@@ -6179,7 +6179,7 @@ static void vs_menu(void) {
       char standl[64];
       const cardb_gone *gn = cstand ? vs_gone(pl) : NULL;
       snprintf(standl, sizeof standl, "%s (AS A Z33)", gn ? gn->label : "GEMBALLA");
-      vs_ascii(m->vs.car[i], sizeof m->vs.car[i], cstand ? standl : car ? car->label : "?");
+      vs_ascii(m->vs.car[i], sizeof m->vs.car[i], cstand ? standl : car ? cardb_trim(car, ccol) : "?");
       m->vs.mismatch[i] = i != l->me && !vs_same_build(pl);
       if (m->vs.mismatch[i]) {
         int theirs = pl->profile_len >= VS_PROFILE && pl->profile[VS_PROFILE_BUILD] == 'W' ? pl->profile[VS_PROFILE_BUILD + 1] : 0;
@@ -6631,7 +6631,7 @@ static void vs_left_check(void) {
     int cmk, ccar, ccol, cstand;
     const cardb_car *car = vs_car(&G.vs_go.player[k], &cmk, &ccar, &ccol, &cstand) && !cstand ? &CARDB_CARS[cmk][ccar] : NULL;
     char name[64];
-    snprintf(name, sizeof name, "%s", car ? car->label : G.vs_go.player[k].name);
+    snprintf(name, sizeof name, "%s", car ? cardb_trim(car, ccol) : G.vs_go.player[k].name);
     for (char *c = name; *c; ++c)
       if (*c == '[') *c = 0;
     for (size_t n = strlen(name); n && name[n - 1] == ' '; --n) name[n - 1] = 0;
@@ -7179,7 +7179,7 @@ static void menu_frame(float dt, double frame_start) {
           hud_vs_box *b = &box[n++];
           for (int j = 0; j < 5; ++j) b->name[j] = o->glyph[j];
           b->title = o->title;
-          b->plate = CARDB_CARS[mk][c].plate;
+          b->plate = cardb_plate(&CARDB_CARS[mk][c], known ? o->color : G.menu.color);
           b->hp = car_tune_hp(known && o->stock_hp > 0 ? o->stock_hp : CARDB_CARS[mk][c].hp, power); /* (a stand-in's: the real car's) */
           b->grade = car_tune_grade(power, handling);
           b->power = power, b->handling = handling;
@@ -7191,7 +7191,7 @@ static void menu_frame(float dt, double frame_start) {
           const ghost *g = &G.menu.gb.who;
           hud_vs_box *b = &box[n++];
           memcpy(b->name, g->name, sizeof b->name);
-          b->title = g->title, b->plate = CARDB_CARS[g->maker][g->car].plate;
+          b->title = g->title, b->plate = cardb_plate(&CARDB_CARS[g->maker][g->car], g->color);
           b->hp = car_tune_hp(CARDB_CARS[g->maker][g->car].hp, g->power), b->grade = car_tune_grade(g->power, g->handling);
           b->power = g->power, b->handling = g->handling;
           b->steps = r35 || vs_r35(g->maker, g->car);
