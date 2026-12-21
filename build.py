@@ -1206,6 +1206,15 @@ def wizard(folder, opt, jobs, full=False, gem_arg=None):
             say("It cannot be updated in place (%s), so the data must be converted again (5 to 20 minutes)." %
                 ("you asked for a full rebuild" if full else "the data tools changed since, or it was built by an older setup"))
             say("Your saves in its `save` folder are kept: they are copied into the new build.")
+        # the other version's saves, for a first build of this one (Japan to English, the common case): copied in at the end, that build keeping its own
+        other_name = "Super3DXPlus-" + ("Japan" if region == "Export" else "Export")
+        other_save = os.path.join(ROOT, other_name, "save")
+        bring_saves = None
+        if not os.path.isdir(os.path.join(dest, "save")) and os.path.isdir(other_save) and os.listdir(other_save):
+            say("\nYou have a %s build with saves (%s)." % ("Japan" if region == "Export" else "Export", os.path.join(other_name, "save")))
+            if yes("Copy its saves into this %s build? (The %s build keeps its own; your cars, records and settings carry over.)" %
+                   (region, "Japan" if region == "Export" else "Export")):
+                bring_saves = other_save
         if not yes("\nReady. Start the build now? (5 to 20 minutes; nothing to click once it starts)"):
             return 1
         while os.path.isdir(dest) and not folder_movable(dest):  # (found now, not after the hour: the new build replaces this folder at the end; issue 97)
@@ -1267,6 +1276,9 @@ def wizard(folder, opt, jobs, full=False, gem_arg=None):
                         "To finish by hand: rename the old folder, then move that `package` folder to\n\n    %s\n\n"
                         "and copy the `save` folder from the old build into it." % (pk, dest))
                     return 1
+        if bring_saves and not os.path.isdir(os.path.join(pk, "save")):
+            shutil.copytree(bring_saves, os.path.join(pk, "save"), ignore=shutil.ignore_patterns("log*.txt", "perf.log"))
+            say("Your saves from the other version were copied in.")
         os.replace(pk, dest)
         write_info(dest, md5, region, game)
         if old:
@@ -1277,7 +1289,12 @@ def wizard(folder, opt, jobs, full=False, gem_arg=None):
     say("To play: open that folder and %s. Your saves are kept in its `save` folder." %
         ("double-click super3dx.exe" if target == "windows" else "double-click Super3DX+.app (or run play.command)" if target == "macos" else "run play.sh"))
     say("To move the game to another PC, copy or zip that whole folder. Do not share it: it contains the game's data.")
-    say("To build the other version (Japan / Export), run this again and choose that game folder.")
+    if region == "Japan":
+        say("This is the Japan version, in Japanese. For English you need an Export copy of the game: run this again and choose it (or this folder,\n"
+            "if the Export copy sits beside it). It is built as a separate Super3DXPlus-Export folder, keeps the Gemballa cars from this one, "
+            "and offers to copy your saves over.")
+    else:
+        say("To build the other version (Japan / Export), run this again and choose that game folder.")
     say("After a new version of Super3DX+ comes out, run this again: it only redoes what changed.")
     if yes("\nStart the game now?"):
         if target == "windows":

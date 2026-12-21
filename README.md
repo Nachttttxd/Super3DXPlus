@@ -71,7 +71,7 @@ Double-click **`card-import.bat`** (or run `./card-import.sh`) after the setup. 
 
 **If something goes wrong:** the setup stops with a plain-language explanation of what probably happened and what to do, and saves a full log in `build/logs/` (named `setup-<date>.txt`). If you are stuck, open an issue and attach that file. `docs/BUILDING.md` has a list of common problems and their fixes.
 
-**Prefer to do it by hand, or build for something else?** `docs/BUILDING.md` has the complete manual steps for Windows and Linux (no installer), the individual build commands, and the Raspberry Pi and Android builds (also `docs/PI.md`). Controls and remapping are in `docs/INPUT.md`. To build both the Japan and Export versions, run the setup again and pick the other game folder.
+**Prefer to do it by hand, or build for something else?** `docs/BUILDING.md` has the complete manual steps for Windows and Linux (no installer), the individual build commands, and the Raspberry Pi and Android builds (also `docs/PI.md`). Controls and remapping are in `docs/INPUT.md`. To build both the Japan and Export versions, run the setup again and pick the other game folder. Built the Japan version and want English? You need an Export copy of the game too: run the setup again with it, and it offers to bring your saves across (`docs/BUILDING.md`, "From the Japan version to English").
 
 **Are you wild man who wants to build the entire thing on your android phone without a PC?**
 

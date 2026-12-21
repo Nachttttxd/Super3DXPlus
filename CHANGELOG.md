@@ -12,6 +12,8 @@ What Super3DX+ adds or changes compared with [Re3DX+](NOTICE.md). Longer explana
   with the wheel, the right stick or the shoulder buttons. Its settings (OK) change the background (the menu's, black, white, green or blue),
   the field of view, the distance, the auto orbit and the lighting. VIEW or H hides everything; BACK, Esc or a tap brings it back. Looking at a
   car changes nothing in your save.
+- **Setup: from the Japan version to English.** Building the Export version next to a Japan build offers to copy its saves across, and the
+  Japan build's last screen says how to get English (an Export copy of the game is needed).
 - **Versus: the game goes on when the host leaves.** STOP HOSTING with other players in the lobby hands the game to the player who joined
   first: their game opens a new lobby with the same settings and password, and everyone else moves to it on their own. If that player does not
   answer in 10 seconds, the next one is asked.

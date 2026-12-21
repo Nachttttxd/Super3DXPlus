@@ -13,9 +13,16 @@ same). It:
    combine them (below), or asks for its folder. A `main` of one version in a dump of the other is refused, with the reason;
 3. converts the data and builds the player (5 to 20 minutes on a PC with a progress bar and the time left, nothing to click; the conversion runs
    several steps at once, as many as the processor's threads and the memory allow: `SUPER3DX_JOBS=<n>` sets it);
-4. moves the result to `Super3DXPlus-Export/` or `Super3DXPlus-JP/` next to the sources (never over an earlier one, since that may hold saves).
+4. moves the result to `Super3DXPlus-Export/` or `Super3DXPlus-Japan/` next to the sources (never over an earlier one, since that may hold saves).
 
 To build the other version too, run it again and pick the other game folder.
+
+**From the Japan version to English.** The English text, menus and voices come from the Export version's own files, so a Japan copy alone cannot
+become English: you need an Export copy of the game too. Run the setup again and choose it (or your Japan folder, if the Export copy sits beside
+it). It builds a separate `Super3DXPlus-Export/` (a full conversion, 5 to 20 minutes), takes the Gemballa cars from your Japan copy, and asks
+whether to copy the saves from `Super3DXPlus-Japan/save`: your cars, records and settings carry over, and the Japan build keeps its own. To do it
+by hand, copy that `save` folder into the new build. On Android the two versions are separate apps; move a save with GAMEPLAY > SAVE DATA
+(export on one, import on the other).
 
 **The Gemballa cars in the Export version (issue 79).** The Export version comes without the three Gemballa cars (their car data and some of their pictures
 are missing from it), and its story gives their drivers other cars. With an Export game folder the setup asks whether you also have the Japan version: give
