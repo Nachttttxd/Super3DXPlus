@@ -2855,6 +2855,12 @@ _Static_assert(AXIS_COUNT <= 56, "hud.ax_raw and menu.axis_raw hold 56 axes");
 
 void app_axis(int axis, float v) {
   if (axis < 0 || axis >= AXIS_COUNT) return;
+  if (v <= AXIS_GONE) { /* (no device sends it now: bind.h) */
+    bind_axis_live(axis, 0);
+    G.hud.ax_raw[axis] = G.menu.axis_raw[axis] = 0.0f;
+    return;
+  }
+  bind_axis_live(axis, 1);
   G.hud.ax_raw[axis] = G.menu.axis_raw[axis] = v;
   menu_axis_capture(&G.menu, axis, v);
 }

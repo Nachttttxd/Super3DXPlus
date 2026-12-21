@@ -1217,7 +1217,13 @@ static void push_axis(int axis, int v) {
 
 /* a steering wheel's axis and button (wheel.c): the same events the pad's make (the bindings say what they steer) */
 static void wheel_axis_sink(int axis, int v) {
-  if (getenv("MT3DX_LOG")) fprintf(stderr, "input: wheel axis %d %d\n", axis - AXIS_W0, v);
+  if (getenv("MT3DX_LOG") && v != WHEEL_AXIS_GONE) fprintf(stderr, "input: wheel axis %d %d\n", axis - AXIS_W0, v);
+  if (v == WHEEL_AXIS_GONE) { /* (bind.h AXIS_GONE) */
+    SDL_LockMutex(P.mx);
+    if (P.n_ev < EV_MAX) P.ev[P.n_ev++] = (input_ev){ 3, axis, AXIS_GONE, 0, 0, 0 };
+    SDL_UnlockMutex(P.mx);
+    return;
+  }
   push_axis(axis, v);
 }
 static void wheel_button_sink(int code, int down) {

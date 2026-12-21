@@ -21,6 +21,11 @@ static const char *const RACE_NAMES[BR_COUNT] = { "STEER LEFT", "STEER RIGHT", "
 static bind_slot B[BIND_CONTEXTS][BR_COUNT][BIND_SLOTS];
 static const char *(*key_namer)(int code);
 static bind_axis AX[BA_COUNT];
+static unsigned char LIVE[AXIS_COUNT]; /* (a wheel axis some device sends: bind_axis_live) */
+
+void bind_axis_live(int axis, int live) {
+  if (axis >= 0 && axis < AXIS_COUNT) LIVE[axis] = live != 0;
+}
 static int dirty;
 
 int bind_actions(int ctx) { return ctx == BIND_MENU ? BM_COUNT : BR_COUNT; }
@@ -175,6 +180,7 @@ const char *bind_axis_name(int axis) {
 float bind_axis_value(int action, const float raw[AXIS_COUNT]) {
   const bind_axis *a = &AX[action];
   if (a->axis < 0) return 0.0f;
+  if (a->axis >= AXIS_W0 && !LIVE[a->axis]) return 0.0f; /* (no device sends it) */
   float v = raw[a->axis] * (a->invert ? -1.0f : 1.0f), d = (float)a->dead * 0.01f;
   if (a->axis >= AXIS_W0 && action != BA_STEER) v = 0.5f * (v + 1.0f); /* a wheel's pedal: the whole throw, from one end (rest) to the other */
   float m = v < 0 ? -v : v;
