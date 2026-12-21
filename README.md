@@ -1,6 +1,6 @@
 # Super3DX+
 
-Play *Wangan Midnight Maximum Tune 3DX+* natively on PC, Android, macOS and Raspberry Pi, with controllers, wheels and online versus.
+Play *Wangan Midnight Maximum Tune 3DX+* natively on PC, Android, macOS and Raspberry Pi, with controllers, wheels and touch controls. It has online functionality, unlocked framerates, and more.
 You build it yourself from your own copy of the game (Japan or Export) in one step.
 
 [Discord](https://discord.com/invite/khk4RWWpEj) · [Showcase video](https://www.youtube.com/watch?v=WwAjkctDoF4) · [Changelog](CHANGELOG.md)
@@ -49,7 +49,7 @@ with them.
 ## Credits
 
 By [smolderyguest](https://github.com/smolderyguest),
-building on [Re3DX+](https://github.com/Allannn-sudo) by Allannn-sudo.
+building on Re3DX+ by [Allannn-sudo](https://github.com/Allannn-sudo).
 Raspberry Pi composite output: [libretro/Lakka-LibreELEC](https://github.com/libretro/Lakka-LibreELEC).
 MIT licence: `LICENSE`, `NOTICE.md`. For developers: [Architecture](docs/ARCHITECTURE.md) · [Building by hand](docs/BUILDING.md) ·
 [Testing](docs/TESTING.md)
