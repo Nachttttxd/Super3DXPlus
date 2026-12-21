@@ -36,8 +36,8 @@ const DEFAULTS = {
   refresh_s: "5",
   lobby_s: "30",
   link_s: "20",
-  // the crowns (index.js crownHours): a crown ghost starts to weaken once held this many days (the arcade: 2), "off": only when the owner says
-  crown_decay_days: "15",
+  // the crowns (common.js crownHours): a crown ghost starts to weaken once held this many days (the arcade: 2); "off": never, in any game
+  crown_decay_days: "off",
 };
 const HOST_FRESH = 45; // (a host refreshes its registration every 30 s, and its polls mark it seen at most every 20)
 const SEEN_EVERY = 20;

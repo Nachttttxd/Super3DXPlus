@@ -158,14 +158,14 @@ async function showCrowns() {
   // decay: the game's crown ghost weakens with the hours its crown has been held (the arcade's: from 48 h to 288 h), counted from decay_days on
   const weak = (h) => h <= 48 ? "full strength" : h >= 288 ? "weakest" : Math.round((h - 48) / 2.4) + "% weakened";
   const setDays = () => {
-    const v = prompt("Crowns start to weaken on their own after how many days held? (0 to 3650, or off)", decay_days);
+    const v = prompt("Crowns start to weaken after how many days held? (0 to 3650, or off: no crown weakens, in any version of the game)", decay_days);
     if (v === null) return;
     const t = v.trim().toLowerCase();
     act("Decay", "crown-decay-days", { days: t === "off" ? "off" : Number(t) });
   };
   return el("div", {}, el("p", { class: "note" }, "An area with no holder is still the arcade's first holder's. Download a run to race it with the game's MT3DX_GHOST_REVIEW switch."),
-    el("p", {}, "A crown's ghost weakens a little each hour from 2 days held to 12 (as the arcade's), counted from " +
-      (decay_days === "off" ? "nothing on its own (only the hours added here)" : decay_days + " days held") + ". ",
+    el("p", {}, decay_days === "off" ? "Crown decay is off: no crown's ghost weakens, the hours added here included. " :
+      "A crown's ghost weakens a little each hour from 2 days held to 12 (as the arcade's), counted from " + decay_days + " days held. ",
       owner ? el("button", { on: { click: setDays } }, "Change") : null),
     el("table", {}, el("tr", {}, ["Area", "Holder", "Since", "Defences", "Decay", "Run", ""].map((h) => el("th", {}, h))),
       AREAS.map((name, a) => {

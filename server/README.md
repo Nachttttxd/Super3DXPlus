@@ -40,7 +40,7 @@ On your PC, put `ADMIN_KEY=...` in `server/.dev.vars` instead (it is not committ
 
 - **Crowns:** each area's holder, since when, defences, the run's time. Download the run, or remove the crown (it goes back to the arcade's first holder).
   Crown decay: as in the arcade, a crown ghost gets weaker the longer it is held (full strength until 48 hours, weakest at 288). On the server the
-  clock starts after `crown_decay_days` (15 by default; Change it, or "off"); the owner can add or take away days for one crown (+1 day, +5 days, Undo).
+  clock starts after `crown_decay_days` ("off" by default: no crown weakens, in any version of the game, the hours added by hand included; Change it); the owner can add or take away days for one crown (+1 day, +5 days, Undo).
   A database from before it gets the `crowns.decay` column on its own the first time it is used.
 - **Time attack:** each course's ranking (every card's best, or one car's), with the gap to the best. Download a run, pass a time, report it, remove it (the owner's), ban the card. A time more than 3% faster than the course's best when it comes in is marked "too fast?" and hidden from players until someone passes it.
 - **To look at:** names with a word on the list (`src/names.js`; mild swearing is left alone) and cards a moderator reported. A name passed as fine isn't flagged again unless it changes.

@@ -2,7 +2,7 @@
 
 What Super3DX+ adds or changes compared with [Re3DX+](NOTICE.md). Longer explanations are in `docs/`.
 
-## Unreleased
+## 1.3.1
 
 **Versus: protocol 182** (smaller race packets, the race data check, host hand-off): it does not race 1.3.0.
 
@@ -30,7 +30,7 @@ What Super3DX+ adds or changes compared with [Re3DX+](NOTICE.md). Longer explana
 - **Versus: broken rival packets are ignored.** A packet with a position that is not a number, or that moves a car more than 4 metres in one
   frame, is dropped and logged instead of throwing the car across the map.
 - **Ghost battle: crowns weaken the longer they are held.** As in the arcade, a crown ghost held a long time gets easier to beat. Online, the
-  clock starts after 15 days (the server owner can change this, or turn it off).
+  server owner decides when the clock starts, or turns it off (off for now).
 - **Time attack: your online place after a new best**, during the race: "NEW BEST: 12TH OF 80 ONLINE, 3RD OF 9 IN THIS CAR".
 - **Online: delete your own runs.** NETWORK OPTIONS > ONLINE SERVICES SETTINGS > DELETE MY ONLINE RUNS removes the card's ghosts, crowns and
   time attack times from the server (press twice). Only the card you are using; your saves stay.

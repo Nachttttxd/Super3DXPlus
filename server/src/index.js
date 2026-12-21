@@ -6,7 +6,7 @@
 // A run is never trusted: its size, its time and its checksum are checked before it is kept (docs/GHOST.md).
 
 import { admin } from "./admin.js";
-import { AREAS, Answer, crownDecayColumn, crownHours, fail, ghostRow, json, sha256hex, COURSES, taBoard, taKey } from "./common.js";
+import { AREAS, Answer, crownDecayColumn, crownHours, crownSince, fail, ghostRow, json, sha256hex, COURSES, taBoard, taKey } from "./common.js";
 import { nameText, rude } from "./names.js";
 import { punchClose, punchHost, punchJoin, punchPoll, gateNow, liveSettings, pace, relayGet, serviceOf, serviceOn, watch } from "./relay.js";
 
@@ -64,7 +64,7 @@ async function route(req, env, ctx) {
   if (p === "/api/ghosts" && req.method === "GET") return ghostList(url, env, card);
   if (p === "/api/run" && req.method === "GET") return runGet(url, env);
   if (p === "/api/race" && req.method === "POST") return race(req, env, card);
-  if (p === "/api/top" && req.method === "GET") return top(env);
+  if (p === "/api/top" && req.method === "GET") return top(env, build);
   if (p === "/api/history" && req.method === "GET") return history(env, card);
   if (p === "/api/rematch" && req.method === "GET") return rematch(env, card);
   if (p === "/api/challenge" && req.method === "GET") return challenge(env, card);
@@ -461,7 +461,10 @@ async function race(req, env, card) {
     const now_c = await env.DB.prepare("SELECT card, since, defences, decay FROM crowns WHERE area = ?1").bind(area).first();
     if (now_c && now_c.card !== card.id && now_c.card !== opp) {
       const t = await ghostOf(env, now_c.card, area);
-      if (t) taken = { ...t, since: now_c.since, defences: now_c.defences, hours: crownHours(now_c, await liveSettings(env), now) };
+      if (t) {
+        const hours = crownHours(now_c, await liveSettings(env), now);
+        taken = { ...t, since: crownSince(now_c, hours, now, Number(req.headers.get("X-S3DX-Build") || 0)), defences: now_c.defences, hours };
+      }
     }
   }
   return json({ ok: true, crown, rematch_done, taken });
@@ -478,7 +481,7 @@ function starterRow(opp, area) {
 }
 
 // GET /api/top: the crowns, an area each (null: the arcade's first holder still has it)
-async function top(env) {
+async function top(env, build) {
   await crownDecayColumn(env);
   const { results } = await env.DB.prepare("SELECT * FROM crowns").all();
   const crowns = Array(AREAS).fill(null);
@@ -486,7 +489,10 @@ async function top(env) {
     now = Math.floor(Date.now() / 1000);
   for (const c of results) {
     const g = await ghostOf(env, c.card, c.area);
-    if (g) crowns[c.area] = { ...g, since: c.since, defences: c.defences, hours: crownHours(c, s, now) };
+    if (g) {
+      const hours = crownHours(c, s, now);
+      crowns[c.area] = { ...g, since: crownSince(c, hours, now, build), defences: c.defences, hours };
+    }
   }
   return json({ crowns });
 }
