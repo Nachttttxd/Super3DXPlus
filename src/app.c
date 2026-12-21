@@ -1759,6 +1759,9 @@ static int options_load(void) {
   if (n >= 3 && fscanf(f, " outscale %d", &os) == 1) G.menu.out_scale = os >= 0 && os < MENU_OUT_SCALES ? os : 0;
   int hw = 0; /* (RACE WHEELS, after it: the arcade's unless the file says DETAILED) */
   if (n >= 3 && fscanf(f, " hdwheels %d", &hw) == 1) G.menu.hd_wheels = hw != 0;
+  int cv[6]; /* (the car viewer's settings, after it: viewer_open checks each) */
+  if (n >= 3 && fscanf(f, " carviewer %d %d %d %d %d %d", &cv[0], &cv[1], &cv[2], &cv[3], &cv[4], &cv[5]) == 6)
+    G.menu.vw.set = 1, G.menu.vw.mode = cv[0], G.menu.vw.spin = cv[1], G.menu.vw.bg = cv[2], G.menu.vw.fov = cv[3], G.menu.vw.light = cv[4], G.menu.vw.info = cv[5];
   fclose(f);
   if (n < 3) return 0;
   G.menu.aa_mode = have_g2 && g2[0] >= 0 && g2[0] <= 2 ? g2[0] : hq[5] ? 2 : 1;
@@ -1777,8 +1780,8 @@ static int options_load(void) {
 }
 
 static void options_save(void) {
-  static int last[113] = { -1 };
-  int now[113] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
+  static int last[120] = { -1 };
+  int now[120] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
                   G.menu.bm_on, G.menu.hd_tex, G.menu.bloom_on, G.menu.ssao_on, G.menu.wet_on, G.menu.paint_on,
                   G.menu.aa4, G.menu.hires };
   for (int g = 0; g < 3; ++g)
@@ -1818,6 +1821,8 @@ static void options_save(void) {
   now[108] = G.menu.chase_fov;
   now[109] = G.menu.no_vsync, now[110] = G.menu.fps_cap, now[111] = G.menu.audio_lat;
   now[112] = G.menu.hd_wheels;
+  now[113] = G.menu.vw.set, now[114] = G.menu.vw.mode, now[115] = G.menu.vw.spin, now[116] = G.menu.vw.bg, now[117] = G.menu.vw.fov, now[118] = G.menu.vw.light,
+  now[119] = G.menu.vw.info;
   static int host_was[3] = { -1, -1, -1 }; /* (HOST PORT and SCREEN RESOLUTION: not in now[], full) */
   const int host_now = host_was[0] != G.menu.host_fixed || host_was[1] != G.menu.host_room || host_was[2] != G.menu.out_scale;
   host_was[0] = G.menu.host_fixed, host_was[1] = G.menu.host_room, host_was[2] = G.menu.out_scale;
@@ -1884,6 +1889,7 @@ static void options_save(void) {
   fprintf(f, "hostport %d %d\n", G.menu.host_fixed, G.menu.host_room);
   fprintf(f, "outscale %d\n", G.menu.out_scale);
   fprintf(f, "hdwheels %d\n", now[112]);
+  if (now[113]) fprintf(f, "carviewer %d %d %d %d %d %d\n", now[114], now[115], now[116], now[117], now[118], now[119]); /* (EXTRAS' CAR VIEWER, once it has been opened) */
   fclose(f);
   memcpy(last, now, sizeof last);
   G.options_global = 1;
@@ -2906,6 +2912,7 @@ void app_input(int kind, int code, int down, int repeat) {
   if (race >= 0 && !down) app_key(RACE_KEY[race], 0); /* a key let go after the race has ended */
   if (race >= 0 && down && !repeat && RACE_KEY[race] == APP_KEY_FLASH) G.menu.act_interrupt = 1; /* (the interrupt switch's job in the menus: menu.c) */
   int menu = bind_lookup(BIND_MENU, kind, code);
+  if (G.in_menu && !G.paused && menu_viewer_key(&G.menu, kind, code, menu, down, repeat)) return; /* (EXTRAS' car viewer: its held keys, and its own) */
   if (down && menu >= 0 && (!repeat || menu <= BM_DOWN)) app_menu_action(menu); /* (BM_* are MENU_ACT_*'s order) */
   /* Esc, while it pauses the race (its default) and the menus give it nothing: the menus' BACK (not on the starting page, where BACK would do nothing) */
   if (down && !repeat && menu < 0 && race == BR_PAUSE && kind == BIND_KEY && code == 27 && G.in_menu && G.menu.screen > MENU_START) app_menu_action(BM_BACK);
@@ -5265,7 +5272,13 @@ const char *app_net_diag(void) {
 const char *app_clip_text(void) { return G.menu.clip; }
 void app_paste(const char *text) { menu_vs_paste(&G.menu, text); }
 void app_clipboard_row(int on) { G.menu.clip_ok = on; }
-int app_right_click(float x, float y) { return G.in_menu && !G.paused && menu_vs_right_click(&G.menu, x, y); }
+int app_right_click(float x, float y) { return G.in_menu && !G.paused && (menu_viewer_on(&G.menu) || menu_vs_right_click(&G.menu, x, y)); } /* (the car viewer: the right button drags) */
+void app_mouse_right(int phase, float x, float y) {
+  if (G.in_menu && !G.paused) menu_viewer_mouse(&G.menu, 1, phase, x, y);
+}
+void app_mouse_wheel(float v) {
+  if (G.in_menu && !G.paused) menu_viewer_wheel(&G.menu, v);
+}
 
 /* the screen's pending action for the platform (1 allow through the firewall, 2 open the log folder, 3 diagnostics to the clipboard), once */
 int app_net_act(void) {

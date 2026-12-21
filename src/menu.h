@@ -150,6 +150,20 @@ typedef struct {
   int rum[4];   /* the controller vibration (MENU_RUMBLE), each in tenths 0..10: overall, wall hits, expansion joints, tyre slip */
   int cam_shake; /* the camera shake in tenths 0..10 (CAMERA SHAKE in the game options): 10 is the arcade's own, 0 a steady view */
   int rum_row;  /* the vibration screen's row */
+  int extras_row; /* the EXTRAS list's row */
+  /* EXTRAS' CAR VIEWER (menu.c viewer_*): the car, the camera, the settings (mode .. info kept with the options) */
+  struct {
+    int pick;                      /* its car being chosen: 1 from EXTRAS, 2 from CHANGE CAR (the car on hand put back after, in keep) */
+    int keep[7];
+    int has, own, maker, car, color; /* the car looked at: a garage car (own, found again by own_used) or a stock one (own -1) */
+    long long own_used;
+    float yaw, pitch, px, py, dnow, zacc;
+    int idle, panel, row, hide, held, hot;
+    int drag, moved[2], on_ui[2], tap;
+    float lx[2], ly[2], sx[2], sy[2], ddx[2], ddy[2], wheel, tx, ty;
+    int mode, spin, bg, fov, dist, light, info;
+    int set; /* (the settings read from the options, or given their defaults: viewer_open) */
+  } vw;
   int disp_row; /* the display options screen's row (MENU_DISPLAY, PC) */
   int gfx_row;  /* the graphics screen's row (MENU_GRAPHICS) */
   int rev_tone_on; /* REV LIMIT BUZZER (options screen, saved, on by default): the rotary cars' rev limit tone (snd_set_rev_tone) */
@@ -744,7 +758,8 @@ enum { MENU_MOVIE, MENU_TITLE, MENU_RANKING, MENU_LOGO, MENU_PROLOGUE, MENU_STAR
        MENU_CARD, MENU_LVUP, MENU_ST_EFF, MENU_TG_WHEEL, MENU_TG_SELECT, MENU_TG_MAKER, MENU_NAME,
        MENU_TG_VINYL, MENU_VS, MENU_VS_SEL, MENU_VS_AREA, MENU_VS_MATCH, MENU_SHOGO, MENU_VS_STAR, MENU_INFO, MENU_LAYOUT, MENU_POEM, MENU_BONUS, MENU_CARDSET, MENU_BINDINGS, MENU_HUDOPT, MENU_VOLUME, MENU_PORTINFO, MENU_RUMBLE, MENU_MILAGE, MENU_DISPLAY, MENU_NETWORK, MENU_GRAPHICS, MENU_TENCLR, MENU_GHOST, MENU_GHOST_GET,
        MENU_ONLINE_ASK /* the first start's question: online services on or off */, MENU_SERVERS /* NETWORK OPTIONS' CHANGE SERVER */,
-       MENU_SAVEDATA /* GAMEPLAY's SAVE DATA: export, import */ };
+       MENU_SAVEDATA /* GAMEPLAY's SAVE DATA: export, import */,
+       MENU_EXTRAS /* the main menu's EXTRAS: a list of tools and modes (menu.c EXTRAS_ITEMS) */, MENU_VIEWER /* EXTRAS' CAR VIEWER */ };
 enum { MENU_SD_MAIN, MENU_SD_PICK, MENU_SD_SURE, MENU_SD_DONE };
 enum { MENU_SD_ACT_NONE, MENU_SD_ACT_EXPORT, MENU_SD_ACT_LIST, MENU_SD_ACT_IMPORT, MENU_SD_ACT_FOLDER, MENU_SD_ACT_PHONE_PICK, MENU_SD_ACT_RESTART };
 enum { MENU_GAME_STORY, MENU_GAME_TEN, MENU_GAME_TA, MENU_GAME_VS, MENU_GAME_GHOST };
@@ -752,6 +767,10 @@ enum { MENU_GAME_STORY, MENU_GAME_TEN, MENU_GAME_TA, MENU_GAME_VS, MENU_GAME_GHO
 static const int MENU_ANISO[5] = { 1, 2, 4, 8, 16 };
 /* DRAW DISTANCE's steps (GRAPHICS, saved): the draw ranges and the far plane times these (0, the arcade's, by default) */
 #define MENU_FAR_STEPS 3
+/* the car viewer's backgrounds (STOCK, BLACK, WHITE, GREEN, BLUE) and fields of view */
+#define MENU_VW_BGS 5
+#define MENU_VW_FOVS 10
+#define MENU_VW_FOV_DEFAULT 3 /* (50: less of the near corner looming than the menus' 73) */
 /* FOG: the map's own (the arcade's FogParam), twice as far off, none */
 enum { MENU_FOG_ARCADE, MENU_FOG_LIGHT, MENU_FOG_OFF, MENU_FOGS };
 /* the back mirror's reach: the port's own short one (STANDARD), three times as far, or as far as the view ahead (DRAW DISTANCE's) */
@@ -903,6 +922,12 @@ void menu_pause_open(menu_state *m);
 void menu_pause_choose(menu_state *m, int k);
 void menu_pause_select(menu_state *m, int k);
 int menu_exit_requested(const menu_state *m);
+/* the car viewer (EXTRAS): the right button's drag (btn 1; the left is menu_touch's), the wheel's notches, a key (its menu action or -1; 1 when the
+ * key is the viewer's alone), and whether it is the screen (a right click is then no BACK) */
+void menu_viewer_mouse(menu_state *m, int btn, int phase, float x, float y);
+void menu_viewer_wheel(menu_state *m, float v);
+int menu_viewer_key(menu_state *m, int kind, int code, int act, int down, int repeat);
+int menu_viewer_on(const menu_state *m);
 /* Advance it by dt seconds: MENU_PAUSED while it is up, MENU_RESUME once CONTINUE is decided
  * and the box has faded, MENU_RESTART once RESTART is and the screen is black (app.c starts the race
  * over), MENU_LEAVE once EXIT is decided and the screen is white. Then the

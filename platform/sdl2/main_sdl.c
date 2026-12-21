@@ -813,6 +813,8 @@ static int game(void *arg) {
       else if (ev[i].kind == 6) app_tune(-1);
       else if (ev[i].kind == 7) app_set_fullscreen(!app_fullscreen()); /* F11, Alt+Enter */
       else if (ev[i].kind == 8) { if (!app_bind_capturing() && !app_racing() && !app_right_click(ev[i].x, ev[i].y)) app_menu_action(BM_BACK); } /* a right click: BACK in the menus, the pause menu and the results */
+      else if (ev[i].kind == 9) app_mouse_right(ev[i].phase, ev[i].x, ev[i].y); /* (the right button's drag) */
+      else if (ev[i].kind == 10) app_mouse_wheel(ev[i].x);
       else if (ev[i].kind == 2) app_input(ev[i].phase, ev[i].code, ev[i].flags & 1, ev[i].flags >> 1); /* (the bindings) */
       else app_touch((void *)(intptr_t)1, ev[i].phase, ev[i].x, ev[i].y);
     }
@@ -1698,7 +1700,7 @@ int main(int argc, char **argv) {
   vpad_init();
   vwheel_init();
   const double vpad_t0 = now_s();
-  int left_down = 0;
+  int left_down = 0, right_down = 0;
   const double quit_at = getenv("MT3DX_AUTOQUIT") ? now_s() + atof(getenv("MT3DX_AUTOQUIT")) : 0; /* tests: leave after n s */
   while (!P.quit && !P.fail) {
     SDL_Event e;
@@ -1805,11 +1807,20 @@ int main(int argc, char **argv) {
         push_ev(0, TOUCH_BEGAN, to_layout_x(e.button.x), to_layout_y(e.button.y));
       }
       if (e.button.button == SDL_BUTTON_RIGHT && !left_down) push_ev(8, 0, to_layout_x(e.button.x), to_layout_y(e.button.y)); /* a right click: the menus' BACK (issue 105) */
+      if (e.button.button == SDL_BUTTON_RIGHT && !right_down) right_down = 1, push_ev(9, TOUCH_BEGAN, to_layout_x(e.button.x), to_layout_y(e.button.y)); /* (the car viewer's right drag) */
       break;
     case SDL_MOUSEMOTION:
       if (left_down) push_ev(0, TOUCH_MOVED, to_layout_x(e.motion.x), to_layout_y(e.motion.y));
+      if (right_down) push_ev(9, TOUCH_MOVED, to_layout_x(e.motion.x), to_layout_y(e.motion.y));
       break;
+    case SDL_MOUSEWHEEL: {
+      int wy = e.wheel.y;
+      if (e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) wy = -wy;
+      if (wy) push_ev(10, 0, (float)wy, 0); /* (the car viewer's zoom) */
+      break;
+    }
     case SDL_MOUSEBUTTONUP:
+      if (e.button.button == SDL_BUTTON_RIGHT && right_down) right_down = 0, push_ev(9, TOUCH_ENDED, to_layout_x(e.button.x), to_layout_y(e.button.y));
       if (e.button.button == SDL_BUTTON_LEFT && left_down) {
         left_down = 0;
         push_ev(0, TOUCH_ENDED, to_layout_x(e.button.x), to_layout_y(e.button.y));

@@ -34,7 +34,9 @@ DISCS = ["Play", "Settings", "Exit", "Game", "Controls", "Sound", "Stock", "Hell
          # the mode select (8..10), the car's settings (11..14) and the delete question (15, 16)
          "Solo", "Versus\nbattle", "Car\nsettings", "Transmission", "Customize", "Meter\n& BGM", "Delete\ncar", "Keep", "Delete",
          # the customize select (17, 18), the online lobby's GARAGE (19, 20), the PAINT discs (21..23, issue 120)
-         "Dress-up\nparts", "Paint\ncolor", "Change\ncar", "Customize\ncar", "Body color\n(Factory)", "Body color\n(Special)", "Roll cage\ncolor"]
+         "Dress-up\nparts", "Paint\ncolor", "Change\ncar", "Customize\ncar", "Body color\n(Factory)", "Body color\n(Special)", "Roll cage\ncolor",
+         # the main menu's EXTRAS (24: menu.c EX_DISC_EXTRAS), the open box (box)
+         "Extras"]
 # index = menu.c's sel_menu - 1 (main, settings, starting point, transmission, mode, car settings, delete), then the solo game select's
 TITLES = ["Please select an option", "Settings", "Select your starting point", "Select transmission", "Please select an option", "Car settings",
           "Delete this car?", "Customize", "Select game mode"]
@@ -108,6 +110,73 @@ def car(d, w, h, tuned):
             d.line([P(0, y), P(x1, y)], fill=0, width=int(2.2 * s))
 
 
+def box(d, w, h):
+    """EXTRAS: an open box seen from above at an angle (black sides, its open top white in a black rim), three strokes bursting from it, and its
+    lid standing on end behind its right corner (a slab: its face a black rim round a white inside, its thickness on the right and top)"""
+    X0, Y0, X1, Y1 = -3.0, 0.0, 69.0, 60.0  # (what it covers)
+    s = min(w / (X1 - X0), h / (Y1 - Y0)) * 0.98
+    ox, oy = (w - (X1 - X0) * s) / 2 - X0 * s, (h - (Y1 - Y0) * s) / 2 - Y0 * s
+
+    def P(x, y):
+        return (ox + x * s, oy + y * s)
+
+    def poly(pts, fill):
+        d.polygon([P(*q) for q in pts], fill=fill)
+
+    def stroke(a, b, width, fill=0):  # (square ends: a rectangle along a to b)
+        lx, ly = b[0] - a[0], b[1] - a[1]
+        n = math.hypot(lx, ly) or 1.0
+        px, py = -ly / n * width / 2, lx / n * width / 2
+        poly([(a[0] + px, a[1] + py), (b[0] + px, b[1] + py), (b[0] - px, b[1] - py), (a[0] - px, a[1] - py)], fill)
+
+    def inset(pts, r):  # (a convex outline moved in by r on every side: the black edge left round the white is r wide all round)
+        m = len(pts)
+        cx, cy = sum(q[0] for q in pts) / m, sum(q[1] for q in pts) / m
+        lines = []
+        for i in range(m):
+            a, b = pts[i], pts[(i + 1) % m]
+            ex, ey = b[0] - a[0], b[1] - a[1]
+            n = math.hypot(ex, ey)
+            nx, ny = -ey / n, ex / n
+            if (cx - a[0]) * nx + (cy - a[1]) * ny < 0:
+                nx, ny = -nx, -ny
+            lines.append(((a[0] + nx * r, a[1] + ny * r), (ex, ey)))
+        out = []
+        for i in range(m):
+            (p1, d1), (p2, d2) = lines[i - 1], lines[i]
+            den = d1[0] * d2[1] - d1[1] * d2[0]
+            k = ((p2[0] - p1[0]) * d2[1] - (p2[1] - p1[1]) * d2[0]) / den
+            out.append((p1[0] + d1[0] * k, p1[1] + d1[1] * k))
+        return out
+    EDGE = 2.8  # (the black edge round the box's open top and round the lid's face: one width for both)
+    # the lid: its face parallel to the box's left side, standing behind the right corner, taller than the box
+    TL, TR, BR, BL = (40, 8), (63, 18.6), (63, 50), (40, 39.4)
+    t = (5.6, -2.6)  # (its thickness, towards the back right)
+
+    def add(q):
+        return (q[0] + t[0], q[1] + t[1])
+    poly([TL, add(TL), add(TR), add(BR), BR, BL], 0)
+    poly(inset([TL, TR, BR, BL], EDGE), 255)  # (its inside: white to its black edges)
+    # the box, in front: a white halo first, where it covers the lid
+    L, B, R, F = (6, 26), (31, 14), (56, 26), (31, 38)
+    Lb, Fb, Rb = (6, 47), (31, 59), (56, 47)
+    halo = 2.0
+    poly([(L[0] - halo, L[1]), (B[0], B[1] - halo), (R[0] + halo, R[1]), (Rb[0] + halo, Rb[1] + halo * 0.5), (Fb[0], Fb[1] + halo), (Lb[0] - halo, Lb[1])], 255)
+    poly([L, B, R, Rb, Fb, Lb], 0)
+    poly(inset([L, B, R, F], EDGE), 255)  # (the open top, in its rim)
+    stroke(F, Fb, 0.9, 255)  # (the front corner between the two sides)
+    # the burst over it
+    # (spaced along the top's left edge, L to B, each standing off it outwards, fanning a little)
+    ex, ey = B[0] - L[0], B[1] - L[1]
+    n = math.hypot(ex, ey)
+    nx, ny = ey / n, -ex / n  # (the edge's outward normal: up and to the left)
+    for f, turn in ((0.2, -18.0), (0.5, 0.0), (0.8, 18.0)):
+        a = math.radians(turn)
+        dx, dy = nx * math.cos(a) - ny * math.sin(a), nx * math.sin(a) + ny * math.cos(a)
+        bx, by = L[0] + ex * f, L[1] + ey * f
+        stroke((bx + dx * 4.5, by + dy * 4.5), (bx + dx * 12.5, by + dy * 12.5), 2.4)
+
+
 def picto(kind, w, h):
     """the black pictogram on white (w x h, SS times over)"""
     im = Image.new("L", (w, h), 255)
@@ -158,6 +227,8 @@ def picto(kind, w, h):
         for i in range(3):
             rr = r * (0.45 + 0.3 * i)
             d.arc((sx + r * 0.5 - rr, cy - rr, sx + r * 0.5 + rr, cy + rr), -45, 45, fill=0, width=int(3.6 * SS))
+    elif kind == "box":
+        box(d, w, h)
     elif kind == 6:
         car(d, w, h, False)
     else:
@@ -168,7 +239,7 @@ def picto(kind, w, h):
 def disc(tg, kind, title, font):
     """vsdiscs.icon with this module's pictograms and the title on the "mode" line's room too"""
     out = Image.new("RGBA", tg.size, (0, 0, 0, 0))
-    if kind >= 6:  # (the starting point's discs: no picture, the words centred in the disc)
+    if kind != "box" and kind >= 6:  # (the starting point's discs: no picture, the words centred in the disc)
         lines = title.split("\n")
         big = Image.new("RGBA", (tg.size[0] * SS, tg.size[1] * SS), (0, 0, 0, 0))
         # (a line in brackets, the PAINT discs' "(Factory)", a size smaller under its words)
@@ -635,12 +706,12 @@ def main():
     src = next(d for d in (os.path.join(root, "data", "sprite-us"), os.path.join(root, "data", "sprite"))
                if os.path.isfile(os.path.join(d, "menu_p_mode_icon_tg.png")))
     tg = Image.open(os.path.join(src, "menu_p_mode_icon_tg.png")).convert("RGBA")
-    sprites = [(EX_DISC_BASE + k, disc(tg, k, t, font)) for k, t in enumerate(DISCS)]
+    sprites = [(EX_DISC_BASE + k, disc(tg, "box" if t == "Extras" else k, t, font)) for k, t in enumerate(DISCS)]
     sprites += vs_select(src, tg, font)
     sprites += [(EX_TITLE_BASE + k, headline.render_title_sprite(t)) for k, t in enumerate(TITLES)]
     sprites.append((OPTION_TITLE_ID, headline.render_title_sprite(OPTION_TITLE)))
     # the top bars of the port's own screens (menu.c draw_title_bar: 0 key bindings, 1 volume, 2 meter and BGM, 3 HUD options, 4 information, 5 debug options, 6 vibration, 7 display options, 8 network options, 9 graphics, 10 gameplay, 11 music: a data folder from before it has none, and the page has its name in letters)
-    sprites += [(EX_TITLE_BASE + 20 + k, headline.render_title_sprite(t)) for k, t in enumerate(("Key bindings", "Volume", "Meter & BGM", "HUD options", "Information", "Debug options", "Vibration", "Display options", "Network options", "Graphics", "Gameplay", "Music", "Garage", "Server selection", "Online services", "Server browser", "Paint color", "Roll cage color"))]
+    sprites += [(EX_TITLE_BASE + 20 + k, headline.render_title_sprite(t)) for k, t in enumerate(("Key bindings", "Volume", "Meter & BGM", "HUD options", "Information", "Debug options", "Vibration", "Display options", "Network options", "Graphics", "Gameplay", "Music", "Garage", "Server selection", "Online services", "Server browser", "Paint color", "Roll cage color", "Extras", "Car viewer"))]
     # the card check's pages ("Card data confirmed (n/8)": the arcade's nine, less the settings pages the discs replaced, and the port's
     # own page 8, the story's progress and the parts: cardpages.h cp_tools)
     sprites += [(EX_TITLE_BASE + 9 + k, headline.render_title_sprite("Card data confirmed (%d/8)" % (k + 1))) for k in range(8)]

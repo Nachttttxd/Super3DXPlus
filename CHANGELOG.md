@@ -6,6 +6,12 @@ What Super3DX+ adds or changes compared with [Re3DX+](NOTICE.md). Longer explana
 
 **Versus: protocol 182** (smaller race packets, the race data check, host hand-off): it does not race 1.3.0.
 
+- **New: EXTRAS on the main menu** (beside PLAY, SETTINGS and EXIT): a place for tools and modes that fit nowhere else. Its first is the
+  **CAR VIEWER**: pick one of your garage cars, or any of the game's from the new car tile, and look at it on its own. The camera orbits the car
+  by itself; turn it with the stick, the arrows or a mouse drag, move the car about the screen (CAMERA: MOVE, or a right-button drag), and zoom
+  with the wheel, the right stick or the shoulder buttons. Its settings (OK) change the background (the menu's, black, white, green or blue),
+  the field of view, the distance, the auto orbit and the lighting. VIEW or H hides everything; BACK, Esc or a tap brings it back. Looking at a
+  car changes nothing in your save.
 - **Versus: the game goes on when the host leaves.** STOP HOSTING with other players in the lobby hands the game to the player who joined
   first: their game opens a new lobby with the same settings and password, and everyone else moves to it on their own. If that player does not
   answer in 10 seconds, the next one is asked.
