@@ -72,7 +72,7 @@ def newer(a, b):
     return not os.path.exists(b) or os.path.getmtime(a) > os.path.getmtime(b)
 
 
-VERSION_CODE, VERSION_NAME = "10", "1.3.0"
+VERSION_CODE, VERSION_NAME = "11", "1.3.1"
 
 # The parts of the app that are the port's own and the same on every build, made once on a PC (--make-prebuilt) and kept in the code: the Java side
 # (classes.dex), the resources and manifest for the two usual apps, and the Vulkan programs as SPIR-V. With them a build on the phone needs only
