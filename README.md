@@ -9,7 +9,7 @@ You build it yourself from your own copy of the game (Japan or Export) in one st
 
 | You have | Do this |
 |---|---|
-| Windows PC | Download the code (green **Code** button, then **Download ZIP**), unzip the folder somewhere, and double-click **`setup.bat`** |
+| Windows PC | At the top of this page, click the green **Code** button, then **Download ZIP**, unzip the folder somewhere, and double-click **`setup.bat`** |
 | Android device, no PC | Download Termux and run one command: [Android setup guide](docs/ANDROID_ON_DEVICE.md) |
 | Android device and a PC | Run the PC setup, then `setup-android.bat` |
 | Linux or a Mac | Run `./setup.sh` in the project folder |
