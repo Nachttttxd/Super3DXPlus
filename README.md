@@ -9,7 +9,7 @@ You build it yourself from your own copy of the game (Japan or Export) in one st
 
 | You have | Do this |
 |---|---|
-| Windows PC | [Download the latest release](https://github.com/smolderyguest/Super3DXPlus/releases/), unzip the folder somewhere, and double-click **`setup.bat`** |
+| Windows PC | Download the code (green **Code** button, then **Download ZIP**), unzip the folder somewhere, and double-click **`setup.bat`** |
 | Android device, no PC | Download Termux and run one command: [Android setup guide](docs/ANDROID_ON_DEVICE.md) |
 | Android device and a PC | Run the PC setup, then `setup-android.bat` |
 | Linux or a Mac | Run `./setup.sh` in the project folder |
@@ -28,8 +28,8 @@ Export). Any ready-made APK or EXE you find is an unauthorised copy and not from
 **I built the Japan version. Can I switch to English?** Yes, but you need an Export copy of the game too: the English text and menus come from
 its files. Run the setup again with it; it offers to copy your saves over.
 
-**Does my wheel work?** Yes; we've tested Logitech (RS50, G29, G920, DFGT), Thrustmaster T300RS, Fanatec ClubSport DD+ and Moza R5 / R12 are known to work, with force
-feedback. [Controls](docs/INPUT.md)
+**Does my wheel work?** Most do. Logitech (RS50, G29, G920, DFGT), Thrustmaster T300RS, Fanatec ClubSport DD+ and Moza R5 / R12 are known to work,
+with force feedback. [Controls](docs/INPUT.md)
 
 **How do I play online?** VERSUS BATTLE has LAN, DIRECT CONNECT (a room code) and SERVER BROWSER. The online services are off until you turn them
 on. With them on, no port forwarding is needed, and ghost battles and time attack rankings go online too. [Versus](docs/VERSUS.md) ·
@@ -48,8 +48,8 @@ with them.
 
 ## Credits
 
-By [smolderyguest](https://github.com/smolderyguest), 
+By [smolderyguest](https://github.com/smolderyguest),
 building on [Re3DX+](https://github.com/Allannn-sudo) by Allannn-sudo.
-Raspberry Pi composite output:[libretro/Lakka-LibreELEC](https://github.com/libretro/Lakka-LibreELEC).
+Raspberry Pi composite output: [libretro/Lakka-LibreELEC](https://github.com/libretro/Lakka-LibreELEC).
 MIT licence: `LICENSE`, `NOTICE.md`. For developers: [Architecture](docs/ARCHITECTURE.md) · [Building by hand](docs/BUILDING.md) ·
 [Testing](docs/TESTING.md)

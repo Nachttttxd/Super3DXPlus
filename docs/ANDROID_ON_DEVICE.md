@@ -5,7 +5,7 @@ This builds the game on your phone or handheld, from your own copy of the game. 
 ## Before you start
 
 - An Android 9 or newer device, about **15 GB free**, and a **charger**.
-- Your game folder (the one with `main` and `data` inside) copied onto the device, for example into `Download`.
+- The game's files (it should be a folder with `main` and `data` inside) copied onto the device, for example into `Download`.
   Have both the Japan and Export versions? Copy both.
 
 ## Step 1: Get Termux
