@@ -58,6 +58,7 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_FAKE_AMD=1` | (Windows) act as if the card were an AMD one: the player starts again on ANGLE, and the new log (the old one is `log-prev.txt`) says "ANGLE chosen automatically". No effect now: every card starts on ANGLE, and one asked onto the driver's own OpenGL ES is not checked |
 | `MT3DX_NOREADY=1` | a `MT3DX_VSAUTO=join` player does not click READY |
 | `MT3DX_CALLTEST=km` | show the "Remaining km" callout (3 or 5) at a race's start and again every 4 s |
+| `MT3DX_DRAG=<s>:<x>,<y>,<x2>,<y2>;...` | a left-button drag (a swipe) from one place to the other at those seconds, in window pixels (a hidden window is 1600x1200): the long option lists scroll by it |
 | `MT3DX_AUTODRIVE=1` `MT3DX_AUTODRIVE_KMH=n` | hold the accelerator in a race (below n km/h) |
 | `WMMT_PILOT=1` `WMMT_PILOT_BIAS=x` `WMMT_PILOT_LOG=1` | the arcade's own pilot steers (with `MT3DX_AUTODRIVE`); BIAS adds a steady steering offset (about -0.05 or 0.05) to hug a lane and clear the centre dividers; LOG prints the pilot's numbers every 2 s |
 | Android: `VKGL_MALI=1` `MT3DX_FAKE_LOST=<frame>` (test.env) | the Vulkan layer as on a Mali GPU (issue 117); the GPU taken as lost at that frame: the message, then the fixed resolution at the next start (delete `gpu_lost` after) |

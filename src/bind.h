@@ -88,5 +88,9 @@ const char *bind_axis_name(int axis);
 void bind_axes_defaults(void);
 /* the action's value from the raw axes: steer -1..1 (+ right), gas and brake 0..1 (a stick's half, a trigger's pull) */
 float bind_axis_value(int action, const float raw[AXIS_COUNT]);
+/* a wheel axis no device sends (the wheel unplugged, a slot with no device, an axis past a device's last): app_axis gets AXIS_GONE for it, and an
+ * action bound to it reads 0 until a value comes (issue 151: a pedal bound to a missing wheel read as half pressed, its 0 being the middle of its throw) */
+#define AXIS_GONE (-1000.0f)
+void bind_axis_live(int axis, int live);
 
 #endif

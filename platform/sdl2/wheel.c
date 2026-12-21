@@ -72,9 +72,12 @@ static void slots_refresh(void) {
     S.j[s] = j, S.inst[s] = inst;
     const int na = SDL_JoystickNumAxes(j);
     for (int a = 0; a < na && a < AXIS_PER_DEV; ++a) W.sink.axis(AXIS_W0 + s * AXIS_PER_DEV + a, SDL_JoystickGetAxis(j, a)); /* (where it rests) */
+    for (int a = na; a < AXIS_PER_DEV; ++a) W.sink.axis(AXIS_W0 + s * AXIS_PER_DEV + a, WHEEL_AXIS_GONE);
     fprintf(stderr, "wheel: input device %d: %s (%d axes, %d buttons)\n", s + 1, SDL_JoystickName(j) ? SDL_JoystickName(j) : "?", na, SDL_JoystickNumButtons(j));
     ++s;
   }
+  for (int t = s; t < WHEEL_DEVS; ++t) /* (the slots with no device: their axes send nothing) */
+    for (int a = 0; a < AXIS_PER_DEV; ++a) W.sink.axis(AXIS_W0 + t * AXIS_PER_DEV + a, WHEEL_AXIS_GONE);
 }
 
 static int slot_of(int instance) {
@@ -98,6 +101,17 @@ static int is_virtual(int index) {
 #endif
 }
 
+/* a game pad by SDL's own reckoning (an Xbox pad by its XInput type, a known pad by its maker and model), not a wheel that has a game controller
+ * mapping: SDL looks up its list of wheels first (and an XInput wheel is its own type) */
+static int is_pad(int index) {
+#if SDL_VERSION_ATLEAST(2, 0, 6)
+  return SDL_JoystickGetDeviceType(index) == SDL_JOYSTICK_TYPE_GAMECONTROLLER;
+#else
+  (void)index;
+  return 0;
+#endif
+}
+
 static void relist(void) {
   const char *names[MAXDEV];
   int haptic[MAXDEV];
@@ -109,7 +123,7 @@ static void relist(void) {
     SDL_Joystick *j = SDL_JoystickOpen(i); /* (to ask; the same device is shared with the pad layer's open one) */
     int hap = j && SDL_JoystickIsHaptic(j) > 0;
     if (j) SDL_JoystickClose(j);
-    if (SDL_IsGameController(i) && !hap) continue; /* a plain pad: the pad layer has it */
+    if (SDL_IsGameController(i) && (!hap || is_pad(i))) continue; /* a plain pad: the pad layer has it (an Xbox pad's rumble counts as force feedback, issue 151) */
     names[W.n] = name ? name : "UNKNOWN";
     haptic[W.n] = hap;
     W.index[W.n++] = i;
@@ -245,7 +259,7 @@ static void open_wheel_inner(int list_i) {
   W.hat = 0;
   /* where every axis rests now (a pedal that is not moved sends nothing: the bindings must not take it for the middle of its throw) */
   const int na = SDL_JoystickNumAxes(W.j);
-  for (int a = 0; a < na && a < AXIS_PER_DEV; ++a) W.sink.axis(AXIS_W0 + a, SDL_JoystickGetAxis(W.j, a));
+  for (int a = 0; a < AXIS_PER_DEV; ++a) W.sink.axis(AXIS_W0 + a, a < na ? SDL_JoystickGetAxis(W.j, a) : WHEEL_AXIS_GONE);
   char info[160];
   snprintf(info, sizeof info, "%d axes, %d buttons", na, SDL_JoystickNumButtons(W.j));
   {

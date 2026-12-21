@@ -7,9 +7,10 @@
 #include <SDL.h>
 
 typedef struct {
-  void (*axis)(int axis, int v);     /* bind.h AXIS_*, SDL's -32768..32767 */
+  void (*axis)(int axis, int v);     /* bind.h AXIS_*, SDL's -32768..32767; WHEEL_AXIS_GONE: no device sends it now */
   void (*button)(int code, int down); /* bind.h BP_* */
 } wheel_sink;
+#define WHEEL_AXIS_GONE (-0x7fffffff)
 
 void wheel_init(const wheel_sink *sink);
 /* the folder the wheel report (wheel-diag.txt: the device, SDL's lists, what opening its forces said) is written to: the save folder */

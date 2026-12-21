@@ -1217,7 +1217,13 @@ static void push_axis(int axis, int v) {
 
 /* a steering wheel's axis and button (wheel.c): the same events the pad's make (the bindings say what they steer) */
 static void wheel_axis_sink(int axis, int v) {
-  if (getenv("MT3DX_LOG")) fprintf(stderr, "input: wheel axis %d %d\n", axis - AXIS_W0, v);
+  if (getenv("MT3DX_LOG") && v != WHEEL_AXIS_GONE) fprintf(stderr, "input: wheel axis %d %d\n", axis - AXIS_W0, v);
+  if (v == WHEEL_AXIS_GONE) { /* (bind.h AXIS_GONE) */
+    SDL_LockMutex(P.mx);
+    if (P.n_ev < EV_MAX) P.ev[P.n_ev++] = (input_ev){ 3, axis, AXIS_GONE, 0, 0, 0 };
+    SDL_UnlockMutex(P.mx);
+    return;
+  }
   push_axis(axis, v);
 }
 static void wheel_button_sink(int code, int down) {
@@ -1731,6 +1737,26 @@ int main(int argc, char **argv) {
         ev.type = SDL_MOUSEBUTTONDOWN, ev.button.button = r == 'r' ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT, ev.button.x = x, ev.button.y = y;
         SDL_PushEvent(&ev);
         ev.type = SDL_MOUSEBUTTONUP;
+        SDL_PushEvent(&ev);
+        break;
+      }
+      /* MT3DX_DRAG="<s>:<x>,<y>,<x2>,<y2>;...": a left-button drag (a swipe) from one place to the other at those seconds, window pixels */
+      static int di;
+      s = getenv("MT3DX_DRAG");
+      for (int k = 0; s && *s; s = strchr(s, ';') ? strchr(s, ';') + 1 : NULL, ++k) {
+        double at;
+        int x0, y0, x1, y1;
+        if (k < di || sscanf(s, "%lf:%d,%d,%d,%d", &at, &x0, &y0, &x1, &y1) < 5 || t < at) continue;
+        di = k + 1;
+        SDL_Event ev = { 0 };
+        ev.type = SDL_MOUSEBUTTONDOWN, ev.button.button = SDL_BUTTON_LEFT, ev.button.x = x0, ev.button.y = y0;
+        SDL_PushEvent(&ev);
+        for (int j = 1; j <= 10; ++j) {
+          SDL_Event mv = { 0 };
+          mv.type = SDL_MOUSEMOTION, mv.motion.x = x0 + (x1 - x0) * j / 10, mv.motion.y = y0 + (y1 - y0) * j / 10;
+          SDL_PushEvent(&mv);
+        }
+        ev.type = SDL_MOUSEBUTTONUP, ev.button.x = x1, ev.button.y = y1;
         SDL_PushEvent(&ev);
         break;
       }
