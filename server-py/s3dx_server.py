@@ -50,7 +50,7 @@ CHALLENGE_DAYS = 30
 CHALLENGE_KEEP = 10
 TA_FLAG = 0.03
 LOBBY_TTL = 90
-VS_BUILD_NOW = 180
+VS_BUILD_NOW = 182
 HOST_FRESH = 30
 JOIN_KEEP = 60
 
@@ -75,6 +75,7 @@ DEFAULTS = {
     "refresh_s": "5",
     "lobby_s": "30",
     "link_s": "20",
+    "crown_decay_days": "15",  # (crown_hours)
 }
 SERVICE_KEY = {"versus": "vs_on", "ghosts": "ghosts_on", "ta": "ta_on"}
 GHOST_CALLS = {"/api/ghost", "/api/ghosts", "/api/run", "/api/race", "/api/top", "/api/history", "/api/rematch", "/api/challenge", "/api/met", "/api/name",
@@ -107,6 +108,23 @@ HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 
 # ---------------------------------------------------------------- answers
+
+
+def crown_hours(c, s, now):
+    """The hours a crown counts as held, sent to the game for its crown ghost (the arcade's weakens from 48 h held to 288 h): from crown_decay_days
+    on (the 48 h start moved there; "off": never on its own), plus the hours the owner added. As the Worker's crownHours."""
+    held = max(0, (now - int(c["since"])) // 3600)
+    v = str(s.get("crown_decay_days", "15"))
+    auto = 0
+    if v != "off":
+        try:
+            d = float(v)
+        except ValueError:
+            d = -1
+        if d >= 0 and held > d * 24:
+            auto = int(held - d * 24 + 48)
+    keys = c.keys() if hasattr(c, "keys") else c
+    return min(100000, auto + int((c["decay"] if "decay" in keys else 0) or 0))
 
 class Answer(Exception):
     """An answer made early (an error, mostly): raised, then sent."""
@@ -368,7 +386,8 @@ class Server:
         self.db.execute("PRAGMA synchronous=NORMAL")
         with open(os.path.join(HERE, "schema.sql"), encoding="utf-8") as f:
             self.db.executescript(f.read())
-        for table, col, kind in (("lobbies", "lat", "REAL"), ("lobbies", "lon", "REAL"), ("punch_hosts", "pub", "TEXT"), ("punch_hosts", "lan", "TEXT")):
+        for table, col, kind in (("lobbies", "lat", "REAL"), ("lobbies", "lon", "REAL"), ("punch_hosts", "pub", "TEXT"), ("punch_hosts", "lan", "TEXT"),
+                                 ("crowns", "decay", "INTEGER NOT NULL DEFAULT 0")):
             if col not in [r[1] for r in self.db.execute("PRAGMA table_info(%s)" % table)]:  # (a database from an older version)
                 self.db.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, col, kind))
         self.lock = threading.RLock()
@@ -523,6 +542,7 @@ class Server:
         calls = {
             ("POST", "/api/hello"): lambda: self.hello(h, card),
             ("POST", "/api/ghost"): lambda: self.ghost_put(h, card),
+            ("POST", "/api/mine/delete"): lambda: self.mine_delete(card),
             ("GET", "/api/ghosts"): lambda: self.ghost_list(q, card),
             ("GET", "/api/run"): lambda: self.run_get(q),
             ("POST", "/api/race"): lambda: self.race(h, card),
@@ -558,6 +578,23 @@ class Server:
         car = num_int(b.get("car"), 0, 63, "car")
         self.put_card(card["id"], name, maker, car, now())
         ok({"ok": True, "id": card["id"], "banned": card["banned"]})
+
+    def mine_delete(self, card):
+        # the player deletes the card's own online runs (ghosts, time attack, the crowns those ghosts held, its challenges): the token's card only
+        if not card["known"]:
+            ok({"ok": True, "runs": 0, "ta": 0})
+        cid = card["id"]
+        gs = self.all("SELECT area FROM ghosts WHERE card = ?1", cid)
+        for r in gs:
+            self.delete("runs/%s/%d" % (cid, r["area"]))
+        ta = self.all("SELECT course, maker, car FROM ta WHERE card = ?1", cid)
+        for r in ta:
+            self.delete(self.ta_key(cid, r["course"], r["maker"], r["car"]))
+        for sql in ("DELETE FROM ghosts WHERE card = ?1", "DELETE FROM crowns WHERE card = ?1", "DELETE FROM challenges WHERE card = ?1 OR rival = ?1",
+                    "DELETE FROM ta WHERE card = ?1"):
+            self.run(sql, cid)
+        self.ta_cache = None
+        ok({"ok": True, "runs": len(gs), "ta": len(ta)})
 
     def ghost_put(self, h, card):
         if not card["known"]:
@@ -650,7 +687,7 @@ class Server:
                     self.run("DELETE FROM challenges WHERE card = ?1 AND rival = ?2 AND area = ?3", card["id"], opp, area)
             if holder_raced and won:
                 if c:
-                    n = self.run("UPDATE crowns SET card = ?2, since = ?3, defences = 0 WHERE area = ?1 AND card = ?4", area, card["id"], t, opp)
+                    n = self.run("UPDATE crowns SET card = ?2, since = ?3, defences = 0, decay = 0 WHERE area = ?1 AND card = ?4", area, card["id"], t, opp)
                 else:
                     n = self.run("INSERT INTO crowns (area, card, since, defences) VALUES (?1, ?2, ?3, 0) ON CONFLICT (area) DO NOTHING", area, card["id"], t)
                 crown = n > 0
@@ -662,11 +699,11 @@ class Server:
             raise
         taken = None
         if won and raced and not crown:
-            nc = self.one("SELECT card, since, defences FROM crowns WHERE area = ?1", area)
+            nc = self.one("SELECT card, since, defences, decay FROM crowns WHERE area = ?1", area)
             if nc and nc["card"] != card["id"] and nc["card"] != opp:
                 gh = self.ghost_of(nc["card"], area)
                 if gh:
-                    gh.update({"since": nc["since"], "defences": nc["defences"]})
+                    gh.update({"since": nc["since"], "defences": nc["defences"], "hours": crown_hours(nc, self.gate_now()["s"], now())})
                     taken = gh
         ok({"ok": True, "crown": crown, "rematch_done": rematch_done, "taken": taken})
 
@@ -679,10 +716,11 @@ class Server:
 
     def top(self):
         crowns = [None] * AREAS
+        s, t_now = self.gate_now()["s"], now()
         for c in self.all("SELECT * FROM crowns"):
             g = self.ghost_of(c["card"], c["area"])
             if g and 0 <= c["area"] < AREAS:
-                g.update({"since": c["since"], "defences": c["defences"]})
+                g.update({"since": c["since"], "defences": c["defences"], "hours": crown_hours(c, s, t_now)})
                 crowns[c["area"]] = g
         ok({"crowns": crowns})
 
@@ -798,7 +836,7 @@ class Server:
         info["top_kmh"] = num_int(g.get("top_kmh") or 0, 0, 500, "top speed")
         old = self.one("SELECT ms FROM ta WHERE card = ?1 AND course = ?2 AND maker = ?3 AND car = ?4", card["id"], course, info["maker"], info["car"])
         if old and old["ms"] <= ms:
-            ok({"ok": True, "kept": False, "best": old["ms"]})
+            ok(dict({"ok": True, "kept": False, "best": old["ms"]}, **self.ta_place(card["id"], course, info["maker"], info["car"])))
         run_len = run_sum = 0
         if has_run:
             run_len, run_sum = check_run(z, g, ms)
@@ -814,7 +852,18 @@ class Server:
                  card["id"], course, info["maker"], info["car"], ms, json.dumps(info, separators=(",", ":")), run_len, run_sum, len(z) if z else 0, now(), flagged)
         if not flagged:
             self.ta_cache = None
-        ok({"ok": True, "kept": True, "flagged": bool(flagged)})
+        ok(dict({"ok": True, "kept": True, "flagged": bool(flagged)}, **({} if flagged else self.ta_place(card["id"], course, info["maker"], info["car"]))))
+
+    def ta_place(self, cid, course, maker, car):
+        """Where a card's bests stand on a course's board (the Worker's taPlace): rank of of (its best in any car), car_rank of car_of (in this car)."""
+        m = self.one("SELECT (SELECT MIN(ms) FROM ta WHERE card = ?1 AND course = ?2 AND flagged = 0) AS mine, (SELECT ms FROM ta WHERE card = ?1 AND course = ?2 AND maker = ?3 AND car = ?4 AND flagged = 0) AS mine_car", cid, course, maker, car)
+        if not m or m["mine"] is None:
+            return {}
+        r = self.one("SELECT COUNT(DISTINCT t.card) AS n, COUNT(DISTINCT CASE WHEN t.ms < ?5 AND t.card != ?1 THEN t.card END) AS a, COUNT(DISTINCT CASE WHEN t.maker = ?3 AND t.car = ?4 THEN t.card END) AS cn, COUNT(DISTINCT CASE WHEN t.maker = ?3 AND t.car = ?4 AND t.ms < ?6 AND t.card != ?1 THEN t.card END) AS ca FROM ta t JOIN cards c ON c.id = t.card WHERE t.course = ?2 AND t.flagged = 0 AND c.banned = 0", cid, course, maker, car, m["mine"], m["mine_car"] or 0)
+        o = {"rank": r["a"] + 1, "of": r["n"]}
+        if m["mine_car"] is not None:
+            o.update({"car_rank": r["ca"] + 1, "car_of": r["cn"]})
+        return o
 
     def ta_run(self, q):
         cid = q_str(q, "card")
@@ -1320,9 +1369,11 @@ class Server:
         if get and call == "me":
             ok({"role": u["role"], "name": u["name"]})
         if get and call == "crowns":
-            rows = self.all("SELECT w.area, w.since, w.defences, c.*, g.ms, g.run_len, g.at AS run_at, g.info FROM crowns w JOIN cards c ON c.id = w.card "
+            s, t_now = self.settings(), now()
+            rows = self.all("SELECT w.area, w.since, w.defences, w.decay, c.*, g.ms, g.run_len, g.at AS run_at, g.info FROM crowns w JOIN cards c ON c.id = w.card "
                             "LEFT JOIN ghosts g ON g.card = w.card AND g.area = w.area ORDER BY w.area")
-            ok({"crowns": [{"area": r["area"], "since": r["since"], "defences": r["defences"], "ms": r["ms"], "run_len": r["run_len"], "run_at": r["run_at"],
+            ok({"decay_days": s.get("crown_decay_days", "15"), "crowns": [{"area": r["area"], "since": r["since"], "defences": r["defences"], "decay": r["decay"],
+                            "hours": crown_hours(r, s, t_now), "ms": r["ms"], "run_len": r["run_len"], "run_at": r["run_at"],
                             "card": self.card_row(r), "info": json.loads(r["info"]) if r["info"] else None} for r in rows]})
         if get and call == "cards":
             qq = q_str(q, "q").strip()[:64]
@@ -1430,6 +1481,27 @@ class Server:
             c = self.one("SELECT card FROM crowns WHERE area = ?1", area)
             self.run("DELETE FROM crowns WHERE area = ?1", area)
             L("removed the crown of area %d%s" % (area, " from " + c["card"][:12] if c else ""))
+            ok({"ok": True})
+        if post and call == "crown-decay":  # hours added to (or taken from) a crown's count: its ghost weakens as if held that much longer
+            self.owner_only(u)
+            area, add = inp.get("area"), inp.get("add")
+            if isinstance(area, bool) or not isinstance(area, int) or not 0 <= area < AREAS:
+                fail(400, "bad area")
+            if isinstance(add, bool) or not isinstance(add, int) or not -100000 <= add <= 100000:
+                fail(400, "bad hours")
+            n = self.run("UPDATE crowns SET decay = MAX(0, MIN(100000, decay + ?2)) WHERE area = ?1", area, add)
+            if not n:
+                fail(404, "no crown there")
+            L("%s %d hours %s the crown of area %d" % ("added" if add >= 0 else "took", abs(add), "to" if add >= 0 else "from", area))
+            ok({"ok": True})
+        if post and call == "crown-decay-days":
+            self.owner_only(u)
+            d = inp.get("days")
+            if d != "off" and (isinstance(d, bool) or not isinstance(d, int) or not 0 <= d <= 3650):
+                fail(400, "bad days (0 to 3650, or off)")
+            self.set_setting("crown_decay_days", d)
+            self.gate["at"] = 0.0
+            L("crowns weaken on their own %s" % ("never" if d == "off" else "after %d days" % d))
             ok({"ok": True})
         if post and call == "ta-remove":
             self.owner_only(u)

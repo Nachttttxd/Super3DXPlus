@@ -27,6 +27,14 @@ void vs_host_poll(double now, const char *name);
 void vs_host_solo(int on);
 /* the game's password (up to NET_PASS letters and digits; "" or NULL none): a new player's HELLO must carry it */
 void vs_host_password(const char *pass);
+/* The hand-off: the game moves to player `to`'s machine (0: the next in join order; one who does not answer in 10 s, the one after it), everyone
+ * with it. That player is sent cfg (the settings and password, app.c's) and opens a game of its own; once it sends its room code (or, a LAN game,
+ * its port: its address as this host sees it), everyone is sent the code and joins it. vs_host_handoff_state: 0 none, 1 waiting for the new game,
+ * 2 everyone told (code: where; since: when that stage began), -1 no player could take it. */
+#define VS_HOST_MOVE_CFG 16
+#define VS_HOST_MOVE_CODE 40
+void vs_host_handoff(uint32_t to, const unsigned char *cfg, int cfg_len, double now);
+int vs_host_handoff_state(char code[VS_HOST_MOVE_CODE], double *since);
 /* the player `id` sent away and kept out (by its id, and its address unless this machine's) until the game closes; 0 it was not in */
 int vs_host_kick(uint32_t id);
 

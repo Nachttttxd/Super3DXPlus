@@ -80,8 +80,8 @@ def _fetch_with_system_tool(url, part):
     """Python's own HTTPS can fail on a PC whose certificates it cannot see (an antivirus that inspects HTTPS, a company proxy, a missing root
     certificate: "CERTIFICATE_VERIFY_FAILED", issue 10). Windows' own downloaders use the system's certificates: try them. True when it worked."""
     cmds = []
-    if shutil.which("curl"):  # (curl.exe ships with Windows 10 and later, and is on most Linux and Mac systems)
-        cmds.append(["curl", "-L", "--fail", "-sS", "--connect-timeout", "30", "-o", part, url])
+    if shutil.which("curl"):  # (curl.exe ships with Windows 10 and later, and is on most Linux and Mac systems; its own progress bar shows)
+        cmds.append(["curl", "-L", "--fail", "--progress-bar", "--connect-timeout", "30", "--speed-limit", "1000", "--speed-time", "60", "-o", part, url])
     if os.name == "nt":
         ps = shutil.which("powershell")
         if ps:
@@ -89,8 +89,9 @@ def _fetch_with_system_tool(url, part):
                          "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; "
                          "$ProgressPreference = 'SilentlyContinue'; Invoke-WebRequest -UseBasicParsing -Uri '%s' -OutFile '%s'" % (url, part)])
     for c in cmds:
+        say("  trying %s..." % ("curl" if c[0] == "curl" else "PowerShell (no progress shown; it can take a few minutes)"))
         try:
-            if subprocess.run(c, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1800).returncode == 0 and os.path.getsize(part) > 0:
+            if subprocess.run(c, stdout=subprocess.DEVNULL, stderr=None if c[0] == "curl" else subprocess.DEVNULL, timeout=1800).returncode == 0 and os.path.getsize(part) > 0:
                 return True
         except (OSError, subprocess.SubprocessError):
             pass
@@ -99,6 +100,37 @@ def _fetch_with_system_tool(url, part):
         except OSError:
             pass
     return False
+
+
+def copy_with_bar(r, f, name):
+    """a download's bytes from the response r into f, with a progress bar: done and total size, speed, time left"""
+    import time
+    from setupkit import _fmt_size, _fmt_time
+    try:
+        size = int(r.headers.get("Content-Length") or 0)
+    except (ValueError, AttributeError):
+        size = 0
+    bar = Bar(name)
+    t0, got, shown = time.time(), 0, 0.0
+    while True:
+        b = r.read(1 << 16)
+        if not b:
+            break
+        f.write(b)
+        got += len(b)
+        now = time.time()
+        if now - shown >= 0.25:
+            shown = now
+            speed = got / max(0.001, now - t0)
+            extra = "%s%s, %s/s" % (_fmt_size(got), (" of " + _fmt_size(size)) if size else "", _fmt_size(speed))
+            if size and speed > 0:
+                extra += ", %s left" % _fmt_time((size - got) / speed)
+            bar.update(got / size if size else 0.0, extra=extra)
+    if size and got < size:
+        bar.clear()
+        raise OSError("the download stopped at %s of %s" % (_fmt_size(got), _fmt_size(size)))
+    bar.update(1.0, extra="%s in %s" % (_fmt_size(got), _fmt_time(time.time() - t0)))
+    bar.done()
 
 
 def download(url, dest, sha256=None):
@@ -110,7 +142,7 @@ def download(url, dest, sha256=None):
     part = dest + ".part"
     try:
         with urllib.request.urlopen(url, timeout=60) as r, open(part, "wb") as f:
-            shutil.copyfileobj(r, f)
+            copy_with_bar(r, f, os.path.basename(dest))
     except OSError as e:  # (URLError, timeouts, a full disk, a refused write are all OSErrors)
         say("Python could not download it (%s); trying the system's downloader" % e)
         if not _fetch_with_system_tool(url, part):
@@ -514,7 +546,8 @@ def pipeline(*args):
 # -------------------------------------------------------------------------------------------------------- wizard
 # The guided path for people who just want the game: `python build.py` (or double-click setup.bat / run ./setup.sh).
 # It installs what it can by itself, asks where your copy of the game is, checks it, builds, and says where the result is.
-KNOWN = {"22b9bbcc5a0cefd42a4e83b2dd892c98": "Japan", "aac96862372ee774a14096792fc40c13": "Export"}
+from setupkit import KNOWN, identify, find_other, Bar, run_logged, progress, TERMUX, DATA_WEIGHTS  # noqa: E402,F811  (the versions' main, the chosen copy checked; the progress bar)
+KNOWN_MD5 = {v: k for k, v in KNOWN.items()}
 REQ_MODULES = ["capstone", "unicorn", "PIL", "numpy"]
 
 
@@ -645,7 +678,9 @@ def preflight():
 SKIP_HASH = ("tools/dev/", "tools/test/", "tools/pi/", "tools/setupkit.py", "tools/setup_", "tools/headline/dev/", "tools/headline/README.md", "tools/demangle.cpp",
              "tools/vkprogs/", "tools/vkglsl.py",  # (the Android app's Vulkan shader table: build_apk.py's, none of the data's)
              "tools/vs_server.py",  # (the stand-alone versus server)
-             "tools/perf_summary.py")  # (reads players' perf logs)
+             "tools/cardimport.py",  # (the YACardEmu card import: writes saves, no data)
+             "tools/perf_summary.py",  # (reads players' perf logs)
+             "tools/fonts/", "tools/par.py")  # (the fonts used only where the system has none, Termux's; the process pool, which changes no output)
 
 
 def _generated_in_tools(rel):
@@ -730,6 +765,15 @@ CORE_SAME = (
     "9792fe985d6615f9cb77e71f53b0da8363e2003b347592f6725b019a81beba65",  # 1.2.4: since then Ghost Versus Battle (the ghosts step, extras' pictures and card pages) and the story rivals' cars (extras' names; cardb.py, rivaldb.py, ghostdb.py, gemballa.py, pack_backfire.py: generated sources, which every update makes anew)
     "48f6d1859c877756e36b1db2112d4c8b256bc2aac786022e752624c53eaf7338",  # before time attack's recorded runs: tools/addrs/export.json's three addresses more (the sampler's, for rc_addr.h, which every update makes anew); the data the same
 )
+# The same for a core newer than CORE_NOW (CORE_NOW's entries above stay as they are: changing it would bring back the old builds' upgrades):
+# a build-info.json whose core is one of CORE_SAME_TODAY's keeps its data while the tools' core is CORE_TODAY.
+CORE_TODAY = "87e5884c93bcf57392f0e05768cf45b942c350ff151174c01a0d070a2b7e4391"  # (core_hash() of these tools; tools/test/check_core.py says when it is stale)
+CORE_SAME_TODAY = (
+    "5e3abfd014563455ba1b09495b9ca50eb8088e79429e9d63b1fac22b43ef3d30",  # 1.3.0: since then the faster conversion (steps side by side, the menu's pictures read once, its packing on every core; pipeline.py, menupack.py) and the fonts' fallback (sysdeps.py, infopage.py): every data file the same, compared byte for byte
+)
+# Step fingerprints whose output is the same as today's step's (compared byte for byte): a build made with them does not redo the step
+STEP_SAME = {}  # (1.3.0's car packs differ from today's: today's have the black name plates)
+STEP_SAME.update({"vinyl": ("822675e040a8d1c2900eb692f154a71159f3f9609c91e4bd928c6157aaebde34",)})  # 1.3.0's pack_vinyl.py (likewise)
 UPGRADES = {
     # Every entry's core is today's: tools/stage/pack_cars.py became the car steps' own and the Android shader table (tools/vkprogs, vkglsl.py) left
     # the fingerprint after 1.1.2; nothing else in the core changed since 1.1.0. Since 1.1.2: the brake lamps' winkers by their meshes' names (issue
@@ -759,8 +803,9 @@ def steps_to_redo(info):
     if info.get("tools") == tools_hash():
         return []
     core = core_hash()
-    if (info.get("core") == core or (core == CORE_NOW and info.get("core") in CORE_SAME)) and isinstance(info.get("steps"), dict):
-        return [s for s in STEP_ONLY if info["steps"].get(s) != step_hash(s)]
+    if (info.get("core") == core or (core == CORE_NOW and info.get("core") in CORE_SAME) or
+            (core == CORE_TODAY and info.get("core") in CORE_SAME_TODAY)) and isinstance(info.get("steps"), dict):
+        return [s for s in STEP_ONLY if info["steps"].get(s) != step_hash(s) and info["steps"].get(s) not in STEP_SAME.get(s, ())]
     up = UPGRADES.get(info.get("tools"))
     if up and up[0] == core:
         return list(up[1])
@@ -817,7 +862,7 @@ def _soft_download(url, dest):
     part = dest + ".part"
     try:
         with urllib.request.urlopen(url, timeout=120) as r, open(part, "wb") as f:
-            shutil.copyfileobj(r, f)
+            copy_with_bar(r, f, os.path.basename(dest))
         os.replace(part, dest)
         return True
     except OSError:
@@ -869,50 +914,150 @@ def drop_gemballa(data):
     return pl.drop_gemballa(data)
 
 
-def ask_gemballa(info, given=None):
-    """the Export version's Gemballa cars: the Japan dump to take them from, or None for the standard Export version (issue 79). An earlier
-    build's choice (build-info.json) is offered first; `given` (--gemballa, "none" for none) answers without asking."""
-    if given:
-        if given.lower() == "none":
-            return None
-        why = gemballa.problem(given)
-        if why:
-            die("--gemballa: " + why)
-        return gemballa.find_dump(given)
-    say("\nThe Export version comes without the Gemballa cars (their car data and some of their pictures are not in it), and its story gives")
-    say("their drivers other cars. If you also have your own copy of the Japan version, the setup can put them back from it: the three")
-    say("Gemballa cars in the car select, and the story's Gemballa rivals as the Japan version has them (Shima's 964, Masaki's RSR, Ishida's")
-    say("Avalanche). Everything else stays the Export version, in English. You can change your mind later: running the setup again switches")
-    say("them on or off in a few minutes, and your saves keep any Gemballa car either way.")
-    old = gemballa_of(info)
-    if old and not gemballa.problem(old):
-        say("\nYour build here has them, from the Japan version in:\n    " + old)
-        if yes("Keep them?"):
-            return gemballa.find_dump(old)
-        return None
-    if old:
-        say("\nYour build here has them, from a Japan version that is no longer where it was (%s)." % old)
+def _pick(prompt, skip=None):
+    """a game folder the player chooses (browsed, pasted or dragged in): find_game's folder, "skip" (when skip names what s does), or None to quit"""
     empty = 0
     while True:
-        say("\nTo put them back: press Enter to browse for the Japan version's folder, or paste / drag it into this window and press Enter.")
-        a = ask("To build the standard Export version without them, type s and press Enter (q to quit): ")
+        say("\n" + prompt)
+        say(("Type or paste the folder's path (for example /sdcard/Download/WMMT3DX) and press Enter." if TERMUX else
+             "Press Enter to browse for it, or paste / drag the folder into this window and press Enter.") +
+            ("\n" + skip if skip else "") + "  (q to quit)")
+        a = ask("> ")
         if a.lower() == "q":
-            sys.exit(1)
-        if a.lower() in ("s", "skip", "n", "no"):
             return None
-        folder = a or browse_folder()
-        if not folder:
+        if skip and a.lower() in ("s", "skip", "n", "no"):
+            return "skip"
+        f = a or browse_folder()
+        if not f:
             empty += 1
-            if empty >= 2:  # (nothing chosen twice, or no one at the keyboard: the standard version)
-                say("No folder chosen: the standard Export version, without them.")
+            if skip and empty >= 2:  # (nothing chosen twice, or no one at the keyboard)
+                return "skip"
+            if empty >= 5:
                 return None
             continue
-        folder = game_from(folder) or folder
-        why = gemballa.problem(folder)
+        g = game_from(f)
+        if g:
+            return g
+        say("\nNo `main` file and `data` folder found in: %s" % f)
+
+
+def _check(game):
+    """(md5, version) of a chosen game folder after saying what it is, or None after saying why it will not do"""
+    md5, main_v, data_v, problem = identify(game)
+    say("\nGame folder: " + game)
+    if problem:
+        say("This copy will not work: " + problem)
+        return None
+    if main_v:
+        say("Recognised: the %s version of 3DX+%s." % (main_v, " (Japanese text, with the three Gemballa cars)" if main_v == "Japan" else
+                                                       " (English text, without the three Gemballa cars)"))
+        return md5, main_v
+    say("Its `main` is not one of the versions this project was tested with (its MD5 is %s; the Japan version's is %s, the Export\n"
+        "version's %s: docs/BUILDS.md). A different revision or a damaged copy. It may still work, but expect problems." %
+        (md5, *sorted(KNOWN, key=lambda k: KNOWN[k] != "Japan")))
+    if not yes("Carry on anyway?", False):
+        return None
+    return md5, "Custom"
+
+
+def choose_game(folder=None, gem_arg=None, also=()):
+    """Step 2 of the setup: the copy of the game to build from, and for the Export version the Japan copy its Gemballa cars come from.
+    Either version may be chosen first: the setup says what it found and offers the other (found by itself beside it when it can).
+    `also`: more folders to look for the other version in (the phone's setup: every game folder it found). Returns (game, md5, version,
+    japan_dump or None), or None to stop."""
+    if not folder:  # (one already chosen, from a list or the command line: no need to explain the choice)
+        say("Choose your copy of the game: the folder with a file called `main` and a folder called `data` inside.")
+        say("Either version works: Japan (Japanese text) or Export (English). If you have both, choose either one first and the setup")
+        say("will offer to combine them into the English version with the Gemballa cars.")
+    game = game_from(folder) if folder else None
+    if folder and not game:
+        say("\nNo `main` file and `data` folder found in: %s" % folder)
+    if not game and not folder:
+        for g in last_game()[:1]:
+            say("\nYour last build here used this game folder:\n    " + g)
+            if yes("Use it again?"):
+                game = find_game(g)
+    while True:
+        if not game:
+            game = _pick("Choose your game folder.")
+            if not game:
+                return None
+        ok = _check(game)
+        if ok:
+            break
+        game = None
+    md5, region = ok
+    if region == "Japan":
+        if gem_arg and gem_arg.lower() != "none":
+            die("--gemballa is for the Export version: choose the Export version's folder as the game")
+        if gem_arg:
+            return game, md5, region, None
+        other = find_other(game, "Export", list(also) + last_game())
+        say("\nWith the Export version too, the setup can make the English version with the Gemballa cars added from this one.")
+        if other:
+            say("I found your Export version here:\n    " + other)
+            if yes("Build the English version with the Gemballa cars from the two? (n: the Japan version)"):
+                return _export_with(other, game)
+            return game, md5, region, None
+        say("  1) build the Japan version (Japanese text)")
+        say("  2) choose your Export version too, for the English version with the Gemballa cars")
+        if ask("Which? [1] ", "1").strip() != "2":
+            return game, md5, region, None
+        while True:
+            ex = _pick("Choose your Export version's folder.", "To build the Japan version instead, type s and press Enter.")
+            if not ex:
+                return None
+            if ex == "skip":
+                return game, md5, region, None
+            r = _check(ex)
+            if r and r[1] == "Export":
+                return _export_with(ex, game)
+            if r:
+                say("That is the %s version, not the Export version." % r[1])
+    if region != "Export":
+        return game, md5, region, None
+    # the Export version: the Gemballa cars from a Japan copy (issue 79)
+    if gem_arg:
+        if gem_arg.lower() == "none":
+            return game, md5, region, None
+        why = gemballa.problem(gem_arg)
+        if why:
+            die("--gemballa: " + why)
+        return game, md5, region, gemballa.find_dump(gem_arg)
+    say("\nThe Export version comes without the three Gemballa cars (and its story gives their drivers other cars). With your Japan")
+    say("version too, the setup puts them back: the cars in the car select and the story's Gemballa rivals. Everything else stays English.")
+    old = gemballa_of(read_info(os.path.join(ROOT, "Super3DXPlus-Export")))
+    near = (gemballa.find_dump(old) if old and not gemballa.problem(old) else None) or find_other(game, "Japan", list(also) + last_game())
+    if near:
+        say("%s:\n    %s" % ("Your last build had them, from the Japan version in" if old and near == gemballa.find_dump(old) else
+                              "I found your Japan version here", near))
+        if yes("Add the Gemballa cars from it?"):
+            return game, md5, region, near
+        return game, md5, region, None
+    while True:
+        jp = _pick("To add the Gemballa cars, choose your Japan version's folder.",
+                   "Without a Japan version (or to build without them), type s and press Enter.")
+        if not jp:
+            return None
+        if jp == "skip":
+            say("The Export version, without the Gemballa cars.")
+            return game, md5, region, None
+        why = gemballa.problem(jp)
         if not why:
-            say("The Gemballa cars come from: " + gemballa.find_dump(folder))
-            return gemballa.find_dump(folder)
+            say("The Gemballa cars come from: " + gemballa.find_dump(jp))
+            return game, md5, region, gemballa.find_dump(jp)
         say("\nThat folder will not do: " + why)
+
+
+def _export_with(export, japan):
+    """the English version with the Gemballa cars: the Export copy built, the Japan copy giving the cars"""
+    md5 = KNOWN_MD5["Export"]
+    why = gemballa.problem(japan)
+    if why:
+        say("\nThe Gemballa cars cannot come from the Japan copy: " + why + "\nBuilding the Export version without them.")
+        return export, md5, "Export", None
+    say("\nBuilding the Export version (English) from:\n    %s\nwith the Gemballa cars from the Japan version in:\n    %s" % (export, japan))
+    return export, md5, "Export", gemballa.find_dump(japan)
 
 
 def move_aside(dest):
@@ -970,7 +1115,7 @@ def wizard(folder, opt, jobs, full=False, gem_arg=None):
     say("")
     say("Super3DX+ setup")
     say("This builds the game from YOUR OWN copy of Wangan Midnight Maximum Tune 3DX+. It needs an internet connection for a few small")
-    say("downloads, about 15 GB of free disk space, and takes an hour or more. You can leave it alone while it works.")
+    say("downloads and about 15 GB of free disk space. The build takes 5 to 20 minutes on most PCs; you can leave it alone while it works.")
     free = shutil.disk_usage(ROOT).free / 2**30
     if free < 15:
         say("\nWARNING: only %.0f GB free on this drive; the build needs about 15 GB." % free)
@@ -1018,43 +1163,17 @@ def wizard(folder, opt, jobs, full=False, gem_arg=None):
     say("ffmpeg: " + ff)
 
     # 2 ------------------------------------------------------------------------------------------------------------
-    step(2, total, "find your copy of the game")
-    say("I need the folder that holds your copy of the game: it has a file called `main` and a folder called `data` inside.")
-    game = game_from(folder) if folder else None
-    if not game and not folder:
-        for g in last_game()[:1]:  # (asked once: the same copy of the game as the last build)
-            say("Your last build here used this game folder:\n    " + g)
-            if yes("Use it again?"):
-                game = find_game(g)
-    while not game:
-        if folder:
-            say("\nNo `main` file and `data` folder found in: %s" % folder)
-        say("\nPress Enter to browse for the folder, or paste / drag the folder into this window and press Enter (q to quit).")
-        a = ask("> ")
-        if a.lower() == "q":
-            return 1
-        folder = a or browse_folder()
-        if not folder:
-            continue
-        game = game_from(folder)  # (a ZIP of the game: extracted after asking, issue 62)
-    md5 = hashlib.md5(open(os.path.join(game, "main"), "rb").read()).hexdigest()
-    region = KNOWN.get(md5)
-    say("\nGame folder: " + game)
-    if region:
-        say("Recognised: the %s version of 3DX+." % region)
-    else:
-        say("This `main` is not one of the versions this project was tested with (docs/BUILDS.md lists them).")
-        say("It may still work, but expect problems.")
-        if not yes("Carry on anyway?", False):
-            return 1
-        region = "Custom"
+    step(2, total, "choose your game")
+    picked = choose_game(folder, gem_arg)
+    if not picked:
+        return 1
+    game, md5, region, jp = picked
 
     # 3 ------------------------------------------------------------------------------------------------------------
     import time
     dest = os.path.join(ROOT, "Super3DXPlus-" + region)
     info = read_info(dest)
     exe_name = "super3dx.exe" if target == "windows" else "super3dx"
-    jp = ask_gemballa(info if info and info.get("main_md5") == md5 else None, gem_arg) if region == "Export" else None
     if jp:
         os.environ["SUPER3DX_GEMBALLA"] = jp
     else:
@@ -1070,12 +1189,12 @@ def wizard(folder, opt, jobs, full=False, gem_arg=None):
         if gem_change:
             say("Built %s%s. The Gemballa cars are %s it with a few of its files (%s), made again with the player:" %
                 (built_when + ("put into" if jp else "taken out of", ", ".join(f for s in redo for f in STEP_ONLY[s][1]))))
-            say("about ten minutes, not the hour-long conversion, and your saves are not touched (a Gemballa car in them stays there, unseen, "
+            say("a few minutes, not the full conversion, and your saves are not touched (a Gemballa car in them stays there, unseen, "
                 "until a build with them reads it again).")
         elif redo:
             say("Built %s%s. Most of its converted data is still valid; only a few small files (%s) are made again, with the player:" %
                 (built_when + (", ".join(f for s in redo for f in STEP_ONLY[s][1]),)))
-            say("a few minutes, not the hour-long conversion, and your saves are not touched.")
+            say("a few minutes, not the full conversion, and your saves are not touched.")
         else:
             say("Built %s%s. The converted data is still valid (nothing that makes it has changed), so only the player needs rebuilding:" % built_when)
             say("a few minutes, and your saves and data are not touched.")
@@ -1084,17 +1203,26 @@ def wizard(folder, opt, jobs, full=False, gem_arg=None):
     else:
         if os.path.isdir(dest):
             say("\nFound an earlier build in " + dest)
-            say("It cannot be updated in place (%s), so the data must be converted again (about an hour)." %
+            say("It cannot be updated in place (%s), so the data must be converted again (5 to 20 minutes)." %
                 ("you asked for a full rebuild" if full else "the data tools changed since, or it was built by an older setup"))
             say("Your saves in its `save` folder are kept: they are copied into the new build.")
-        if not yes("\nReady. Start the build now? (about an hour; nothing to click once it starts)"):
+        # the other version's saves, for a first build of this one (Japan to English, the common case): copied in at the end, that build keeping its own
+        other_name = "Super3DXPlus-" + ("Japan" if region == "Export" else "Export")
+        other_save = os.path.join(ROOT, other_name, "save")
+        bring_saves = None
+        if not os.path.isdir(os.path.join(dest, "save")) and os.path.isdir(other_save) and os.listdir(other_save):
+            say("\nYou have a %s build with saves (%s)." % ("Japan" if region == "Export" else "Export", os.path.join(other_name, "save")))
+            if yes("Copy its saves into this %s build? (The %s build keeps its own; your cars, records and settings carry over.)" %
+                   (region, "Japan" if region == "Export" else "Export")):
+                bring_saves = other_save
+        if not yes("\nReady. Start the build now? (5 to 20 minutes; nothing to click once it starts)"):
             return 1
         while os.path.isdir(dest) and not folder_movable(dest):  # (found now, not after the hour: the new build replaces this folder at the end; issue 97)
             say("\nThe earlier build in\n\n    %s\n\nis in use, so the new one could not replace it at the end. "
                 "Close the game, any File Explorer window showing that folder, and any command window opened in it." % dest)
             if not yes("Check again?"):
                 return 1
-    step(3, total, "build the player" if can_update else "convert the data and build the game (about an hour; nothing to click)")
+    step(3, total, "build the player" if can_update else "convert the data and build the game (nothing to click)")
     t0 = time.time()
     log = os.path.join(ROOT, "build", "logs", "setup-%s.txt" % time.strftime("%Y%m%d-%H%M%S"))
     say("(everything below is also saved in %s)\n" % os.path.relpath(log, ROOT))
@@ -1102,7 +1230,7 @@ def wizard(folder, opt, jobs, full=False, gem_arg=None):
     if can_update and redo:
         cmd += ["--steps", ",".join(redo)]
     try:
-        rc = run_logged(cmd, log)
+        rc = run_logged(cmd, log, None if can_update else DATA_WEIGHTS, "building")
     except KeyboardInterrupt:
         say("\nStopped. Nothing is broken: run setup again whenever you like.")
         return 1
@@ -1148,6 +1276,9 @@ def wizard(folder, opt, jobs, full=False, gem_arg=None):
                         "To finish by hand: rename the old folder, then move that `package` folder to\n\n    %s\n\n"
                         "and copy the `save` folder from the old build into it." % (pk, dest))
                     return 1
+        if bring_saves and not os.path.isdir(os.path.join(pk, "save")):
+            shutil.copytree(bring_saves, os.path.join(pk, "save"), ignore=shutil.ignore_patterns("log*.txt", "perf.log"))
+            say("Your saves from the other version were copied in.")
         os.replace(pk, dest)
         write_info(dest, md5, region, game)
         if old:
@@ -1158,7 +1289,12 @@ def wizard(folder, opt, jobs, full=False, gem_arg=None):
     say("To play: open that folder and %s. Your saves are kept in its `save` folder." %
         ("double-click super3dx.exe" if target == "windows" else "double-click Super3DX+.app (or run play.command)" if target == "macos" else "run play.sh"))
     say("To move the game to another PC, copy or zip that whole folder. Do not share it: it contains the game's data.")
-    say("To build the other version (Japan / Export), run this again and choose that game folder.")
+    if region == "Japan":
+        say("This is the Japan version, in Japanese. For English you need an Export copy of the game: run this again and choose it (or this folder,\n"
+            "if the Export copy sits beside it). It is built as a separate Super3DXPlus-Export folder, keeps the Gemballa cars from this one, "
+            "and offers to copy your saves over.")
+    else:
+        say("To build the other version (Japan / Export), run this again and choose that game folder.")
     say("After a new version of Super3DX+ comes out, run this again: it only redoes what changed.")
     if yes("\nStart the game now?"):
         if target == "windows":
@@ -1258,9 +1394,33 @@ def main():
     elif a.cmd in ("data", "all"):
         if not a.arcade:
             die("%s needs the arcade dump folder" % a.cmd)
+        why = identify(a.arcade)[3] if os.path.isfile(os.path.join(a.arcade, "main")) else None
+        if why:  # (a Japan main in an Export folder: broken menus after an hour's conversion)
+            die("this copy of the game will not work: " + why)
+        progress("gen", "start")
         pipeline("gen", a.arcade, "--phys")
-        pipeline("convert", a.arcade, *(["--no-media"] if a.no_media else []))
-    if a.cmd in ("exe", "all"):
+        progress("gen")
+        if a.cmd == "all":  # (the player needs only what gen made: it compiles while the data converts)
+            import threading
+            built = {}
+
+            def compile_player():
+                try:
+                    progress("compile", "start")
+                    built["exe"] = build_exe(a.target, a.cc, a.opt, max(1, a.jobs // 2))
+                    progress("compile")
+                except SystemExit as e:
+                    built["error"] = e
+            th = threading.Thread(target=compile_player)
+            th.start()
+        try:
+            pipeline("convert", a.arcade, *(["--no-media"] if a.no_media else []))
+        finally:
+            if a.cmd == "all":
+                th.join()
+        if a.cmd == "all" and "error" in built:
+            raise built["error"]
+    if a.cmd == "exe":
         build_exe(a.target, a.cc, a.opt, a.jobs)
     if a.cmd in ("package", "all"):
         package(a.target)

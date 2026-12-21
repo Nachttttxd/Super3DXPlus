@@ -58,8 +58,10 @@ CREATE TABLE IF NOT EXISTS crowns (
   area INTEGER PRIMARY KEY,
   card TEXT NOT NULL,
   since INTEGER NOT NULL,
-  defences INTEGER NOT NULL DEFAULT 0
+  defences INTEGER NOT NULL DEFAULT 0,
+  decay INTEGER NOT NULL DEFAULT 0 -- hours the owner added (the admin page's Decay): the crown ghost weakens as if held that much longer
 );
+-- (a database made before decay: ALTER TABLE crowns ADD COLUMN decay INTEGER NOT NULL DEFAULT 0;)
 -- the players a card found by name
 CREATE TABLE IF NOT EXISTS found (
   card TEXT NOT NULL,

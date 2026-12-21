@@ -41,3 +41,35 @@ export async function taBoard(env, url, limit, all) {
     .all();
   return results.map((r) => ({ card: r.card, course: r.course, ...JSON.parse(r.info), maker: r.maker, car: r.car, ms: r.ms, run_len: r.run_len, run_sum: r.run_sum, when: r.at, flagged: r.flagged }));
 }
+
+// The hours a crown counts as held, sent to the game for its crown ghost (the arcade's weakens from 48 h held to 288 h, a little slower each hour;
+// an older game counts from since itself): from crown_decay_days on (the 48 h start moved there; "off": never on its own), plus the hours
+// the owner added (crowns.decay). "off": none at all, the hours added by hand included
+export function crownHours(c, s, now) {
+  if (s.crown_decay_days === "off") return 0;
+  const d = Number(s.crown_decay_days);
+  const held = Math.max(0, Math.floor((now - c.since) / 3600));
+  const auto = s.crown_decay_days !== "off" && Number.isFinite(d) && d >= 0 && held > d * 24 ? held - d * 24 + 48 : 0;
+  return Math.min(100000, auto + (c.decay || 0));
+}
+
+// A game before 1.3.1 (versus protocol under 182) has no "hours": it counts the hours from since itself. It is sent the time that gives the
+// server's count instead (later than the real one, never earlier), so decay off, or a later start, holds for it too (its plate's date moves with it)
+export const HOURS_BUILD = 182;
+export function crownSince(c, hours, now, build) {
+  return build >= HOURS_BUILD ? c.since : Math.max(c.since, now - hours * 3600);
+}
+
+// crowns.decay on a database made before it (the Worker has no migrations of its own): added once, the first time a Worker instance needs it
+let decayCol = false;
+export async function crownDecayColumn(env) {
+  if (decayCol) return;
+  try {
+    await env.DB.prepare("SELECT decay FROM crowns LIMIT 1").all();
+  } catch (e) {
+    try {
+      await env.DB.prepare("ALTER TABLE crowns ADD COLUMN decay INTEGER NOT NULL DEFAULT 0").run();
+    } catch (e2) {} // (another instance added it at the same moment)
+  }
+  decayCol = true;
+}

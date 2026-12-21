@@ -1,161 +1,55 @@
 # Super3DX+
 
-This is an accessibility-focused native port of *Wangan Midnight Maximum Tune 3DX+* with extensive controller support, native wheel support, and a new console-style frontend. It is based on the static recompilation work of [Re3DX+](https://github.com/Allannn-sudo). The player was rebuilt on SDL2 alongside the original Android player. It supports both the Japan and Export (English) versions of the game, and runs on:
+Play *Wangan Midnight Maximum Tune 3DX+* natively on PC, Android, macOS and Raspberry Pi, with controllers, wheels and online versus.
+You build it yourself from your own copy of the game (Japan or Export) in one step.
 
-- PC (Windows / Linux)
-- Android
-- MacOS
-- Raspberry Pi
+[Discord](https://discord.com/invite/khk4RWWpEj) · [Showcase video](https://www.youtube.com/watch?v=WwAjkctDoF4) · [Changelog](CHANGELOG.md)
 
-The goal of this project is to allow you to play the game natively, and access its features like car saving/loading without needing to run several additional programs and compatibility layers to do so.
+## Install
 
-Join the Discord community here:
-https://discord.com/invite/khk4RWWpEj
+| You have | Do this |
+|---|---|
+| Windows PC | At the top of this page, click the green **Code** button, then **Download ZIP**, unzip the folder somewhere, and double-click **`setup.bat`** |
+| Android device, no PC | Download Termux and run one command: [Android setup guide](docs/ANDROID_ON_DEVICE.md) |
+| Android device and a PC | Run the PC setup, then `setup-android.bat` |
+| Linux or a Mac | Run `./setup.sh` in the project folder |
+| Raspberry Pi | Run the PC setup, then `setup-pi.bat` ([Pi guide](docs/PI.md)) |
 
-Showcase videos: 
+The setup asks for your game folder (the one with `main` and `data` inside), works out which version it is, and builds the game, with a progress
+bar. A first build takes 5 to 20 minutes on a PC. Full guide, updating and fixes: [Setting up](docs/SETUP.md).
 
-https://www.youtube.com/watch?v=WwAjkctDoF4 (Solo play)
+## Questions
 
-https://www.youtube.com/watch?v=_sUFo9nlgWI (Online VS)
+**Where do I download the game?** You don't. This project contains none of the actual game data. You need your own legally obtained copy of 3DX+ (Japan or
+Export). Any ready-made APK or EXE you find is an unauthorised copy and not from this project.
 
-## Copyright disclaimer
+**I have both versions.** Choose either one first. The setup offers the other, and builds the English version with the three Gemballa cars put back.
 
-This repository does **NOT** contain any copyrighted content from the original game or from Bandai Namco Entertainment, Inc. or its affiliates, and nothing generated from it. It contains only free, open-source (MIT) tools for building the conversion from **your own legally obtained game data**. See [Quick start](#quick-start).
+**I built the Japan version. Can I switch to English?** Yes, but you need an Export copy of the game too: the English text and menus come from
+its files. Run the setup again with it; it offers to copy your saves over.
 
-*Wangan Midnight Maximum Tune* is a trademark of Bandai Namco Entertainment, Inc. This is an UNOFFICIAL, strictly NON-COMMERCIAL fan project and is not affiliated with them in any way, shape or form, written or implied.
+**Does my wheel work?** Most do. Logitech (RS50, G29, G920, DFGT), Thrustmaster T300RS, Fanatec ClubSport DD+ and Moza R5 / R12 are known to work,
+with force feedback. [Controls](docs/INPUT.md)
 
-**Where can I get the APK / EXE?** 
+**How do I play online?** VERSUS BATTLE has LAN, DIRECT CONNECT (a room code) and SERVER BROWSER. The online services are off until you turn them
+on. With them on, no port forwarding is needed, and ghost battles and time attack rankings go online too. [Versus](docs/VERSUS.md) ·
+[Ghost battles](docs/GHOST.md)
 
-You can't. Any pre-built binaries you see online are unauthorized distributions of copyrighted content, and are not affiliated with this project or its developers. Running unsigned executables from strangers is a bad idea anyway. 
+**How do I update?** Just run the setup again. Most updates take a few minutes and never touch your saves.
 
-## Quick start
+**Something broke.** Open an [issue](https://github.com/smolderyguest/Super3DXPlus/issues) and attach the log: `log.txt` in the game's save folder
+(after a crash, `log-prev.txt`), or the setup's in `build/logs/`.
 
-**You need your own (LEGALLY OBTAINED) copy of the game:** 
+## Legal Disclosure
 
-*Wangan Midnight Maximum Tune 3DX+ (Export)*, or
+No content from the game is in this repository, and nothing generated from it: only MIT-licensed tools that convert your own copy.
+*Wangan Midnight Maximum Tune* is a trademark of Bandai Namco Entertainment Inc. This is an unofficial, non-commercial fan project, not affiliated
+with them.
 
-*Wangan Midnight Maximum Tune 3DX+ (JPN)*
+## Credits
 
-These should have a folder with a file called `main` and a folder called `data` inside (from the Japan or Export version of 3DX+; `docs/BUILDS.md` lists the versions known to work). Nothing from the game is included or downloaded. You also need about 15 GB of free disk space, an internet connection for the first run, and an hour or more of waiting.
-
-**Windows**
-
-1. On this page, click the green **Code** button, then **Download ZIP**, and unzip it somewhere (not inside a protected folder like Program Files).
-2. Double-click **`setup.bat`**.
-3. Follow the prompts. It installs what it needs (it will offer to install Python and ffmpeg if you don't have them), asks you to pick your game folder, and builds everything.
-4. When it says it's done, it tells you which folder your game is in. Open it and double-click **`super3dx.exe`**.
-
-**Linux / macOS**
-
-Download the code, open a terminal in its folder and run `./setup.sh`. It installs the Python packages by itself, and tells you the one `apt install` command to run if a compiler or SDL2 is missing (on macOS: `brew install sdl2 ffmpeg`).
-
-**Raspberry Pi and Android** (after the setup above)
-
-Run **`setup-pi.bat`** / `./setup-pi.sh` to build and install the game on a Raspberry Pi over your network, or **`setup-android.bat`** / `./setup-android.sh` to build one self-contained Android app (and install it on a phone connected by USB). They download what they need and ask before anything big. No PC at all? `docs/ANDROID_ON_DEVICE.md` builds everything on the Android device itself, in Termux.
-
-The Android app's icon is a plain placeholder. For your own, put a picture named `android-icon.png` (or `.jpg` / `.webp`) next to `setup-android.bat` before running it; a square one is best, as anything else is cropped to a square from its middle. (By hand: `build_apk.py --icon <picture>`.)
-
-**Updating to a new version** (no full rebuild needed)
-
-1. Run **`setup.bat`** (or `./setup.sh`). It first checks GitHub and, if there is a newer version, offers to install it: with `git pull` in a git checkout, or by downloading the latest files and replacing the ones that differ (the old copies are kept in `build/update-backup/`; unzipping a new ZIP over the old folder works too). `setup.bat update` does only that check. Your finished game folders (`Super3DXPlus-Export`, `Super3DXPlus-JP`), your saves and the tools the setup downloaded (`.super3dx`) are never touched.
-2. The same run then carries on and rebuilds. It remembers the game folder of your last build (it asks once whether to use it again), recognises your earlier build and tells you what it will do:
-   - **Most updates (game code, menus, fixes):** it only rebuilds the game program, in a few minutes. Your converted data and saves are not touched.
-   - **When the data converters changed** (the changelog says so): it converts the data again (about an hour) and copies your saves into the new build.
-3. For the Raspberry Pi or Android, run `setup-pi` / `setup-android` again afterwards. The Pi script only re-sends data that changed; the Android script rebuilds the app in a few minutes, and installing it over the old one keeps your saves (as long as you keep the signing key in `.super3dx/android/debug.keystore`).
-
-Add `--full` to the setup (`python build.py wizard --full`) to force a complete rebuild if you ever want one.
-
-**If something goes wrong:** the setup stops with a plain-language explanation of what probably happened and what to do, and saves a full log in `build/logs/` (named `setup-<date>.txt`). If you are stuck, open an issue and attach that file. `docs/BUILDING.md` has a list of common problems and their fixes.
-
-**Prefer to do it by hand, or build for something else?** `docs/BUILDING.md` has the complete manual steps for Windows and Linux (no installer), the individual build commands, and the Raspberry Pi and Android builds (also `docs/PI.md`). Controls and remapping are in `docs/INPUT.md`. To build both the Japan and Export versions, run the setup again and pick the other game folder.
-
-**Are you wild man who wants to build the entire thing on your android phone without a PC?**
-
-See `docs/ANDROID_ON_DEVICE.md`
-It is substantially harder than building it on a PC, but it is possible.
-
-## Layout
-
-```
-build.py        build driver (Windows, Linux, macOS)
-src/            the game (platform-neutral C)
-platform/       per-target code: sdl2/ (PC, Pi), macos/ (GLES2 over desktop OpenGL), android/, pi/
-tools/          data pipeline (Python): converters, generators, packers, per-build address tables
-test/           desktop tests in C
-third_party/    stb, zlib, Khronos GLES2 headers (each with its own notice)
-docs/           building, testing, Pi, versus, input, builds, architecture
-```
-
-## NOTE - Wheel / FFB support
-
-Basic FFB/wheel support is currently implemented, and has been tested to be working fairly well.
-If you run into any trouble with wheel support, please open a new issue.
-
-Known working wheels:
-- Logitech ( RS50, G29, G920, DFGT )
-- Thrustmaster ( T300RS )
-- Fanatec ( ClubSport DD+ )
-- Moza ( R5, R12 )
-
-Currently unknown if these wheels work with it:
-- Simagic
-- Cammus
-- Simucube
-- VRS / OSW type direct-drive
-
-## What makes this "native"?
-
-This is not an emulator wrapper. The arcade's car physics are statically recompiled from the game's own executable, and everything else (rendering, menus, sound, netcode) is a ground-up reconstruction. The game code runs on bare metal and "just works" without emulator setup, and most of the work goes into quality-of-life improvements for all sorts of control schemes.
-
-## What's different from Re3DX+
-
-Re3DX+ was touch-only, Japan-only, and basic in functionality. Super3DX+ adds:
-
-- Controller support, with vibration and input filtering
-- Support for both Export and Japan versions
-- Menus and flow reworked for a non-arcade setting, as authentic as possible
-- A rebuilt car save/load system, like a modern Banapass-style garage
-- The original race UI restored, with touch controls optional
-- Ghost Versus Battle, with the arcade's own starter ghosts, crowns, Maxi Coins and dress-up parts to earn (`docs/GHOST.md`)
-- Restored features: 10 Outrun music, story-mode visual upgrades (roll cages, exhaust, Gatchan's Celsior parts), body color customization, and more
-- Many bug fixes, such as broken texture conversions and missing tuning parts
-
-This only scratches the surface; see `CHANGELOG.md`.
-
-## Why the Pi?
-
-The Raspberry Pi build turns a Pi into an appliance that boots straight into the game over composite video: "what if WMMT3 had a home-console port?" Flash the card, put it in the Pi, play (`docs/PI.md`).
-
-See: https://www.youtube.com/watch?v=vMuYHEGcGEk
-
-- **Pi 5:** solder a composite video jack onto the J7 pads for composite video, and use a USB sound card for analog audio.
-- **Pi 4 and below:** use a TRRS-to-composite (camcorder style) cable in the headphone jack.
-- **HDMI:** install with `tools/pi/install.sh --hdmi`. Untested on real hardware.
-
-Only tested on a Raspberry Pi 5 (8 GB). Other models should work with simple config tweaks, but I don't have the hardware to test.
-
-## Status
-
-**Known bugs:**
-- Bumper/roof camera does not work with unlocked framerates. This is due to massive instability and game breaking bugs it was causing, so this will present at the original 60hz update rate for now. In the future it is going to require rebuilding from the ground up in order to get it working in a stable way.
-- Menu slider animations are buggy.
-- Sometimes, VS battles will hang at the start of a race indefinitely. This issue is hard to reproduce, but if you encounter it, please close the game and upload the log.txt from both machines to the issues page.
-
-**Oversights:**
-- The Japan build has been tested much less than the Export build, because I can't read Japanese. Please submit an issue if you encounter any issues with the text, with as much information as possible.
-- macOS has only been tested on Apple silicon (an M2 MacBook Air, macOS 13); an Intel Mac should build it but is untested. The `.app` is unsigned and links the SDL2 the Mac was built with, so it is for the Mac that built it (right-click > Open the first time if it is blocked).
-- Story mode has not been played all the way through yet, so it is unknown if any bugs come up in certain story mode missions.
-
-**Maybe later (NOT planned atm. Just possibly could be added down the line):**
-- Rollback netcode for Online VS
-- Easier EXE installer / updater
-- Online leaderboards and ghost battles, with community-hosted servers. Ghost Versus Battle is offline for now.
-
-
-## Licence and credits
-
-MIT (`LICENSE`), keeping Re3DX+'s copyright. Game content is not covered and not included. See `NOTICE.md`.
-
-- **Super3DX+**: developed by [smolderyguest](https://github.com/smolderyguest).
-- **Re3DX+** by [Allannn-sudo](https://github.com/Allannn-sudo): the original conversion effort, including the static recompilation of the physics and the first rewrite of rendering, menus, HUD, sound and data converters (MIT).
-- **libretro / Lakka-LibreELEC**: reference for the Pi's composite output and filtering method.
+By [smolderyguest](https://github.com/smolderyguest),
+building on [Re3DX+](https://github.com/Allannn-sudo) by Allannn-sudo.
+Raspberry Pi composite output: [libretro/Lakka-LibreELEC](https://github.com/libretro/Lakka-LibreELEC).
+MIT licence: `LICENSE`, `NOTICE.md`. For developers: [Architecture](docs/ARCHITECTURE.md) · [Building by hand](docs/BUILDING.md) ·
+[Testing](docs/TESTING.md)

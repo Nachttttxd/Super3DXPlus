@@ -23,6 +23,15 @@ static inline void net_fd_close(net_fd fd) { closesocket(fd); }
 static inline void net_fd_nonblock(net_fd fd) {
   u_long on = 1;
   ioctlsocket(fd, FIONBIO, &on);
+  /* and no "connection reset" from a UDP socket: Windows turns the ICMP answer to a packet sent to a closed port (a player whose game has gone,
+   * still sent to until it times out) into an error on the next receive, which ended each frame's reading after one packet: every machine's
+   * packets queued up behind it, seconds late, until the player was dropped */
+#ifndef SIO_UDP_CONNRESET
+#define SIO_UDP_CONNRESET _WSAIOW(IOC_VENDOR, 12)
+#endif
+  BOOL off = FALSE;
+  DWORD got = 0;
+  WSAIoctl(fd, SIO_UDP_CONNRESET, &off, sizeof off, NULL, 0, &got, NULL, NULL);
 }
 /* a UDP port taken by no other socket (Winsock's SO_REUSEADDR would let a second one share it, and the packets go to either) */
 static inline void net_fd_exclusive(net_fd fd) {

@@ -108,6 +108,9 @@ void app_paste(const char *text);
 void app_clipboard_row(int on);
 /* a right click (1024 x 768): 1 taken (a paste on the join screen's field), 0 the menus' back */
 int app_right_click(float x, float y);
+/* the right button's press, drag and let go (TOUCH_*), and the mouse wheel's notches (up +): the car viewer's (EXTRAS) */
+void app_mouse_right(int phase, float x, float y);
+void app_mouse_wheel(float v);
 /* the save folder (the log's) */
 const char *app_save_folder(void);
 /* the save data screen's exports folder (net_act 7 opens it) */

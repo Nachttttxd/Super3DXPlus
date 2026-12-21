@@ -80,6 +80,15 @@ enum { WPK_GROUND, WPK_SHORT, WPK_LONG, WPK_GROUPS };
 #define WPK_EMBLEM 0x132u
 #define WPK_GLASS 0x134u
 #define WPK_LAMPV 0x137u
+/* its black name plate (car.lua's NumberPlateIGB, the car's name on the bumpers): shown with render_params.plate, as constructBody does for
+ * the cars of its mode 2 (the new card's car and colour selects, name entry, mission select, your target, time attack's official car) */
+#define WPK_PLATE 0x180u
+/* a car's tyre and wheel per corner with the wheel's detailed model (WPK_WHEEL_MID + corner: the menus') and its race model
+ * (WPK_WHEEL_LOW + corner: render_params.race_wheels), as clCarModelData::constructTire picks by the construct param's mode; a
+ * dress-up wheel's pack has its two models the same way (+ 0 left, + 1 right). A pack from before them has its tyres and wheels in
+ * WPK_WHEEL alone (issue 145; tools/stage/pack_cars.py) */
+#define WPK_WHEEL_MID 0x184u
+#define WPK_WHEEL_LOW 0x188u
 /* a car's shadow volume (pack.py --shadow): drawn by render_shadows alone */
 #define WPK_SHADOW 0xffffu
 /* a map's flare models (its lua's FlareModel: Tokyo's neon signs and their glows; pack.py --flare): drawn with the long range buildings, and again
@@ -173,6 +182,7 @@ typedef struct {
   int n_objects;
   int flare_only; /* only the WPK_FLARE chunks (render_flare) */
   int lamps_on; /* the cars' WPK_LAMP_ON chunks instead of their WPK_LAMP_OFF ones: a race's cars */
+  int plate;    /* the car's WPK_PLATE chunks (its name plate) */
   int no_gloss; /* the maps' gloss batches without their reflection (plain base * colour) */
   int braking;  /* the car's WPK_BRAKE_STOP chunks instead of its WPK_BRAKE_RUN ones */
   /* the car's dress-up parts, as clCarConstructParam keeps them: the aero mirror (0 stock,
@@ -213,6 +223,8 @@ typedef struct {
   /* the car wears a dress-up wheel (wpk_draw_wheels): its WPK_CTIRE tyres, not its own
    * WPK_WHEEL tyres and wheels; wheel_side, a wheel pack's WPK_WHEEL + side - 1 alone (0 all) */
   int wheel_custom, wheel_side;
+  /* the race's wheel models (WPK_WHEEL_LOW), not the menus' (WPK_WHEEL_MID): the race's cars, clCarConstructParam mode 0 and 3 */
+  int race_wheels;
   /* how much of the screen (render_screen_env) the cars' reflections take, 0 none: the
    * car it was drawn for alone */
   float over;

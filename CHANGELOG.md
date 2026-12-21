@@ -1,11 +1,92 @@
 # Changelog
 
-What Super3DX+ adds or changes compared with [Re3DX+](NOTICE.md). Longer explanations are in `docs/`.
+## 1.3.1
 
-## Unreleased
+**Versus: protocol 182** (smaller race packets, the race data check, host hand-off): it does not race 1.3.0.
 
+- **New: EXTRAS on the main menu** (beside PLAY, SETTINGS and EXIT): a place for tools and modes that fit nowhere else. Its first is the
+  **CAR VIEWER**: pick one of your garage cars, or any of the game's from the new car tile, and look at it on its own. The camera orbits the car
+  by itself until you take over (RESET CAMERA starts it again); turn it, under the car too, with the stick, the arrows or a mouse drag, move the car about the screen (CAMERA: MOVE, or a right-button drag), and zoom
+  with the wheel, the right stick or the shoulder buttons. Its settings (OK) change the background (the menu's, black, white, green or blue),
+  the field of view, the distance, the auto orbit and the lighting. VIEW or H hides everything; BACK, Esc or a tap brings it back. Looking at a
+  car changes nothing in your save.
+- **Trim colours show their own name (issue 149).** Picking the colour that makes a car another trim (the RX-7 Type R Bathurst R, the Evos' RS,
+  the R34 V-spec II Nür, the Impreza spec C and type RA) now changes the logos on the colour select, and the name plate in versus and ghost
+  battles, as the arcade does.
+- **Gemballa logos (issue 146):** the Export build with the Gemballa cars finds their logos even when the Japan copy is missing one of them.
+- **Setup: from the Japan version to English.** Building the Export version next to a Japan build offers to copy its saves across, and the
+  Japan build's last screen says how to get English (an Export copy of the game is needed).
+- **Versus: the game goes on when the host leaves.** STOP HOSTING with other players in the lobby hands the game to the player who joined
+  first: their game opens a new lobby with the same settings and password, and everyone else moves to it on their own. If that player does not
+  answer in 10 seconds, the next one is asked.
+- **Versus: a menu on each player** (the host's "..." on their row) with MAKE HOST and KICK. MAKE HOST hands the game to that player (say, the
+  one with the best connection) and you stay in it as a player.
+- **Versus: live ping in the lobby.** Each player's round trip to the host shows on their row, green, yellow or red. It travels in the game's own
+  packets, so it adds no server requests.
+- **Versus: type your own lobby password.** GAME SETTINGS > PASSWORD opens a keyboard: type one and press SET, or press RANDOM for a made-up
+  one as before.
+- **Versus: broken rival packets are ignored.** A packet with a position that is not a number, or that moves a car more than 4 metres in one
+  frame, is dropped and logged instead of throwing the car across the map.
+- **Ghost battle: crowns weaken the longer they are held.** As in the arcade, a crown ghost held a long time gets easier to beat. Online, the
+  server owner decides when the clock starts, or turns it off (off for now).
+- **Time attack: your online place after a new best**, during the race: "NEW BEST: 12TH OF 80 ONLINE, 3RD OF 9 IN THIS CAR".
+- **Online: delete your own runs.** NETWORK OPTIONS > ONLINE SERVICES SETTINGS > DELETE MY ONLINE RUNS removes the card's ghosts, crowns and
+  time attack times from the server (press twice). Only the card you are using; your saves stay.
+- **Bring your arcade card over.** `card-import.bat` / `./card-import.sh` reads YACardEmu's 3DX+ card files, shows what is on them, and makes a
+  new save with the car or adds it to one of yours: the car, colour and name, class and title, story progress and wins in a row, the story tune,
+  dress-up level and parts worn (aero, wheels, bonnet, wing, mirror, neon, sticker), special colours, Maxi Coins and ghost battles won, versus
+  stars, the 10 out run medals, mileage and the time attack bests. It tells you when the garage is full, and backs up what it changes.
+- **Race wheels as the arcade has them (issue 145).** The arcade's cars wear a lighter model of their wheels in races and the detailed
+  one in the menus; a dress-up wheel also has its own tyres. Every car wore the detailed wheels everywhere here. Now they are as the
+  arcade has them, and GRAPHICS > RACE WHEELS > DETAILED keeps the detailed ones in races. The car packs change: the update repacks
+  the cars (a few minutes), not the whole data.
+- **No more flickering shadows under Fukuoka's bridges (issue 143).** The painted shadows on the maps now always stay in front of the surface they darken.
+- **Says why the online server can't be reached (issue 147).** The lobby and joins say whether the name wasn't found, the connection was blocked,
+  it timed out or the secure connection failed, and the log keeps the details.
+- **Long option pages scroll.** A page with more rows than fit shows 8 at full size and moves with the selection; a scroll bar on the right
+  and bobbing double arrows above and below say there is more.
+- **No stray countdown tick at a story cutscene's start (issue 144).** The last seconds' tick sounded once as a story race's cutscene began
+  (its clock not set yet reads 0). It now sounds only as the clock counts down a second.
+- **No network, no online rows.** Without a network connection, the online services rows are hidden and the online modes work as off. They
+  come back within a few seconds of the network returning.
+
+- **Versus: a player leaving before a route split no longer crashes the others (issues 139, 140).** The arcade waits at a split until every machine
+  has voted on the way to go, and a machine that had left kept its last "not voted yet" for ever: the others never decided and drove off the end
+  of the road. A player who has left (or who has sent nothing for half a second while the others wait at the line) now counts as voted. Leaving
+  the game also says goodbye three times instead of once, so one lost packet no longer leaves your car on the others' roads for 5 seconds.
+- **Versus: no lag spike when a player's game vanishes.** On a Windows host, a player whose game had closed without saying goodbye made the host
+  read only one packet a frame until that player timed out (the round trip climbed to a second and more). Windows' "connection reset" on game
+  sockets is now off.
+- **Versus: a quarter of the traffic.** Race packets are compressed (about 150 bytes instead of 650), so a three-player host uploads about
+  0.3 Mbit/s instead of 1.2. This is aimed at the ping spikes on slow uploads.
+- **Versus: modded race data is held at the lobby.** Each player's profile carries a fingerprint of the race data (the car and course tables).
+  A player with different data shows DIFFERENT GAME DATA and the race can't start, like VERSION MISMATCH. The Export and Japan versions race
+  each other as before.
+- **Ghost battle: the first-win title only on the first win.** It came again with every win, because the card's ghost battle wins never reached
+  the title check.
+- **Setup about 10 times faster** (40 minutes to under 4 on a Ryzen 5800X3D): the conversion runs its steps side by side, the heavy ones in
+  several processes, and the menu pictures are no longer decoded over and over. The output is the same, byte for byte (the music's Ogg
+  streams differ only in their random serial numbers).
+- **Setup progress bars:** one for the whole build with the time left, and one for each download.
+- **Setup: pick either version first.** Choose the Japan or the Export folder: the setup recognises it, looks beside it for the other version,
+  and offers to combine them into the English version with the Gemballa cars. A `main` of one version copied into a dump of the other is refused
+  with a plain message (it built, but every menu screen drew over the others), and an unknown `main` shows its MD5.
+- **Android without a PC: one command in Termux** (`docs/ANDROID_ON_DEVICE.md`). It installs only Python, clang and ffmpeg, finds the game on
+  the device's storage, and builds and signs the app without Java, the Android SDK or shader tools: the few prebuilt pieces (the app's Java code,
+  its resources and the Vulkan shaders, all made from this project's own sources) are in `platform/android/prebuilt/`, and
+  `platform/android/apkpack.py` aligns and signs in Python. A CJK font subset (Noto Sans CJK, SIL OFL) is bundled for the setup's info page.
+  The conversion keeps under Android's limit of 32 processes per app.
+- **Termux: a half-updated Termux no longer stops the app step.** A package update cut off part way (the connection dropped) left the signing
+  library looking for a newer OpenSSL ("libssl.so.4 not found"). The script now brings Termux up to date before installing, tries again when a
+  download fails, and reinstalls those packages if they still don't load. The two prebuilt resource files were also missing from the code
+  (a `*.apk` ignore rule left them out), so Termux fell back to the Android SDK when it had one; they are now `.ap_` files and included.
+- **Black name plates on the menu cars**, as the arcade shows them on the new card's car and colour selects (each car's NumberPlateIGB).
+  The car packs are rebuilt once on updating (a minute or two on a PC).
+- **Linux and macOS write `log.txt`** in the save folder (with `log-prev.txt`), as Windows does, and OPEN LOG FOLDER works there too.
+- Fixed a stack overrun in versus races: the profile sent every frame of a race was written into a buffer three bytes too short.
 - **Android: smoother night races on slower phones (issues 133, 135).** When a race can't hold 60 fps, the game now also turns NEON GLOW off for a while. On Mali GPUs, and with DYNAMIC RESOLUTION off, the resolution stays as it is and the game turns effects off one at a time instead (ambient occlusion, NEON GLOW, bloom, reflections), then back on once the frame rate recovers. Before, nothing was lowered there.
 - `tools/perf_summary.py` sums up a perf.log and log.txt for reading an issue's logs.
+- Setup no longer stops with "Access is denied" when the game sits one folder below a drive's root (it looked through every folder on the drive, Windows' own included).
 
 ## 1.3.0
 

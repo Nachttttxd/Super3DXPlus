@@ -132,8 +132,9 @@ def main():
     root, out_dir = sys.argv[1], sys.argv[2]
     want = sys.argv[3:] or [p for p in car_packs() if os.path.exists(f"{root}/data/car/{p}/car.lua")]
     os.makedirs(out_dir, exist_ok=True)
-    for folder in want:
-        pack_car(root, folder, os.path.join(out_dir, folder + ".vpk"))
+    sys.path.insert(0, os.path.join(HERE, ".."))
+    import par  # (the cars side by side: tools/par.py)
+    par.run(pack_car, [(root, folder, os.path.join(out_dir, folder + ".vpk")) for folder in want])
 
 
 if __name__ == "__main__":

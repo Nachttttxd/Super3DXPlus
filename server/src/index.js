@@ -6,9 +6,9 @@
 // A run is never trusted: its size, its time and its checksum are checked before it is kept (docs/GHOST.md).
 
 import { admin } from "./admin.js";
-import { AREAS, Answer, fail, ghostRow, json, sha256hex, COURSES, taBoard, taKey } from "./common.js";
+import { AREAS, Answer, crownDecayColumn, crownHours, crownSince, fail, ghostRow, json, sha256hex, COURSES, taBoard, taKey } from "./common.js";
 import { nameText, rude } from "./names.js";
-import { punchClose, punchHost, punchJoin, punchPoll, gateNow, pace, relayGet, serviceOf, serviceOn, watch } from "./relay.js";
+import { punchClose, punchHost, punchJoin, punchPoll, gateNow, liveSettings, pace, relayGet, serviceOf, serviceOn, watch } from "./relay.js";
 
 const UPDATE_URL = "https://github.com/smolderyguest/Super3DXPlus/releases/latest";
 
@@ -60,10 +60,11 @@ async function route(req, env, ctx) {
   const card = await auth(req, env);
   if (p === "/api/hello" && req.method === "POST") return hello(req, env, card);
   if (p === "/api/ghost" && req.method === "POST") return ghostPut(req, env, card);
+  if (p === "/api/mine/delete" && req.method === "POST") return mineDelete(env, card);
   if (p === "/api/ghosts" && req.method === "GET") return ghostList(url, env, card);
   if (p === "/api/run" && req.method === "GET") return runGet(url, env);
   if (p === "/api/race" && req.method === "POST") return race(req, env, card);
-  if (p === "/api/top" && req.method === "GET") return top(env);
+  if (p === "/api/top" && req.method === "GET") return top(env, build);
   if (p === "/api/history" && req.method === "GET") return history(env, card);
   if (p === "/api/rematch" && req.method === "GET") return rematch(env, card);
   if (p === "/api/challenge" && req.method === "GET") return challenge(env, card);
@@ -88,7 +89,7 @@ async function route(req, env, ctx) {
 // ---- the address's rate: a new card costs nothing, so the card's own limit alone does not hold anyone back. Cloudflare's rate limiting
 // (wrangler.toml), counted in memory per address and never written anywhere: every call, and the calls that write (a ghost, a race, a time,
 // a card, a lobby) tighter ----
-const WRITES = new Set(["/api/hello", "/api/ghost", "/api/race", "/api/ta", "/api/lobby", "/api/punch/host", "/api/punch/join", "/api/relay"]);
+const WRITES = new Set(["/api/hello", "/api/ghost", "/api/race", "/api/ta", "/api/lobby", "/api/punch/host", "/api/punch/join", "/api/relay", "/api/mine/delete"]);
 async function ipLimit(req, env, p) {
   const ip = req.headers.get("cf-connecting-ip");
   if (!ip || env.ALLOW_LAN === "1") return; // (wrangler dev's local tests: .dev.vars, never set on a real server)
@@ -276,6 +277,24 @@ const GHOST_FIELDS = {
   power: [0, 255], handling: [0, 255], dress: [0, 255], wins: [0, 1e9], odo: [0, 1e9], cool_wild: [0, 255], smooth_rough: [0, 255],
 };
 
+// POST /api/mine/delete: the player deletes the card's own online runs (its ghosts, its time attack times, the crowns those ghosts held, its
+// challenges). Only the card the token proves: no other card's id is taken.
+async function mineDelete(env, card) {
+  if (!card.known) return json({ ok: true, runs: 0, ta: 0 });
+  const id = card.id;
+  const { results } = await env.DB.prepare("SELECT area FROM ghosts WHERE card = ?1").bind(id).all();
+  for (const r of results) await env.RUNS.delete(`runs/${id}/${r.area}`);
+  const ta = (await env.DB.prepare("SELECT course, maker, car FROM ta WHERE card = ?1").bind(id).all()).results;
+  for (const r of ta) await env.RUNS.delete(taKey(id, r.course, r.maker, r.car));
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM ghosts WHERE card = ?1").bind(id),
+    env.DB.prepare("DELETE FROM crowns WHERE card = ?1").bind(id),
+    env.DB.prepare("DELETE FROM challenges WHERE card = ?1 OR rival = ?1").bind(id),
+    env.DB.prepare("DELETE FROM ta WHERE card = ?1").bind(id),
+  ]);
+  return json({ ok: true, runs: results.length, ta: ta.length });
+}
+
 // POST /api/ghost: the card's ghost for an area, from a race it ran just now. The body: the ghost as JSON, a 0 byte, the run (zlib).
 async function ghostPut(req, env, card) {
   if (!card.known) fail(403, "say hello first");
@@ -394,6 +413,7 @@ async function race(req, env, card) {
   if (samples < want * 0.9 - 20 || samples > want * 1.1 + 100) fail(400, "run does not match its time");
   const info = await takeGhost(env, card, g, now, area);
   const level = ghostLevel(info.power + info.handling);
+  await crownDecayColumn(env);
 
   // the card's ghost in the area: this run (the latest is kept, won or lost)
   await env.RUNS.put(`runs/${card.id}/${area}`, z);
@@ -430,7 +450,7 @@ async function race(req, env, card) {
     crownAt = st.length;
     st.push(
       c
-        ? env.DB.prepare("UPDATE crowns SET card = ?2, since = ?3, defences = 0 WHERE area = ?1 AND card = ?4").bind(area, card.id, now, opp)
+        ? env.DB.prepare("UPDATE crowns SET card = ?2, since = ?3, defences = 0, decay = 0 WHERE area = ?1 AND card = ?4").bind(area, card.id, now, opp)
         : env.DB.prepare("INSERT INTO crowns (area, card, since, defences) VALUES (?1, ?2, ?3, 0) ON CONFLICT (area) DO NOTHING").bind(area, card.id, now)
     );
   } else if (c && c.card === opp && !won) st.push(env.DB.prepare("UPDATE crowns SET defences = defences + 1 WHERE area = ?1 AND card = ?2").bind(area, opp));
@@ -438,10 +458,13 @@ async function race(req, env, card) {
   const crown = crownAt >= 0 && (res[crownAt]?.meta?.changes || 0) > 0;
   let taken = null;
   if (won && raced && !crown) {
-    const now_c = await env.DB.prepare("SELECT card, since, defences FROM crowns WHERE area = ?1").bind(area).first();
+    const now_c = await env.DB.prepare("SELECT card, since, defences, decay FROM crowns WHERE area = ?1").bind(area).first();
     if (now_c && now_c.card !== card.id && now_c.card !== opp) {
       const t = await ghostOf(env, now_c.card, area);
-      if (t) taken = { ...t, since: now_c.since, defences: now_c.defences };
+      if (t) {
+        const hours = crownHours(now_c, await liveSettings(env), now);
+        taken = { ...t, since: crownSince(now_c, hours, now, Number(req.headers.get("X-S3DX-Build") || 0)), defences: now_c.defences, hours };
+      }
     }
   }
   return json({ ok: true, crown, rematch_done, taken });
@@ -458,12 +481,18 @@ function starterRow(opp, area) {
 }
 
 // GET /api/top: the crowns, an area each (null: the arcade's first holder still has it)
-async function top(env) {
+async function top(env, build) {
+  await crownDecayColumn(env);
   const { results } = await env.DB.prepare("SELECT * FROM crowns").all();
   const crowns = Array(AREAS).fill(null);
+  const s = await liveSettings(env),
+    now = Math.floor(Date.now() / 1000);
   for (const c of results) {
     const g = await ghostOf(env, c.card, c.area);
-    if (g) crowns[c.area] = { ...g, since: c.since, defences: c.defences };
+    if (g) {
+      const hours = crownHours(c, s, now);
+      crowns[c.area] = { ...g, since: crownSince(c, hours, now, build), defences: c.defences, hours };
+    }
   }
   return json({ crowns });
 }
@@ -592,7 +621,7 @@ async function taPut(req, env, card) {
   info.sections = sections;
   info.top_kmh = int(g.top_kmh ?? 0, 0, 500, "top speed");
   const old = await env.DB.prepare("SELECT ms FROM ta WHERE card = ?1 AND course = ?2 AND maker = ?3 AND car = ?4").bind(card.id, course, info.maker, info.car).first();
-  if (old && old.ms <= ms) return json({ ok: true, kept: false, best: old.ms });
+  if (old && old.ms <= ms) return json({ ok: true, kept: false, best: old.ms, ...(await taPlace(env, card.id, course, info.maker, info.car)) });
   let run_len = 0,
     run_sum = 0;
   if (hasRun) {
@@ -617,7 +646,24 @@ async function taPut(req, env, card) {
     .bind(card.id, course, info.maker, info.car, ms, JSON.stringify(info), run_len, run_sum, z ? z.length : 0, now, flagged)
     .run();
   if (!flagged) await caches.default.delete(new Request(new URL("/api/ta/all", req.url).toString())); // (the ranking as it is now, for the next one asking)
-  return json({ ok: true, kept: true, flagged: !!flagged });
+  return json({ ok: true, kept: true, flagged: !!flagged, ...(flagged ? {} : await taPlace(env, card.id, course, info.maker, info.car)) });
+}
+
+// where a card's bests stand on a course's board, for the game's notice after a run: rank of of (its best in any car), car_rank of car_of (its best
+// in this car, among the cards with a time in it: the "model ranking"). Flagged times and banned cards left out; none when it has no time there.
+async function taPlace(env, id, course, maker, car) {
+  const m = await env.DB.prepare("SELECT (SELECT MIN(ms) FROM ta WHERE card = ?1 AND course = ?2 AND flagged = 0) AS mine, (SELECT ms FROM ta WHERE card = ?1 AND course = ?2 AND maker = ?3 AND car = ?4 AND flagged = 0) AS mine_car").bind(id, course, maker, car).first();
+  if (!m || m.mine == null) return {};
+  const r = await env.DB.prepare(
+    "SELECT COUNT(DISTINCT t.card) AS n, COUNT(DISTINCT CASE WHEN t.ms < ?5 AND t.card != ?1 THEN t.card END) AS a, " +
+      "COUNT(DISTINCT CASE WHEN t.maker = ?3 AND t.car = ?4 THEN t.card END) AS cn, COUNT(DISTINCT CASE WHEN t.maker = ?3 AND t.car = ?4 AND t.ms < ?6 AND t.card != ?1 THEN t.card END) AS ca " +
+      "FROM ta t JOIN cards c ON c.id = t.card WHERE t.course = ?2 AND t.flagged = 0 AND c.banned = 0"
+  )
+    .bind(id, course, maker, car, m.mine, m.mine_car ?? 0)
+    .first();
+  const o = { rank: r.a + 1, of: r.n };
+  if (m.mine_car != null) Object.assign(o, { car_rank: r.ca + 1, car_of: r.cn });
+  return o;
 }
 
 // GET /api/ta/run?card=&course=&maker=&car=: a ranked run (zlib)
@@ -660,7 +706,7 @@ async function taAll(req, env, ctx) {
 // ---- the server browser: versus lobbies a host chose to list ----
 const LOBBY_TTL = 90; // s without a refresh (the game refreshes every 30)
 // the game's versus protocol now (src/app.c VS_BUILD): an older build is told to update (426) instead of seeing an empty list. Raise it with VS_BUILD.
-const VS_BUILD_NOW = 180;
+const VS_BUILD_NOW = 182;
 const LOBBY_NAME = /^[ -~]{1,24}$/; // (the game's font: plain characters)
 const ROOM_CODE = /^[0-9A-Za-z.:-]{4,21}$/;
 

@@ -1433,6 +1433,16 @@ static void title_race_over(int mode, int won, const car_race *race, int course,
       p.vs_model[p.vs_n++] = title_model(m->vs.match[k].maker, m->vs.match[k].car, m->vs.match[k].color);
     }
   p.log = race->title_log_on ? race->title_log : NULL;
+  if (mode == TITLE_GHOST) { /* (the card's ghost battle wins, this race's counted: ghost_submit_step judges after the store has it) */
+    int own = menu_own_find(m, m->maker, menu_slot(m) % MENU_GARAGE_CARS, menu_slot(m) / MENU_GARAGE_CARS);
+    if (own >= 0) {
+      unsigned id[2];
+      ghost_stats st;
+      menu_own_id(&m->own[own], id);
+      ghost_card_stats(id, &st);
+      p.gh_wins = st.wins;
+    }
+  }
   int got[3];
   int n = title_judge(&p, menu_title(m), got);
   fprintf(stderr, "titles: mode %d, %d new (%d %d %d)\n", mode, n, got[0], got[1], got[2]);
@@ -1747,6 +1757,11 @@ static int options_load(void) {
   if (n >= 3 && fscanf(f, " hostport %d %d", &hp[0], &hp[1]) == 2) G.menu.host_fixed = hp[0] != 0, G.menu.host_room = hp[1] >= 0 && hp[1] < 256 ? hp[1] : -1;
   int os = 0; /* (SCREEN RESOLUTION, after it: the panel's own unless the file says otherwise) */
   if (n >= 3 && fscanf(f, " outscale %d", &os) == 1) G.menu.out_scale = os >= 0 && os < MENU_OUT_SCALES ? os : 0;
+  int hw = 0; /* (RACE WHEELS, after it: the arcade's unless the file says DETAILED) */
+  if (n >= 3 && fscanf(f, " hdwheels %d", &hw) == 1) G.menu.hd_wheels = hw != 0;
+  int cv[6]; /* (the car viewer's settings, after it: viewer_open checks each) */
+  if (n >= 3 && fscanf(f, " carviewer %d %d %d %d %d %d", &cv[0], &cv[1], &cv[2], &cv[3], &cv[4], &cv[5]) == 6)
+    G.menu.vw.set = 1, G.menu.vw.mode = cv[0], G.menu.vw.spin = cv[1], G.menu.vw.bg = cv[2], G.menu.vw.fov = cv[3], G.menu.vw.light = cv[4], G.menu.vw.info = cv[5];
   fclose(f);
   if (n < 3) return 0;
   G.menu.aa_mode = have_g2 && g2[0] >= 0 && g2[0] <= 2 ? g2[0] : hq[5] ? 2 : 1;
@@ -1765,8 +1780,8 @@ static int options_load(void) {
 }
 
 static void options_save(void) {
-  static int last[112] = { -1 };
-  int now[112] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
+  static int last[120] = { -1 };
+  int now[120] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
                   G.menu.bm_on, G.menu.hd_tex, G.menu.bloom_on, G.menu.ssao_on, G.menu.wet_on, G.menu.paint_on,
                   G.menu.aa4, G.menu.hires };
   for (int g = 0; g < 3; ++g)
@@ -1805,6 +1820,9 @@ static void options_save(void) {
   now[107] = G.menu.dyn_res;
   now[108] = G.menu.chase_fov;
   now[109] = G.menu.no_vsync, now[110] = G.menu.fps_cap, now[111] = G.menu.audio_lat;
+  now[112] = G.menu.hd_wheels;
+  now[113] = G.menu.vw.set, now[114] = G.menu.vw.mode, now[115] = G.menu.vw.stopped ? G.menu.vw.spin_keep : G.menu.vw.spin, now[116] = G.menu.vw.bg, now[117] = G.menu.vw.fov, now[118] = G.menu.vw.light,
+  now[119] = G.menu.vw.info;
   static int host_was[3] = { -1, -1, -1 }; /* (HOST PORT and SCREEN RESOLUTION: not in now[], full) */
   const int host_now = host_was[0] != G.menu.host_fixed || host_was[1] != G.menu.host_room || host_was[2] != G.menu.out_scale;
   host_was[0] = G.menu.host_fixed, host_was[1] = G.menu.host_room, host_was[2] = G.menu.out_scale;
@@ -1870,6 +1888,8 @@ static void options_save(void) {
   fprintf(f, "pcsync %d %d %d\n", now[109], now[110], now[111]);
   fprintf(f, "hostport %d %d\n", G.menu.host_fixed, G.menu.host_room);
   fprintf(f, "outscale %d\n", G.menu.out_scale);
+  fprintf(f, "hdwheels %d\n", now[112]);
+  if (now[113]) fprintf(f, "carviewer %d %d %d %d %d %d\n", now[114], now[115], now[116], now[117], now[118], now[119]); /* (EXTRAS' CAR VIEWER, once it has been opened) */
   fclose(f);
   memcpy(last, now, sizeof last);
   G.options_global = 1;
@@ -2660,6 +2680,7 @@ int app_init(const char *data_dir, int fb_width, int fb_height, float screen_w, 
   G.rp.range[WPK_SHORT] = 7000.0f;
   G.rp.range[WPK_LONG] = 10000.0f;
   G.rp.lamps_on = 1; /* the race's cars: clCarConstructParam mode 0 (3 the official machine) */
+  G.rp.race_wheels = 1; /* (their wheels' race models, issue 145) */
   G.rp.no_gloss = getenv("WMMT_NO_GLOSS") != NULL; /* test: the maps without their reflections */
   G.no_over = getenv("WMMT_NO_OVERHEAD") != NULL;
   G.no_sharp = getenv("WMMT_NO_SHARPEN") != NULL;
@@ -2891,6 +2912,7 @@ void app_input(int kind, int code, int down, int repeat) {
   if (race >= 0 && !down) app_key(RACE_KEY[race], 0); /* a key let go after the race has ended */
   if (race >= 0 && down && !repeat && RACE_KEY[race] == APP_KEY_FLASH) G.menu.act_interrupt = 1; /* (the interrupt switch's job in the menus: menu.c) */
   int menu = bind_lookup(BIND_MENU, kind, code);
+  if (G.in_menu && !G.paused && menu_viewer_key(&G.menu, kind, code, menu, down, repeat)) return; /* (EXTRAS' car viewer: its held keys, and its own) */
   if (down && menu >= 0 && (!repeat || menu <= BM_DOWN)) app_menu_action(menu); /* (BM_* are MENU_ACT_*'s order) */
   /* Esc, while it pauses the race (its default) and the menus give it nothing: the menus' BACK (not on the starting page, where BACK would do nothing) */
   if (down && !repeat && menu < 0 && race == BR_PAUSE && kind == BIND_KEY && code == 27 && G.in_menu && G.menu.screen > MENU_START) app_menu_action(BM_BACK);
@@ -4145,6 +4167,7 @@ static void menu_draw3d(void *ctx) {
                        (d[0] * m[8] + d[1] * m[9] + d[2] * m[10]) / k2 };
       rp.mirror = s->cars[i].mirror, rp.wing = s->cars[i].wing, rp.bonnet = s->cars[i].bonnet;
       rp.menu = s->cars[i].driver ? 2 : 1;
+      rp.plate = s->cars[i].plate;
       const int nobody = pack_no_bodyparts(s->cars[i].pack);
       if (nobody) rp.mirror = rp.wing = rp.bonnet = 0;
       rp.body_y = rp.muffler = rp.rollbar = rp.emblem = rp.glass = rp.cleartail = 0;
@@ -4540,7 +4563,7 @@ static int story_epilogue_start(const car_race *race) {
  * what both ends must compute alike for a race to stay in sync (the physics and car code the packets feed, the start, the track and ramp choice). A look,
  * a menu, an option, a fix that stays on one machine does not touch it. Bump it by one in the commit that makes such a change, and say why in the log
  * of docs/VERSUS.md "Protocol versions". The static asserts below hold the wire's own numbers: one that fails means the wire changed, so bump this. */
-#define VS_BUILD 180
+#define VS_BUILD 182
 int app_vs_build(void) { return VS_BUILD; }
 /* and the car's special colour (menu ccolor: 0 its own) */
 #define VS_PROFILE_CC 21
@@ -4550,9 +4573,13 @@ int app_vs_build(void) { return VS_BUILD; }
 #define VS_PROFILE_PLACE 23
 /* and the roll cage's colour (menu cage: 0 the body's; protocol 180's, issue 120) */
 #define VS_PROFILE_CAGE 24
-#define VS_PROFILE_LEN 25
+/* and the race data's fingerprint (car_data_hash, protocol 181): u32 */
+#define VS_PROFILE_DATA 25
+/* and this machine's round trip to the host (net.c's PING, once a second; protocol 182): 1 + ms / 10, 0 not known, 255 at most (the lobby's) */
+#define VS_PROFILE_PING 29
+#define VS_PROFILE_LEN 30
 _Static_assert(RENDER_CAGE_COLORS == MENU_CAGE_COLORS, "the roll cage's colours: render.h and menu.h");
-_Static_assert(CAR_LINK_PACKET == 0x278 && NET_PLAYERS == 4 && VS_PROFILE_LEN == 25 && MENU_VS_TUNED == 76 && MENU_VS_READY == 12 && MENU_VS_PRACTICE == 13 && MENU_VS_DAY_OMAKASE == 72 && MENU_VS_CARDS == 9,
+_Static_assert(CAR_LINK_PACKET == 0x278 && NET_PLAYERS == 4 && VS_PROFILE_LEN == 30 && MENU_VS_TUNED == 76 && MENU_VS_READY == 12 && MENU_VS_PRACTICE == 13 && MENU_VS_DAY_OMAKASE == 72 && MENU_VS_CARDS == 9,
                "the versus's wire changed: bump VS_BUILD (app.c) and note it in docs/VERSUS.md, then update this assert");
 #define VS_SILENT 3.0 /* seconds without the server before the screen says so */
 #define VS_GONE 10.0  /* seconds without it in a race on: the host is gone */
@@ -4673,6 +4700,10 @@ static void vs_profile(unsigned char *p) {
   p[VS_PROFILE_BGM] = (unsigned char)menu_vs_pick(&G.menu);
   p[VS_PROFILE_PLACE] = (unsigned char)(G.menu.vs.last_place > 0 && G.menu.vs.last_place < 255 ? G.menu.vs.last_place : 0);
   p[VS_PROFILE_CAGE] = (unsigned char)(G.menu.cage[mk][sl] > 0 && G.menu.cage[mk][sl] < MENU_CAGE_COLORS ? G.menu.cage[mk][sl] : 0);
+  unsigned h = car_data_hash();
+  for (int i = 0; i < 4; ++i) p[VS_PROFILE_DATA + i] = (unsigned char)(h >> 8 * i);
+  const double rt = net_rtt_ms();
+  p[VS_PROFILE_PING] = (unsigned char)(rt < 0 || vs_host_is_open() ? 0 : rt >= 2530 ? 255 : 1 + (int)(rt / 10)); /* (the host's own: none) */
 }
 
 /* who picks the race's song: the host the first time, then the last race's winner (a profile's place byte 1); the host again if that one is gone */
@@ -4688,6 +4719,14 @@ static int vs_picker_song(const menu_state *m) {
   int p = m->vs.picker;
   if (p != l->me && p >= 0 && p < l->n && l->player[p].profile_len > VS_PROFILE_BGM && l->player[p].profile[VS_PROFILE_BGM]) return l->player[p].profile[VS_PROFILE_BGM];
   return menu_vs_pick(m);
+}
+
+/* the same race data: the same fingerprint, or a stock one each (a modded car or course does not race stock ones: each machine drives its own car) */
+static int vs_same_data(const net_player *pl) {
+  if (pl->profile_len < VS_PROFILE_LEN) return 0;
+  const unsigned char *d = pl->profile + VS_PROFILE_DATA;
+  unsigned theirs = (unsigned)d[0] | (unsigned)d[1] << 8 | (unsigned)d[2] << 16 | (unsigned)d[3] << 24, mine = car_data_hash();
+  return theirs == mine || (car_data_stock(theirs) && car_data_stock(mine));
 }
 
 static int vs_same_build(const net_player *pl) {
@@ -4814,7 +4853,7 @@ static void online_load(void) {
   snprintf(m->srv.list[0].url, sizeof m->srv.list[0].url, "%s", ou ? ou : ONLINE_OFFICIAL_URL);
   m->srv.list[0].state = m->srv.list[0].url[0] ? MENU_SRV_CHECK : MENU_SRV_NONE;
   http_set_build(VS_BUILD); /* (sent with every request: a server too new for this game says so, gate_frame) */
-  m->srv.has_net = net_has_network();
+  m->srv.has_net = getenv("MT3DX_NO_NET") ? 0 : net_has_network();
   char path[1200], line[200];
   snprintf(path, sizeof path, "%s/online", G.save_dir);
   FILE *f = fopen(path, "r");
@@ -4893,7 +4932,7 @@ static int json_str(const char *j, const char *key, char *out, size_t n) {
 }
 
 /* time attack's online ranking, each frame in the menus and the races: the server in use while the services are on, its answers */
-static void ta_online_frame(void) {
+static void ta_online_frame(int racing) {
   menu_state *m = &G.menu;
   tarank_set(MENU_SRV_TA(m) && !MENU_GATED(m, MENU_OFF_TA) && m->srv.sel >= 0 && m->srv.sel < m->srv.n ? m->srv.list[m->srv.sel].url : NULL);
   {
@@ -4921,6 +4960,20 @@ static void ta_online_frame(void) {
       }
       m->rank_online = 1;
     }
+  }
+  tarank_place pl;
+  if (tarank_placed(&pl) && racing) { /* the run's place on the online board, a notice over the result (the "model ranking": among the cards with a time in this car) */
+    static const char *const TH[4] = { "TH", "ST", "ND", "RD" };
+#define ORD(n) ((n) % 100 / 10 == 1 || (n) % 10 > 3 ? TH[0] : TH[(n) % 10])
+    char s[96];
+    if (pl.flagged) snprintf(s, sizeof s, "ONLINE: YOUR TIME WAITS FOR A CHECK");
+    else if (pl.car_of > 1)
+      snprintf(s, sizeof s, "%s%d%s OF %d ONLINE, %d%s OF %d IN THIS CAR", pl.kept ? "NEW BEST: " : "", pl.rank, ORD(pl.rank), pl.of, pl.car_rank, ORD(pl.car_rank), pl.car_of);
+    else snprintf(s, sizeof s, "%s%d%s OF %d ONLINE", pl.kept ? "NEW BEST: " : "", pl.rank, ORD(pl.rank), pl.of);
+#undef ORD
+    snprintf(G.vs_left_msg, sizeof G.vs_left_msg, "%s", s);
+    G.vs_left_t = 1;
+    fprintf(stderr, "ta ranking: notice: %s\n", s);
   }
 }
 
@@ -4989,7 +5042,7 @@ static void gate_frame(void) {
       fprintf(stderr, "online: the server notice (%s%s)\n", here == MENU_GHOST ? "ghost battle" : "server browser", m->srv.gate ? "" : ", switched off");
     }
   }
-  const int on = m->srv.on && m->srv.sel >= 0 && m->srv.sel < m->srv.n && m->srv.list[m->srv.sel].url[0];
+  const int on = m->srv.on && m->srv.has_net && m->srv.sel >= 0 && m->srv.sel < m->srv.n && m->srv.list[m->srv.sel].url[0];
   if (!on || m->srv.sel != sel_was) {
     if (asked == 1) http_drop(GATE_SLOT);
     asked = -1, sel_was = m->srv.sel, next = 0;
@@ -5035,6 +5088,16 @@ static void gate_frame(void) {
 
 static void online_frame(void) {
   menu_state *m = &G.menu;
+  { /* the device's network, looked at again every 3 s (a cable or Wi-Fi back: the online rows come back; gone: the services work as off) */
+    static double next;
+    const double t = now_ms() * 1e-3;
+    if (t >= next) {
+      next = t + 3.0;
+      const int had = m->srv.has_net;
+      m->srv.has_net = getenv("MT3DX_NO_NET") ? 0 : net_has_network(); /* (test: as with no network) */
+      if (had != m->srv.has_net) fprintf(stderr, "online: %s\n", m->srv.has_net ? "a network is there again" : "no network: the online services wait for one");
+    }
+  }
   if (m->srv.changed) {
     m->srv.changed = 0;
     online_save();
@@ -5052,8 +5115,33 @@ static void online_frame(void) {
       }
     }
   }
+  { /* ONLINE SERVICES SETTINGS' DELETE MY ONLINE RUNS: the card in use's (its own token: no other card's), on the server in use */
+#define DELETE_SLOT 8 /* (http.h's: the server list 0-7) */
+    if (m->srv.del_go) {
+      m->srv.del_go = 0;
+      if (getenv("MT3DX_OWNSEL") && m->own_sel < 0 && m->n_own > 0) m->own_sel = atoi(getenv("MT3DX_OWNSEL")) % m->n_own; /* (test: a card in hand) */
+      char tok[65], url[160], auth[80];
+      m->srv.del_state = m->own_sel < 0 ? 4 : 3; /* (4: no card in hand) */
+      if (m->srv.on && m->srv.has_net && app_card_token(m->own_sel, tok)) {
+        snprintf(url, sizeof url, "%s/api/mine/delete", m->srv.list[m->srv.sel].url);
+        snprintf(auth, sizeof auth, "Card %s", tok);
+        if (http_start_auth(DELETE_SLOT, url, auth, "application/json", "{}", 2) == 0) m->srv.del_state = 1;
+      }
+      fprintf(stderr, "online: deleting this card's runs on the server%s\n", m->srv.del_state == 1 ? "" : ": not sent (no card, network or client)");
+    }
+    if (m->srv.del_state == 1) {
+      int st = 0;
+      const char *body = NULL;
+      const int r = http_poll(DELETE_SLOT, &st, &body, NULL);
+      if (r != 0) {
+        m->srv.del_state = r == 1 && st == 200 ? 2 : 3;
+        fprintf(stderr, "online: this card's runs %s (HTTP %d)\n", m->srv.del_state == 2 ? "deleted from the server" : "not deleted", st);
+        http_drop(DELETE_SLOT); /* (the ghost battle asks the server again as it opens) */
+      }
+    }
+  }
   gate_frame();
-  ta_online_frame();
+  ta_online_frame(0);
   vs_lobby_frame();
   vs_traverse_frame();
   static int asked_for[MENU_SRV_MAX];
@@ -5184,7 +5272,13 @@ const char *app_net_diag(void) {
 const char *app_clip_text(void) { return G.menu.clip; }
 void app_paste(const char *text) { menu_vs_paste(&G.menu, text); }
 void app_clipboard_row(int on) { G.menu.clip_ok = on; }
-int app_right_click(float x, float y) { return G.in_menu && !G.paused && menu_vs_right_click(&G.menu, x, y); }
+int app_right_click(float x, float y) { return G.in_menu && !G.paused && (menu_viewer_on(&G.menu) || menu_vs_right_click(&G.menu, x, y)); } /* (the car viewer: the right button drags) */
+void app_mouse_right(int phase, float x, float y) {
+  if (G.in_menu && !G.paused) menu_viewer_mouse(&G.menu, 1, phase, x, y);
+}
+void app_mouse_wheel(float v) {
+  if (G.in_menu && !G.paused) menu_viewer_wheel(&G.menu, v);
+}
 
 /* the screen's pending action for the platform (1 allow through the firewall, 2 open the log folder, 3 diagnostics to the clipboard), once */
 int app_net_act(void) {
@@ -5194,6 +5288,15 @@ int app_net_act(void) {
 }
 
 /* everything of the versus off: the client, the host, the LAN's search */
+/* the host's hand-off (vs_handoff_frame) */
+static struct {
+  int mode;       /* this machine the old host: 1 leaving (STOP HOSTING), 2 staying */
+  double t0;
+  int succ;       /* this machine the next host: 1 its game open, its code not known yet; 2 its code sent */
+  double succ_t0, sent_at;
+  char sent[NET_MOVE_CODE];
+} HO;
+
 static void vs_off(void) {
   if (net_is_open() || vs_host_is_open()) fprintf(stderr, "versus: off (screen %d, state %d)\n", G.menu.screen, G.menu.vs.state);
   net_close();
@@ -5207,6 +5310,7 @@ static void vs_off(void) {
   lobby_unhost();
   punch_unhost();
   G.vs_trav_note[0] = 0;
+  memset(&HO, 0, sizeof HO);
 }
 
 /* Getting through routers with the online server's help (punch.h), each frame, for an online game with online services on.
@@ -5262,7 +5366,7 @@ static void vs_traverse_frame(void) {
   }
   J.host_stun = 0;
   /* a joiner */
-  if (!on || !net_is_open() || m->vs.hosting || m->vs.kind != MENU_VS_NET || !key[0]) {
+  if (!on || !net_is_open() || m->vs.hosting || vs_host_is_open() || m->vs.kind != MENU_VS_NET || !key[0]) { /* (a machine taking the game: its own code now) */
     J.key[0] = 0;
     G.vs_trav_note[0] = 0;
     return;
@@ -5505,6 +5609,7 @@ static void vs_area(menu_state *m, const net_lobby *l, double now) {
       if (votes[k] == best && best) tie[n_best++] = k;
     /* every vote omakase: the arcade's random area */
     m->vs.area_final = n_best ? tie[rand() % n_best] : menu_vs_random_card();
+    if (getenv("MT3DX_VSAREA") && atoi(getenv("MT3DX_VSAREA")) > 0 && atoi(getenv("MT3DX_VSAREA")) < MENU_VS_CARDS) m->vs.area_final = atoi(getenv("MT3DX_VSAREA")); /* (test: this card) */
     G.vs_final_at = now;
     fprintf(stderr, "versus: area vote: card %d (%d votes, %d tied)\n", m->vs.area_final, best, n_best);
     return;
@@ -5648,6 +5753,164 @@ static void vs_test_paste(double now) {
   }
 }
 
+/* ---- The host's hand-off (vs_host.h vs_host_handoff): STOP HOSTING with others in the lobby hands the game to the next player in join order, and
+ * the host's MAKE HOST on a player's row (it stays, as a player) to that one. The new host opens its own game with the old one's settings and
+ * password, sends its room code (a LAN game: its port) back through the old host, and everyone joins it. ---- */
+/* the settings it carries: DISTANCE, the rules (traffic, time limit, go all out, listed), the traffic's density, the password */
+static int vs_move_cfg(unsigned char *c) {
+  const menu_state *m = &G.menu;
+  memset(c, 0, NET_MOVE_CFG);
+  c[0] = (unsigned char)m->vs.km;
+  c[1] = (unsigned char)((m->vs.traffic_on ? 1 : 0) | (m->vs.timer_on ? 2 : 0) | (m->all_out ? 4 : 0) | (m->vs.public_game ? 8 : 0));
+  c[2] = (unsigned char)m->vs.density;
+  memcpy(c + 3, m->vs.host_pw, strlen(m->vs.host_pw) < NET_PASS ? strlen(m->vs.host_pw) : NET_PASS);
+  return 3 + NET_PASS;
+}
+static void vs_move_pw(const net_move_t *mv, char pw[NET_PASS + 1]) {
+  pw[0] = 0;
+  if (mv->cfg_len < 3 + NET_PASS) return;
+  int n = 0;
+  for (; n < NET_PASS && mv->cfg[3 + n]; ++n) {
+    const char c = (char)mv->cfg[3 + n];
+    if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) break;
+    pw[n] = c;
+  }
+  pw[n] = 0;
+}
+/* the room code (or "" and the port, a LAN game) of this machine's open game: 1 once known (an online game's needs its router opened or its
+ * public address found) */
+static int vs_my_code(char code[24], int *port) {
+  const menu_state *m = &G.menu;
+  *port = vs_host_port();
+  code[0] = 0;
+  if (!*port) return 0;
+  if (m->vs.kind != MENU_VS_NET) return 1; /* (a LAN game: its port, the address the old host sees) */
+  int n = 0;
+  for (const char *s = m->vs.invite; *s && n < 23; ++s)
+    if (*s != '-') code[n++] = *s;
+  code[n] = 0;
+  /* no code after 8 s (no router opened, no online services): the address the old host sees, this game's port (a router that kept it) */
+  return n > 0 || now_ms() * 1e-3 - HO.succ_t0 > 8.0;
+}
+/* STOP HOSTING (to 0: the next in join order, leaving) or MAKE HOST (to: that player, staying): 1 started */
+static int vs_handoff_start(uint32_t to, int leaving) {
+  menu_state *m = &G.menu;
+  const net_lobby *l = net_lobby_now();
+  if (HO.mode || !m->vs.hosting || !vs_host_is_open() || m->vs.state != MENU_VS_LOBBY || m->vs.area_go || m->vs.free || m->vs.practice || l->n < 2) return 0;
+  unsigned char cfg[NET_MOVE_CFG];
+  const int n = vs_move_cfg(cfg);
+  const double now = now_ms() * 1e-3;
+  vs_host_handoff(to, cfg, n, now);
+  HO.mode = leaving ? 1 : 2, HO.t0 = now;
+  snprintf(m->vs.note, sizeof m->vs.note, "HANDING THE GAME TO %s...", to ? "THAT PLAYER" : "THE NEXT PLAYER");
+  fprintf(stderr, "versus: handing the game on (%s)\n", leaving ? "stopping hosting" : "staying as a player");
+  return 1;
+}
+/* each frame of the versus' menus, after the lobby's poll: the old host's side, the new host's, everyone's move */
+static void vs_handoff_frame(double now) {
+  menu_state *m = &G.menu;
+  if (HO.mode) { /* the old host: done once everyone has been told for 3 s (leaving: closed), or nobody took it */
+    char code[VS_HOST_MOVE_CODE];
+    double since = 0;
+    const int st = vs_host_handoff_state(code, &since);
+    if (st < 0 || st == 0 || (st == 1 && now - HO.t0 > 45.0)) {
+      fprintf(stderr, "versus: the hand-off failed (no player took the game)\n");
+      if (HO.mode == 1) vs_off(), m->vs.state = MENU_VS_OFF, m->vs.n = 0;
+      snprintf(m->vs.note, sizeof m->vs.note, "NO PLAYER COULD TAKE THE GAME");
+      HO.mode = 0;
+      return;
+    }
+    if (st == 2 && HO.mode == 1 && now - since > 3.0) {
+      fprintf(stderr, "versus: the game is handed on; this machine leaves it\n");
+      vs_off();
+      m->vs.state = MENU_VS_OFF, m->vs.n = 0;
+      snprintf(m->vs.note, sizeof m->vs.note, "THE GAME WAS HANDED TO ANOTHER PLAYER");
+      vs_last_set("HANDED THE GAME ON");
+      HO.mode = 0;
+      return;
+    }
+  }
+  net_move_t mv;
+  if (!net_is_open() || !net_move(&mv) || HO.mode == 1) return;
+  if (mv.to == G.vs_id && !m->vs.hosting) { /* the next host: its game opened (the old one's settings), its code sent until everyone is told */
+    if (!HO.succ) {
+      if (mv.cfg_len >= 3 + NET_PASS) {
+        if (mv.cfg[0] >= 1 && mv.cfg[0] <= 50) m->vs.km = mv.cfg[0];
+        m->vs.traffic_on = mv.cfg[1] & 1, m->vs.timer_on = (mv.cfg[1] >> 1) & 1, m->all_out = (mv.cfg[1] >> 2) & 1;
+        if (mv.cfg[2] < CAR_DENSITIES) m->vs.density = mv.cfg[2];
+        vs_move_pw(&mv, m->vs.host_pw);
+      }
+      const int online = m->vs.kind == MENU_VS_NET ? (m->host_fixed && m->host_room >= 0 ? 2 + m->host_room : 1) : 0;
+      if (vs_host_open(G.vs_id, online) != 0) {
+        fprintf(stderr, "versus: could not open a game to take the host's\n");
+        HO.succ = -1;
+        return;
+      }
+      if (online) nat_open(vs_host_port());
+      HO.succ = 1, HO.succ_t0 = now, HO.sent_at = 0, HO.sent[0] = 0;
+      snprintf(m->vs.note, sizeof m->vs.note, "THE GAME MOVES TO YOUR MACHINE...");
+      fprintf(stderr, "versus: taking the game: hosting on port %d\n", vs_host_port());
+    }
+    if (HO.succ > 0 && !mv.code[0] && now - HO.sent_at >= 0.5 && now - HO.succ_t0 > 0.5) { /* (the router and online services a moment first) */
+      char code[24];
+      int port = 0;
+      if (vs_my_code(code, &port)) {
+        net_send_code(port, code);
+        HO.sent_at = now;
+        if (HO.succ == 1) fprintf(stderr, "versus: this game's code sent to the old host\n");
+        HO.succ = 2;
+      }
+    }
+    if (HO.succ > 0 && mv.code[0]) { /* everyone told: this machine's own client to its own game */
+      net_close();
+      if (net_open("127.0.0.1", vs_host_port(), G.vs_id) != 0) {
+        vs_off();
+        m->vs.state = MENU_VS_OFF;
+        HO.succ = 0;
+        return;
+      }
+      m->vs.hosting = 1, m->vs.via_browser = 0, m->vs.public_game = mv.cfg_len >= 2 && (mv.cfg[1] & 8);
+      m->vs.state = MENU_VS_CONNECTING;
+      m->vs.note[0] = 0;
+      G.vs_asked = now; /* (its own game's answer waited for from now) */
+      HO.succ = 0;
+      vs_last_set("TOOK OVER HOSTING");
+      fprintf(stderr, "versus: hosting the game now (handed on)\n");
+    }
+    return;
+  }
+  if (!mv.code[0] || mv.to == G.vs_id) return;
+  /* everyone else (and the old host staying, once the others have had 2 s to hear it): to the new game, with its password */
+  double since = 0;
+  if (HO.mode == 2 && (vs_host_handoff_state(NULL, &since) != 2 || now - since < 2.0)) return;
+  char pw[NET_PASS + 1];
+  vs_move_pw(&mv, pw);
+  char code[NET_MOVE_CODE];
+  snprintf(code, sizeof code, "%s", mv.code);
+  const int lan = m->vs.kind != MENU_VS_NET;
+  const int via = m->vs.via_browser;
+  fprintf(stderr, "versus: going to the new host's game\n");
+  vs_off();
+  HO.mode = 0;
+  m->vs.state = MENU_VS_OFF, m->vs.n = 0;
+  snprintf(m->vs.pw, sizeof m->vs.pw, "%s", pw);
+  m->vs.pw_ask = pw[0] != 0;
+  if (lan) { /* "ip:port", as the old host saw the new one */
+    char ip[16];
+    int port = NET_PORT;
+    if (net_room_parse(code, ip, &port) == 0 && net_open(ip, port, G.vs_id) == 0) {
+      net_set_password(pw);
+      m->vs.state = MENU_VS_CONNECTING;
+      G.vs_asked = now;
+    }
+  } else {
+    snprintf(m->vs.ip, sizeof m->vs.ip, "%s", code);
+    m->vs.browse = via; /* (a game found in the browser stays out of sight: its code not shown) */
+    m->vs.connect = 1;
+  }
+  vs_last_set("THE GAME MOVED TO ANOTHER HOST");
+}
+
 static void vs_menu(void) {
   menu_state *m = &G.menu;
   double now = now_ms() * 1e-3;
@@ -5679,7 +5942,14 @@ static void vs_menu(void) {
       else if (m->vs.kind == MENU_VS_NET && getenv("MT3DX_VSIP")) snprintf(m->vs.ip, sizeof m->vs.ip, "%s", getenv("MT3DX_VSIP")), m->vs.connect = 1; /* (online: this code or address, CONNECT) */
       else if (m->vs.n_found > 0) m->vs.join = 1;
     }
-    if (!strncmp(a, "host", 4) && m->vs.state == MENU_VS_LOBBY && !m->vs.area_go && m->vs.n >= (a[4] == ':' ? atoi(a + 5) : 2) && tick > (getenv("MT3DX_VSSTART") ? atoi(getenv("MT3DX_VSSTART")) : 400)) m->vs.start = 1; /* (MT3DX_VSSTART: frames first) */ /* (the test players ready themselves, below) */
+    int mism = 0; /* (as the START button: not with a player who cannot race) */
+    for (int i = 0; i < m->vs.n; ++i) mism |= m->vs.mismatch[i];
+    if (!strncmp(a, "host", 4) && !mism && m->vs.state == MENU_VS_LOBBY && !m->vs.area_go && m->vs.n >= (a[4] == ':' ? atoi(a + 5) : 2) && tick > (getenv("MT3DX_VSSTART") ? atoi(getenv("MT3DX_VSSTART")) : 400)) m->vs.start = 1; /* (MT3DX_VSSTART: frames first) */ /* (the test players ready themselves, below) */
+    if (getenv("MT3DX_VSTAKEN") && m->vs.hosting && !mism && m->vs.state == MENU_VS_LOBBY && !m->vs.area_go && m->vs.n >= atoi(getenv("MT3DX_VSTAKEN"))) { /* (test: a joiner that took the game starts it once n are in, 5 s on) */
+      static double in_at;
+      if (!in_at) in_at = now;
+      if (now - in_at > 5.0) m->vs.start = 1;
+    }
     if (!strncmp(a, "join", 4) && m->vs.state == MENU_VS_LOBBY && !getenv("MT3DX_NOREADY") && (!getenv("MT3DX_VSAWAY") || vsaway_done)) m->vs.ready = 1;
   }
   vs_test_paste(now);
@@ -5729,6 +5999,24 @@ static void vs_menu(void) {
   } else if (!m->vs.free) {
     vs_host_solo(0);
   }
+  { /* test: MT3DX_VSHANDOFF=n: the host presses STOP HOSTING 3 s after n players are in its lobby */
+    static double full_at;
+    const char *ho = getenv("MT3DX_VSHANDOFF");
+    if (!ho || !m->vs.hosting || m->vs.state != MENU_VS_LOBBY || m->vs.n < atoi(ho)) full_at = 0;
+    else if (!full_at) full_at = now;
+    else if (now - full_at > 3.0 && !HO.mode) m->vs.connect = -1, full_at = 1e18, fprintf(stderr, "versus: test: STOP HOSTING\n");
+  }
+  { /* test: MT3DX_VSMAKEHOST=n: once n players are in its lobby, the host opens the second player's menu (3 s) and presses MAKE HOST (6 s) */
+    static double full_at;
+    static int step;
+    const char *mh = getenv("MT3DX_VSMAKEHOST");
+    if (mh && m->vs.hosting && m->vs.state == MENU_VS_LOBBY && m->vs.n >= atoi(mh) && step < 2) {
+      if (!full_at) full_at = now;
+      if (step == 0 && now - full_at > 3.0) step = 1, m->vs.pmenu = 2, fprintf(stderr, "versus: test: player menu\n");
+      if (step == 1 && now - full_at > 6.0) step = 2, m->vs.pmenu = 0, m->vs.make_host = 2, fprintf(stderr, "versus: test: MAKE HOST\n");
+    }
+  }
+  if (m->vs.connect < 0 && !getenv("MT3DX_NO_HANDOFF") && vs_handoff_start(0, 1)) m->vs.connect = 0; /* (STOP HOSTING with others in: the game handed on) */
   if (m->vs.connect) {
     int c = m->vs.connect;
     m->vs.connect = 0;
@@ -5800,8 +6088,14 @@ static void vs_menu(void) {
       m->vs.kick = 0;
       if (i >= 0 && i < kl->n && i != kl->me) vs_host_kick(kl->player[i].id);
     }
+    if (m->vs.make_host) { /* the player menu's MAKE HOST: the game handed to that player, this machine staying in it */
+      const int i = m->vs.make_host - 1;
+      const net_lobby *kl = net_lobby_now();
+      m->vs.make_host = 0;
+      if (i >= 0 && i < kl->n && i != kl->me && !vs_handoff_start(kl->player[i].id, 0)) snprintf(m->vs.note, sizeof m->vs.note, "CANNOT HAND THE GAME ON NOW");
+    }
   }
-  m->vs.kick = 0;
+  m->vs.kick = 0, m->vs.make_host = 0;
   if (vs_host_is_open()) vs_host_poll(now, name);
   if (vs_host_is_open() && m->vs.kind == MENU_VS_NET) { /* (an online game: the room code, and how the router took it) */
     const nat_info *ni = nat_status();
@@ -5849,6 +6143,8 @@ static void vs_menu(void) {
     fprintf(stderr, "versus: turned away by the host (%s)\n", why == NET_REFUSED_PASSWORD ? "password" : why == NET_REFUSED_KICKED ? "kicked" : "full");
     return;
   }
+  vs_handoff_frame(now);
+  if (!net_is_open()) return; /* (gone to the new host's game: from the next frame) */
   if (net_host_closed()) {
     vs_off();
     m->vs.state = MENU_VS_OFF, m->vs.n = 0;
@@ -5883,7 +6179,7 @@ static void vs_menu(void) {
       char standl[64];
       const cardb_gone *gn = cstand ? vs_gone(pl) : NULL;
       snprintf(standl, sizeof standl, "%s (AS A Z33)", gn ? gn->label : "GEMBALLA");
-      vs_ascii(m->vs.car[i], sizeof m->vs.car[i], cstand ? standl : car ? car->label : "?");
+      vs_ascii(m->vs.car[i], sizeof m->vs.car[i], cstand ? standl : car ? cardb_trim(car, ccol) : "?");
       m->vs.mismatch[i] = i != l->me && !vs_same_build(pl);
       if (m->vs.mismatch[i]) {
         int theirs = pl->profile_len >= VS_PROFILE && pl->profile[VS_PROFILE_BUILD] == 'W' ? pl->profile[VS_PROFILE_BUILD + 1] : 0;
@@ -5905,9 +6201,15 @@ static void vs_menu(void) {
             vs_host_kick(pl->id);
           }
         }
+      } else if (i != l->me && !vs_same_data(pl)) { /* (the same build, other race data: no start; the host can kick) */
+        m->vs.mismatch[i] = 1;
+        vs_ascii(m->vs.car[i], sizeof m->vs.car[i], "DIFFERENT GAME DATA");
+        static int said_d[NET_PLAYERS];
+        if (i < NET_PLAYERS && !said_d[i]) said_d[i] = 1, fprintf(stderr, "versus: player %d has other race data (a modded game?): no race together\n", i);
       }
       m->vs.racing[i] = pl->status == 1 || pl->status == MENU_VS_LOADED;
       m->vs.ready_of[i] = pl->status == MENU_VS_READY;
+      m->vs.ping_of[i] = pl->profile_len > VS_PROFILE_PING ? pl->profile[VS_PROFILE_PING] : 0;
       m->vs.practicing_of[i] = pl->status == MENU_VS_PRACTICE;
       /* the area vote's (menu_vs_status) */
       int host_card = -1, st = menu_vs_status_plain(pl->status, &host_card);
@@ -6294,6 +6596,7 @@ static void vs_practice_poll(void) {
     const net_player *pl = &l->player[i];
     vs_ascii(m->vs.name[i], sizeof m->vs.name[i], pl->name);
     m->vs.ready_of[i] = pl->status == MENU_VS_READY;
+    m->vs.ping_of[i] = pl->profile_len > VS_PROFILE_PING ? pl->profile[VS_PROFILE_PING] : 0;
     m->vs.practicing_of[i] = pl->status == MENU_VS_PRACTICE;
     m->vs.racing[i] = pl->status == 1 || pl->status == MENU_VS_LOADED;
   }
@@ -6328,7 +6631,7 @@ static void vs_left_check(void) {
     int cmk, ccar, ccol, cstand;
     const cardb_car *car = vs_car(&G.vs_go.player[k], &cmk, &ccar, &ccol, &cstand) && !cstand ? &CARDB_CARS[cmk][ccar] : NULL;
     char name[64];
-    snprintf(name, sizeof name, "%s", car ? car->label : G.vs_go.player[k].name);
+    snprintf(name, sizeof name, "%s", car ? cardb_trim(car, ccol) : G.vs_go.player[k].name);
     for (char *c = name; *c; ++c)
       if (*c == '[') *c = 0;
     for (size_t n = strlen(name); n && name[n - 1] == ' '; --n) name[n - 1] = 0;
@@ -6725,6 +7028,7 @@ static void menu_frame(float dt, double frame_start) {
       cg.tutorial = G.menu.gb.tutorial;
       cg.crown = g->crown;
       cg.crown_hours = g->crown && g->when > 0 && (long long)time(NULL) > g->when ? (int)(((long long)time(NULL) - g->when) / 3600) : 0; /* (a clock behind the server's: 0, not a huge count) */
+      if (g->crown && g->decay_h > 0) cg.crown_hours = g->decay_h - 1; /* (the server's count: its owner's decay) */
       if (ghost_run_in()) cg.run = G.gh_q.run, cg.run_len = G.gh_q.run_len; /* (a store still not answering as the title page gave up waiting: none) */
       car_set_ghost(&cg);
       course = GHOST_COURSE[g->area % GHOST_AREAS];
@@ -6875,7 +7179,7 @@ static void menu_frame(float dt, double frame_start) {
           hud_vs_box *b = &box[n++];
           for (int j = 0; j < 5; ++j) b->name[j] = o->glyph[j];
           b->title = o->title;
-          b->plate = CARDB_CARS[mk][c].plate;
+          b->plate = cardb_plate(&CARDB_CARS[mk][c], known ? o->color : G.menu.color);
           b->hp = car_tune_hp(known && o->stock_hp > 0 ? o->stock_hp : CARDB_CARS[mk][c].hp, power); /* (a stand-in's: the real car's) */
           b->grade = car_tune_grade(power, handling);
           b->power = power, b->handling = handling;
@@ -6887,7 +7191,7 @@ static void menu_frame(float dt, double frame_start) {
           const ghost *g = &G.menu.gb.who;
           hud_vs_box *b = &box[n++];
           memcpy(b->name, g->name, sizeof b->name);
-          b->title = g->title, b->plate = CARDB_CARS[g->maker][g->car].plate;
+          b->title = g->title, b->plate = cardb_plate(&CARDB_CARS[g->maker][g->car], g->color);
           b->hp = car_tune_hp(CARDB_CARS[g->maker][g->car].hp, g->power), b->grade = car_tune_grade(g->power, g->handling);
           b->power = g->power, b->handling = g->handling;
           b->steps = r35 || vs_r35(g->maker, g->car);
@@ -7544,13 +7848,20 @@ static void app_frame_body(float dt) {
   /* a versus: the server hears from this app all through the race (and its end) */
   if (G.vs_race && net_is_open()) {
     char name[NET_NAME + 1];
-    unsigned char profile[VS_PROFILE];
+    unsigned char profile[VS_PROFILE_LEN]; /* (was VS_PROFILE: three bytes short of what vs_profile writes) */
     vs_name(name, sizeof name);
     vs_profile(profile);
     /* (a host relays the others' packets all through it too) */
     if (vs_host_is_open()) vs_host_poll(now_ms() * 1e-3, name);
     /* (LOADED still for the race's first seconds: a machine slower to load sees it, not only 1) */
     net_poll(now_ms() * 1e-3, G.race_frames < 180 ? MENU_VS_LOADED : 1, name, profile, VS_PROFILE_LEN);
+    if (getenv("MT3DX_VSLEAVE") && G.race_frames > (int)(atof(getenv("MT3DX_VSLEAVE")) * 60.0)) { /* test: leave the race after n s: closing the game (BYE), or with
+                                                                                                    * MT3DX_VSLEAVE_SILENT=1 vanishing (no BYE, as a lost connection) */
+      fprintf(stderr, "MT3DX_VSLEAVE: leaving the race%s\n", getenv("MT3DX_VSLEAVE_SILENT") ? " silently" : "");
+      fflush(stderr);
+      if (!getenv("MT3DX_VSLEAVE_SILENT")) net_close();
+      _exit(0);
+    }
     vs_left_check();
     if (G.vs_left_t && ++G.vs_left_t > 180) G.vs_left_t = 0;
     /* the host closed its game (or went quiet once the race is on: its app gone): the notice,
@@ -7893,7 +8204,11 @@ static void app_frame_body(float dt) {
       if (warp == -2) warp = getenv("MT3DX_WARPTEST") ? atoi(getenv("MT3DX_WARPTEST")) : -1;
       if (warp > 0 && G.race_frames == warp && i == 0) fprintf(stderr, "warp test: car_reset at frame %d\n", warp), car_reset(&G.car);
     }
-    car_autopilot(G.paused && G.vs_race); /* (a versus runs on under its pause menu: the pilot drives it) */
+    { /* (a versus runs on under its pause menu: the pilot drives it; test: MT3DX_AUTOPILOT=1 it drives every race, for screenshots along a course) */
+      static int autop_test = -1;
+      if (autop_test < 0) autop_test = getenv("MT3DX_AUTOPILOT") && atoi(getenv("MT3DX_AUTOPILOT")) != 0;
+      car_autopilot((G.paused && G.vs_race) || (autop_test && G.race_frames > 0));
+    }
     car_update(&G.car, &in);
     pend_up = pend_down = pend_gear = 0;
     haptic_set_levels(G.menu.rum);
@@ -7995,7 +8310,8 @@ static void app_frame_body(float dt) {
   }
   race->extended = 0;
   int left = (int)race->time_left;
-  if (left < G.time_shown && left <= 9 && race->state != CAR_RACE_GOAL)
+  /* (a second gone, as the clock counts: not a jump to 0 from a clock not yet set, as at a story cutscene's start, issue 144) */
+  if (left == G.time_shown - 1 && left <= 9 && race->state != CAR_RACE_GOAL)
     snd_menu(left >= 5 ? SND_TIME_COUNT : SND_TIME_COUNT_LAST);
   G.time_shown = left;
   if (G.vs_race) {
@@ -8131,7 +8447,8 @@ static void app_frame_body(float dt) {
   }
   if (G.gh_submit) ghost_submit_step();
   if (G.gh_race) ghost_link_frame();
-  ta_online_frame(); /* (a time attack's run goes as soon as it is in) */
+  else if (!G.vs_race && G.vs_left_t && ++G.vs_left_t > 180) G.vs_left_t = 0; /* (time attack's place notice) */
+  ta_online_frame(1); /* (a time attack's run goes as soon as it is in) */
   vs_lobby_frame(); /* (a public game stays listed through its races) */
   vs_traverse_frame();
   double t1 = now_ms();
@@ -8272,6 +8589,7 @@ static void app_frame_body(float dt) {
   }
   SEG_END(SEG_SKY);
   set_car_light(&G.rp, &CAR_LIGHT[G.track_city][G.track_zone], &view);
+  G.rp.race_wheels = !G.menu.hd_wheels; /* (GRAPHICS > RACE WHEELS) */
   render_begin(&G.rp);
   for (int pass = 0; pass < WPK_PASSES; ++pass) {
     render_blend_pass(pass == WPK_BLEND);

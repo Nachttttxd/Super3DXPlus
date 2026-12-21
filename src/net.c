@@ -2,17 +2,50 @@
 #include "net.h"
 
 #include <errno.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+
+#include <zlib.h>
 
 #include "car.h"
 #include "netdiag.h"
 #include "netsock.h"
 #include "stun.h"
 
-enum { HELLO = 1, LOBBY, START, GO, RACE, BYE, DISCOVER, OFFER, CLOSED, REFUSED = 12 /* (after PING and PONG) */ };
+enum { HELLO = 1, LOBBY, START, GO, RACE, BYE, DISCOVER, OFFER, CLOSED, REFUSED = 12 /* (after PING and PONG) */, RACEZ = 14 /* (after PUNCH) */, MOVE, CODE /* (vs_host.c's hand-off) */ };
+
+/* RACEZ's car link packet: raw deflate (zlib), one stream kept and reset for each packet (no allocation a frame) */
+static int race_deflate(const unsigned char *in, unsigned char *out, int cap) {
+  static z_stream z;
+  static int ready;
+  if (!ready) {
+    if (deflateInit2(&z, 6, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY) != Z_OK) return 0;
+    ready = 1;
+  } else if (deflateReset(&z) != Z_OK) {
+    return 0;
+  }
+  z.next_in = (Bytef *)in, z.avail_in = CAR_LINK_PACKET;
+  z.next_out = out, z.avail_out = (uInt)cap;
+  if (deflate(&z, Z_FINISH) != Z_STREAM_END) return 0; /* (no room: it did not shrink) */
+  return cap - (int)z.avail_out;
+}
+
+static int race_inflate(const unsigned char *in, int n, unsigned char *out) {
+  static z_stream z;
+  static int ready;
+  if (!ready) {
+    if (inflateInit2(&z, -15) != Z_OK) return -1;
+    ready = 1;
+  } else if (inflateReset(&z) != Z_OK) {
+    return -1;
+  }
+  z.next_in = (Bytef *)in, z.avail_in = (uInt)n;
+  z.next_out = out, z.avail_out = CAR_LINK_PACKET;
+  return inflate(&z, Z_FINISH) == Z_STREAM_END && z.avail_out == 0 ? 0 : -1;
+}
 #define SCAN_EVERY 1.0
 #define SCAN_GONE 4.0
 #define HELLO_EVERY 0.5
@@ -39,6 +72,7 @@ static struct {
   int go_new;
   int closed; /* the host's CLOSED came */
   int refused; /* the host's REFUSED came: its reason (net.h NET_REFUSED_*) */
+  net_move_t move; /* the host's latest MOVE (move.to 0: none) */
   char pass[NET_PASS]; /* the password the HELLOs carry */
   uint32_t race; /* the race this machine is in (0 none) */
   /* the newest race packet from each machine, not yet handed over */
@@ -306,7 +340,7 @@ void net_close(void) {
   unsigned char b[8];
   head(b, BYE);
   put32(b + 4, N.id);
-  tx(b, sizeof b);
+  for (int i = 0; i < 3; ++i) tx(b, sizeof b); /* (three: one lost would leave this car on the others' roads until the 5 s timeout) */
   turn_stop(&N.turn, send_raw);
   if (net_fd_ok(N.fd)) net_fd_close(N.fd);
   memset(&N, 0, sizeof N);
@@ -381,18 +415,30 @@ static void got(const unsigned char *b, int len, double now) {
   if (len < 4 || b[0] != 'W' || b[1] != 'V' || b[2] != 1) return;
   const unsigned char *p = b + 4;
   len -= 4;
-  if (b[3] == RACE) {
-    if (len < 5 + CAR_LINK_PACKET) return;
+  if (b[3] == RACE || b[3] == RACEZ) {
+    unsigned char raw[CAR_LINK_PACKET];
+    const unsigned char *pk = p + 5, *tail;
+    int tail_n;
+    if (len < 5) return;
     uint32_t race = get32(p);
     int pcb = p[4];
     if (race != N.race || pcb < 0 || pcb >= CAR_LINK_MACHINES) return;
-    uint32_t count = get32(p + 5 + PACKET_COUNT);
+    if (b[3] == RACEZ) {
+      if (len < 7) return;
+      int zn = p[5] | p[6] << 8;
+      if (zn < 1 || 7 + zn > len || race_inflate(p + 7, zn, raw) != 0) return; /* (anything that does not give one whole packet: dropped) */
+      pk = raw, tail = p + 7 + zn, tail_n = len - 7 - zn;
+    } else {
+      if (len < 5 + CAR_LINK_PACKET) return;
+      tail = p + 5 + CAR_LINK_PACKET, tail_n = len - 5 - CAR_LINK_PACKET;
+    }
+    uint32_t count = get32(pk + PACKET_COUNT);
     if (N.rx_any[pcb] && (int32_t)(count - N.rx_count[pcb]) < 0) return; /* came in late */
-    memcpy(N.rx[pcb], p + 5, CAR_LINK_PACKET);
-    if (len >= 5 + CAR_LINK_PACKET + 2) { /* (a newer machine's: its round trip after the packet; 0xffff not measured yet) */
-      int ms = p[5 + CAR_LINK_PACKET] | p[6 + CAR_LINK_PACKET] << 8;
+    memcpy(N.rx[pcb], pk, CAR_LINK_PACKET);
+    if (tail_n >= 2) { /* (its round trip after the packet; 0xffff not measured yet) */
+      int ms = tail[0] | tail[1] << 8;
       N.rx_ping[pcb] = ms == 0xffff ? -1 : ms, N.rx_ping_t[pcb] = mono();
-      N.rx_flash[pcb] = len >= 5 + CAR_LINK_PACKET + 3 && p[7 + CAR_LINK_PACKET] & 1;
+      N.rx_flash[pcb] = tail_n >= 3 && tail[2] & 1;
     }
     N.rx_count[pcb] = count;
     stat_race(pcb, count, mono());
@@ -406,6 +452,26 @@ static void got(const unsigned char *b, int len, double now) {
   }
   if (b[3] == CLOSED) {
     N.closed = 1;
+    return;
+  }
+  if (b[3] == MOVE) { /* the game moving to another machine (vs_host.c move_to): from the host's address only, as the rest */
+    if (len < 6 || 5 + p[4] + 1 > len || p[4] > NET_MOVE_CFG) return;
+    const int cl = p[5 + p[4]];
+    if (cl >= NET_MOVE_CODE || 6 + p[4] + cl > len) return;
+    net_move_t mv;
+    memset(&mv, 0, sizeof mv);
+    mv.to = get32(p);
+    mv.cfg_len = p[4];
+    memcpy(mv.cfg, p + 5, (size_t)mv.cfg_len);
+    for (int k = 0; k < cl; ++k) {
+      const unsigned char c = p[6 + p[4] + k];
+      if (c < 0x20 || c > 0x7e) return;
+      mv.code[k] = (char)c;
+    }
+    if (!mv.to) return;
+    if (N.move.to != mv.to || strcmp(N.move.code, mv.code)) fprintf(stderr, "versus: the game moves to %08x%s\n", mv.to, mv.code[0] ? ", its game is ready" : "");
+    N.move = mv;
+    N.last_heard = now;
     return;
   }
   if (b[3] == REFUSED) { /* (from the host's address only: the socket is connected to it) */
@@ -531,16 +597,38 @@ int net_take_go(net_go *go) {
 
 void net_race_send(const unsigned char *packet, int len) {
   if (!net_is_open() || !N.race || len > CAR_LINK_PACKET) return;
-  unsigned char b[4 + 5 + CAR_LINK_PACKET + 3];
-  head(b, RACE);
+  unsigned char b[4 + 7 + CAR_LINK_PACKET + 3];
   put32(b + 4, N.race);
   b[8] = (unsigned char)N.go.pcb;
-  memcpy(b + 9, packet, (size_t)len);
   if (len >= PACKET_COUNT + 4) tx_count = get32(packet + PACKET_COUNT); /* (this machine's frame, to measure the others' packets' age by) */
+  { /* test: MT3DX_VSBADPKT: a packet in 50 with its place not a number and one in 50 with it 50 km away (the others drop them: car.c link_plausible).
+     * (A packet every other frame instead of each was tried, Dec 20: the arcade's link stops the race at its countdown without one a frame.) */
+    if (getenv("MT3DX_VSBADPKT") && len == CAR_LINK_PACKET && (tx_count % 50u == 0u || tx_count % 50u == 25u)) {
+      static unsigned char bad[CAR_LINK_PACKET];
+      memcpy(bad, packet, CAR_LINK_PACKET);
+      float v;
+      memcpy(&v, bad + 0x220 + 4, 4);
+      v = tx_count % 50u == 0u ? NAN : v + 5.0e7f;
+      memcpy(bad + 0x220 + 4, &v, 4);
+      packet = bad;
+    }
+  }
   int ms = rtt < 0 ? 0xffff : rtt > 60000.0 ? 60000 : (int)(rtt + 0.5);
-  b[9 + len] = (unsigned char)ms, b[10 + len] = (unsigned char)(ms >> 8); /* (this machine's round trip to the host, for the others' HUD) */
-  b[11 + len] = (unsigned char)tx_flash; /* (and whether its headlights are flashing off) */
-  tx(b, 12 + len);
+  /* RACEZ: the car link packet deflated (a fifth to a third of its 632 bytes: most of it is zeros or stays the same), each on its own, so a lost
+   * one costs nothing more. A 3-player host sends four of these a frame: 1.2 Mbit/s up as RACE, which filled slow uploads (the to-do's ping spikes) */
+  int zn = len == CAR_LINK_PACKET ? race_deflate(packet, b + 11, CAR_LINK_PACKET - 1) : 0, at;
+  if (zn > 0) {
+    head(b, RACEZ);
+    b[9] = (unsigned char)zn, b[10] = (unsigned char)(zn >> 8);
+    at = 11 + zn;
+  } else { /* (it would not shrink: as it is) */
+    head(b, RACE);
+    memcpy(b + 9, packet, (size_t)len);
+    at = 9 + len;
+  }
+  b[at] = (unsigned char)ms, b[at + 1] = (unsigned char)(ms >> 8); /* (this machine's round trip to the host, for the others' HUD) */
+  b[at + 2] = (unsigned char)tx_flash; /* (and whether its headlights are flashing off) */
+  tx(b, at + 3);
 }
 
 void net_race_receive(void) {
@@ -893,4 +981,21 @@ void log_mask_ip(const char *ip, char out[24]) {
   int a = 0, b = 0;
   if (ip && ip_at(ip, 0, &a, &b) && ip_is_private(a, b)) snprintf(out, 24, "%.20s", ip);
   else snprintf(out, 24, "[public ip hidden]");
+}
+
+int net_move(net_move_t *m) {
+  if (!net_is_open() || !N.move.to) return 0;
+  *m = N.move;
+  return 1;
+}
+
+void net_send_code(int port, const char *code) {
+  if (!net_is_open()) return;
+  unsigned char b[4 + 3 + NET_MOVE_CODE];
+  const size_t cl = code ? strlen(code) : 0;
+  if (cl >= NET_MOVE_CODE) return;
+  head(b, CODE);
+  b[4] = (unsigned char)port, b[5] = (unsigned char)(port >> 8), b[6] = (unsigned char)cl;
+  memcpy(b + 7, code, cl);
+  tx(b, 7 + (int)cl);
 }

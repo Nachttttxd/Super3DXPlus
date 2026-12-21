@@ -298,6 +298,9 @@ static void gb_rival(menu_state *m, const ghost *g, int rematch) {
   int from = m->gb.step;
   m->gb.who = *g;
   m->gb.rematch = rematch;
+  /* (issue 138: a crash right after this; the log says which ghost it was) */
+  fprintf(stderr, "ghost menu: rival picked: source %d area %d ramp %d route %d, maker %d car %d colour %d, power %d handling %d, dress %d aero %d wing %d wheel %d neon %d, run %u bytes%s\n",
+          g->source, g->area, g->ramp, g->route, g->maker, g->car, g->color, g->power, g->handling, g->dress, g->aero, g->wing, g->wheel, g->neon, g->run_len, rematch ? ", rematch" : "");
   m->gb.tutorial = 0;
   if (from != GB_AREA) m->gb.list_sel = m->sel;
   gb_go(m, GB_DECIDE, 0);
@@ -690,7 +693,7 @@ static void gb_draw_ghost_item(const gb_strip *st, const ghost *g, int f, int mi
   }
   for (int i = 0; i < 12; ++i) sw[n++] = (anm_swap){ anm_sprite(DATE[i]), tm ? anm_sprite(DIGIT[d[i]]) : -1 };
   if (!tm) sw[n++] = (anm_swap){ anm_sprite(PIC_menu_p_car_date_period), -1 }, sw[n++] = (anm_swap){ anm_sprite(PIC_menu_p_car_date_colon), -1 };
-  sw[n++] = (anm_swap){ anm_sprite(PIC_38RS_name_001_template), anm_sprite(gb_car(g)->plate) };
+  sw[n++] = (anm_swap){ anm_sprite(PIC_38RS_name_001_template), anm_sprite(cardb_plate(gb_car(g), g->color)) };
   sw[n++] = (anm_swap){ anm_sprite(PIC_menu_p_yn_coin_0_template), -1 };
   sw[n++] = (anm_swap){ anm_sprite(PIC_menu_f_28_font), -1 };
   if (st->power >= 0) sw[n++] = (anm_swap){ anm_sprite(st->power), -1 };
@@ -766,7 +769,7 @@ static void gb_draw_strip(const menu_state *m, void (*draw3d)(void *), void *ctx
 static void gb_plate(int anim, int f, const ghost *g, const ghost *other, float x, float y, float sy, float a, const anm_swap *more, int nmore) {
   const cardb_car *c = gb_car(g);
   int ph = is_r35(c) || (other && is_r35(gb_car(other)));
-  anm_swap sw[16] = { { anm_sprite(T_PLATE_CAR), anm_sprite(c->plate) }, { anm_sprite(T_PLATE_POWER), -1 }, { anm_sprite(T_PLATE_HANDLING), -1 },
+  anm_swap sw[16] = { { anm_sprite(T_PLATE_CAR), anm_sprite(cardb_plate(c, g->color)) }, { anm_sprite(T_PLATE_POWER), -1 }, { anm_sprite(T_PLATE_HANDLING), -1 },
                       { anm_sprite(T_PLATE_CLASS), -1 }, { anm_sprite(T_PLATE_TITLE), -1 }, { anm_sprite(T_PLATE_NAME), -1 } };
   int n = 6;
   for (int i = 0; i < nmore && n < 16; ++i) sw[n++] = more[i];
@@ -830,7 +833,7 @@ static void gb_draw_areas(const menu_state *m) {
   anm_draw_ex(GB.course, st_frame(m), 1, gb_area_dx(m), 0, sw, n);
   if (!level && GB.course2 >= 0) {
     const ghost *g = &m->gb.areas[GB_ORDER[gb_first_area(m)]];
-    anm_swap c[3] = { { anm_sprite(PIC_menu_f_28_1_font), -1 }, { anm_sprite(PIC_cons_p_rival_car_xxx_template), anm_sprite(gb_car(g)->plate) },
+    anm_swap c[3] = { { anm_sprite(PIC_menu_f_28_1_font), -1 }, { anm_sprite(PIC_cons_p_rival_car_xxx_template), anm_sprite(cardb_plate(gb_car(g), g->color)) },
                       { anm_sprite(PIC_menu_p_course_tg_kensaku), m->gb.flow == GB_FLOW_NAME ? anm_sprite(PIC_menu_p_course_tg_kensaku) : -1 } };
     float x, y, k, a;
     anm_draw_ex(GB.course2, 0, 1, 0, 0, c, 3);
@@ -1042,7 +1045,7 @@ static void gb_draw(const menu_state *m, int clock, int bars, float screen_w, fl
     break;
   case GB_SEARCH: {
     int f = st_frame(m);
-    draw_bg_logo(chosen_car(m, m->car), clock % 240, 1);
+    draw_bg_logo(chosen_car(m, m->car), shown_color(m, m->car), clock % 240, 1);
     if ((!m->gb.has_history || !m->gb.has_rematch) && GB.grayout >= 0) {
       anm_swap sw[2] = { { anm_sprite(PIC_menu_p_tg_lv_lock_2_template), m->gb.has_history ? -1 : anm_sprite(PIC_menu_p_tg_lv_lock) },
                          { anm_sprite(PIC_menu_p_tg_lv_lock_1_template), m->gb.has_rematch ? -1 : anm_sprite(PIC_menu_p_tg_lv_lock) } };
@@ -1053,7 +1056,7 @@ static void gb_draw(const menu_state *m, int clock, int bars, float screen_w, fl
     break;
   }
   case GB_NAMESUB:
-    draw_bg_logo(chosen_car(m, m->car), clock % 240, 1);
+    draw_bg_logo(chosen_car(m, m->car), shown_color(m, m->car), clock % 240, 1);
     anm_draw(GB.search2, st_frame(m), 1);
     mes = PIC_menu_p_topbar_mes_name_tg;
     break;
@@ -1065,8 +1068,8 @@ static void gb_draw(const menu_state *m, int clock, int bars, float screen_w, fl
     int last = anm_frames(GB.decide) - 1, ramp = m->gb.who.ramp < GB_RAMPS ? m->gb.who.ramp : 0;
     anm_swap sw[3] = { { anm_sprite(PIC_menu_p_pre_decide_area_2), anm_sprite(GB_AREA_PIC[m->gb.who.area & 7]) },
                        { anm_sprite(PIC_menu_p_pre_decide_ramp_01ab), anm_sprite(GB_RAMP_PIC[ramp][2]) },
-                       { anm_sprite(PIC_cons_p_rival_car_xxx_template), anm_sprite(gb_car(&m->gb.who)->plate) } };
-    draw_bg_logo(gb_car(&m->gb.who), clock % 240, 1);
+                       { anm_sprite(PIC_cons_p_rival_car_xxx_template), anm_sprite(cardb_plate(gb_car(&m->gb.who), m->gb.who.color)) } };
+    draw_bg_logo(gb_car(&m->gb.who), m->gb.who.color, clock % 240, 1);
     if (draw3d) draw3d(ctx);
     gb_plate(GB.decide, m->card_t < last ? m->card_t : last, &m->gb.who, NULL, 0, 0, 1, 1, sw, 3);
     if (m->gb.who.crown && GB.decide_crown >= 0) {

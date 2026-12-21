@@ -871,6 +871,13 @@ static size_t ao_upload(wpk_scene *s) {
  * time zone select went back to the morning). */
 /* a road's texture by its name (the asphalt and its painted lines, render_hq's WET):
  * "asph", "line" or "roadtile" in it, any case */
+/* tex_wet's other bit: a map's painted shadow (fk_shadow_00, sk_nk_shadow, nk_kabe_shadow_01...), laid a little off the road or wall it darkens:
+ * drawn pulled towards the eye by DECAL_PULL of its distance (wpk_draw), so it stays in front of that surface however far (issue 143: Fukuoka's
+ * under its bridges, 0.1 to 0.3 below them, flickered as the depth buffer lost the difference). A matrix, not glPolygonOffset: the Vulkan
+ * layer has none, and a depth offset's world size grows with the square of the distance. */
+#define TEX_DECAL 2
+#define DECAL_PULL 0.001f
+
 static int road_texture(const char *name) {
   static const char *const words[] = { "asph", "line", "roadtile" };
   for (const char *n = name; *n; ++n)
@@ -970,7 +977,8 @@ int wpk_open(wpk_scene *s, const char *path) {
   /* paint textures: "p<k>:<name of the texture they replace>" */
   const wpk_tex *tex = s->tex_tbl;
   s->driver_tex = s->lit ? wpk_find_texture(s, "body04") : -1;
-  for (uint32_t i = 0; s->tex_wet && !v3 && i < h.n_tex; ++i) s->tex_wet[i] = (unsigned char)road_texture(tex[i].name);
+  for (uint32_t i = 0; s->tex_wet && !v3 && i < h.n_tex; ++i)
+    s->tex_wet[i] = (unsigned char)(road_texture(tex[i].name) | (strstr(tex[i].name, "shadow") ? TEX_DECAL : 0));
   for (uint32_t i = 0; i < h.n_tex; ++i) {
     const char *n = tex[i].name;
     if (n[0] != 'p' || n[1] < '0' || n[1] > '9') continue;
@@ -2803,7 +2811,8 @@ void wpk_draw(const wpk_scene *s, const mat4 *view_proj, const mat4 *model, cons
   uint32_t gloss_tex = 0, gloss_cube = 0;
   static int core_on = -1; /* (test: MT3DX_NOCORE=1 the blended batches without their solid core pass) */
   if (core_on < 0) core_on = getenv("MT3DX_NOCORE") == NULL;
-  int core_set = 0, fringe_set = 0;
+  int core_set = 0, fringe_set = 0, decal_set = 0;
+  mat4 decal_mvp;
   for (uint32_t c = 0; c < s->n_chunk; ++c) {
     const wpk_chunk *ch = &s->chunks[c];
     float range;
@@ -2825,12 +2834,19 @@ void wpk_draw(const wpk_scene *s, const mat4 *view_proj, const mat4 *model, cons
     if (ch->group >= WPK_CTIRE && ch->group < WPK_CTIRE + 4) {
       if (!p->wheel_custom) continue;
       wheel = (int)(ch->group - WPK_CTIRE);
+    } else if (ch->group >= WPK_WHEEL_MID && ch->group < WPK_WHEEL_LOW + 4) { /* (the menus' wheel model or the race's) */
+      int low = ch->group >= WPK_WHEEL_LOW;
+      if (low != (p->race_wheels != 0) || p->wheel_custom) continue;
+      wheel = (int)(ch->group - (low ? WPK_WHEEL_LOW : WPK_WHEEL_MID));
     } else if (wheel >= 0 && p->wheel_custom) {
       continue;
     }
     if (wheel >= 0 && p->wheel_side && wheel != p->wheel_side - 1) continue;
     if (wheel >= 0) {
       range = p->range[WPK_GROUND]; /* as the body */
+    } else if (ch->group == WPK_PLATE) {
+      if (!p->plate) continue;
+      range = p->range[WPK_GROUND];
     } else if (ch->group == WPK_LAMP_OFF || ch->group == WPK_LAMP_ON) {
       if ((ch->group == WPK_LAMP_ON) != (p->lamps_on != 0)) continue;
       range = p->range[WPK_GROUND];
@@ -2992,7 +3008,7 @@ void wpk_draw(const wpk_scene *s, const mat4 *view_proj, const mat4 *model, cons
         }
       }
       if (wet > 0.0f && cur == pr) {
-        float w = b->tex < s->n_tex && s->tex_wet[b->tex] ? wet : 0.0f;
+        float w = b->tex < s->n_tex && (s->tex_wet[b->tex] & 1) ? wet : 0.0f;
         if (w != wet_set) glUniform1f(pr->wet, wet_set = w);
       }
       if (b->flags != last_flags) {
@@ -3021,6 +3037,18 @@ void wpk_draw(const wpk_scene *s, const mat4 *view_proj, const mat4 *model, cons
         glBindTexture(GL_TEXTURE_2D, b->tex == 0xFFFF ? white_tex : s->textures[b->tex]);
       }
       bind_batch(s, b, &bound);
+      static int decal_on = -1; /* (test: MT3DX_NO_DECAL=1 the shadows drawn where they lie, as before issue 143) */
+      if (decal_on < 0) decal_on = getenv("MT3DX_NO_DECAL") == NULL;
+      const int decal = decal_on && !s->lit && !turned && s->tex_wet && b->tex < s->n_tex && (s->tex_wet[b->tex] & TEX_DECAL);
+      if (decal) {
+        if (!decal_set) { /* (the scale about the eye: x -> eye + (1 - DECAL_PULL)(x - eye)) */
+          mat4 pull = mat4_identity();
+          for (int r = 0; r < 3; ++r) pull.m[5 * r] = 1.0f - DECAL_PULL, pull.m[12 + r] = DECAL_PULL * eye_local[r];
+          decal_mvp = mat4_mul(mvp, pull);
+          decal_set = 1;
+        }
+        glUniformMatrix4fv(cur->mvp, 1, GL_FALSE, decal_mvp.m);
+      }
       if (core != core_set) glUniform1f(pr->alpha_ref, (core_set = core) ? CORE_ALPHA : 0.5f);
       /* a car's glass (blended, no depth write, one batch for all its windows): the far windows' faces first, then the near's, so one seen
        * through another layers right (the faces turned away from the eye, then those turned to it). The menus' as the arcade's: the faces
@@ -3038,6 +3066,7 @@ void wpk_draw(const wpk_scene *s, const mat4 *view_proj, const mat4 *model, cons
       }
       glDrawElements(GL_TRIANGLES, (GLsizei)b->count, GL_UNSIGNED_SHORT, (const void *)(uintptr_t)b->ioff);
       if (one_glass) glDepthMask(GL_FALSE);
+      if (decal) glUniformMatrix4fv(cur->mvp, 1, GL_FALSE, cur_mvp);
       if (b->tex != 0xFFFF) s->tex_warm[b->tex] = 1;
       s->pools[b->pool].warm = 1;
       p->draws++;

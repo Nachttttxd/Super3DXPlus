@@ -12,7 +12,9 @@ usage: cardb.py <main> <arcade data/car dir>
 - get_car_model_data(model) (A(0x88dc0c8)): +0 and +4 the car's name in two lines (the card's
   Type, clSeqCardDisp1), +8 colour name (UTF-8), +0xc colour swatch,
   +0x14 car logo, +0x18 drive layout, +0x1c gears (menu_p_carsel_speed_4..6), +0x24 the
-  background logo, +0x2c the car's name plate.
+  background logo, +0x2c the car's name plate. +0x10 and +0x20 are the model's own logos: a trim's where a colour is one
+  (the Bathurst R FD3S, the Evos' RS, the R34 Nür, the GDB spec C, the GC8 type RA: issue 149), set by every model's case
+  (+0x14 and +0x24 only by a car's first); +0 / +4 and +0x2c likewise the trim's name and plate.
 - nsCarParts::CarIDGetFromModelID (A(0x893dd48)), BNGCarIDGetFromCarID (A(0x893cd6c)): the car of
   a model and its ECarType for yt::CSetting::GetSettingPt.
 - the special (custom) colours: get_car_color_name_icon (A(0x88e9ad8), the card's colour bonus uses it) by car id and model gives
@@ -160,6 +162,10 @@ class Main:
         return data[:data.index(b"\0")].decode("utf8")
 
 
+def cstring(t):
+    return '"%s"' % t.replace("\\", "/").replace('"', "'")
+
+
 def main():
     m = Main(sys.argv[1])
     COLOR_ICON = dyn_symbol(sys.argv[1], "_Z23get_car_color_name_iconiii")
@@ -175,6 +181,7 @@ def main():
         SPEED_GEARS.clear()
         SPEED_GEARS.update({gid: 4 + n for n, gid in enumerate(ids)})
     texts, packs, makers, gone = [], {}, [], []
+    model_data = m.call(A(0x88DC0C8), 0)  # (the function's one static answer, filled anew by each call)
     on_disk = {f.lower(): f for f in os.listdir(car_dir)}
     lists = []
     for mk in range(6):
@@ -205,6 +212,8 @@ def main():
                 folders[k] = on_disk.get(folders[k].lower(), folders[k])
             colors = []
             for model in range(ranges[k][0], ranges[k][1] + 1):
+                for off in (0, 4, 0x10, 0x20, 0x2C):  # (a case that leaves one alone: 0, not the model before's)
+                    m.w32(model_data + off, 0)
                 d = m.call(A(0x88DC0C8), model)
                 v = [m.r32(d + 4 * i) for i in range(12)]
                 name = m.cstr(v[2]) or (HIDDEN_COLOR.get(k, "") if mk == 6 else "")
@@ -220,8 +229,10 @@ def main():
                 if name not in texts:
                     texts.append(name)
                 packs[folders[owner]].append(model)
+                trim = "%s %s" % (m.cstr(v[0]).strip(), m.cstr(v[1])) if v[0] and v[1] else ""
                 colors.append(dict(model=model, name=name, text=TEXT_FIRST + texts.index(name), swatch=v[3],
-                                   folder=folders[owner], paint=paint, type=ctype, gears=SPEED_GEARS[v[7]]))
+                                   folder=folders[owner], paint=paint, type=ctype, gears=SPEED_GEARS[v[7]],
+                                   logo=max(v[4], 0), bglogo=max(v[8], 0), plate=max(v[11], 0), trim=trim))
             custom = []
             owner_folder = colors[0]["folder"] if colors else folders[k]
             lua_path = f"{car_dir}/{owner_folder}/car.lua"
@@ -315,6 +326,8 @@ def main():
          "  int swatch, name;  /* colour swatch sprite, colour name text sprite (menu.bin) */",
          "  int pack, paint;   /* the car model file (CARDB_PACKS) and its paint */",
          "  int type, gears;   /* ECarType for the physics, forward gears */",
+         "  int logo, bglogo, plate; /* this colour's model's own (a trim's: the Bathurst R, the Nur; 0 the car's) */",
+         "  const char *trim;  /* its name where it is another than the car's (else NULL) */",
          "} cardb_color;", "",
          "typedef struct {",
          "  int swatch, name;  /* a special colour's swatch and name text sprites (menu.bin) */",
@@ -362,8 +375,10 @@ def main():
     for mk in makers:
         h.append("  { /* %s */" % mk["name"])
         for c in mk["cars"]:
-            cols = ", ".join("{ %d, %d, %d, %d, %d, %d }" % (x["swatch"], x["text"], folder_list.index(x["folder"]),
-                                                             x["paint"], x["type"], x["gears"]) for x in c["colors"])
+            cols = ", ".join("{ %d, %d, %d, %d, %d, %d, %d, %d, %d, %s }" % (
+                x["swatch"], x["text"], folder_list.index(x["folder"]), x["paint"], x["type"], x["gears"], x.get("logo", 0),
+                x.get("bglogo", 0), x.get("plate", 0), cstring(x["trim"]) if x.get("trim") and x["trim"] != c["label"] else "NULL")
+                for x in c["colors"])
             cust = ", ".join("{ %d, %d, %d }" % (x["swatch"], x["text"], x["paint"]) for x in c["custom"])
             h.append('    { "%s", %d, %d, %d, %d, %d, %d, %d, { %s }, %d, { %s }, %d },' % (
                 c["label"].replace('"', "'"), c["logo"], c["drive"], c["speed"], c["bglogo"], c["plate"], c["hp"],
@@ -375,7 +390,13 @@ def main():
         h.append("  },")
     h.append("};")
     h.append("")
-    h += ["static inline int cardb_is_rival(int maker, int car) { return maker == CARDB_HIDDEN && car >= CARDB_RIVAL0 && car < CARDB_RIVAL0 + CARDB_NRIVALS; }",
+    h += ["/* colour `color` of a car (out of range: the car's own): its logos, name plate and name, a trim's where the colour is one (issue 149) */",
+          "static inline const cardb_color *cardb_col(const cardb_car *c, int color) { return c && color >= 0 && color < c->ncolors ? &c->colors[color] : 0; }",
+          "static inline int cardb_logo(const cardb_car *c, int color) { const cardb_color *k = cardb_col(c, color); return k && k->logo > 0 ? k->logo : c->logo; }",
+          "static inline int cardb_bglogo(const cardb_car *c, int color) { const cardb_color *k = cardb_col(c, color); return k && k->bglogo > 0 ? k->bglogo : c->bglogo; }",
+          "static inline int cardb_plate(const cardb_car *c, int color) { const cardb_color *k = cardb_col(c, color); return k && k->plate > 0 ? k->plate : c->plate; }",
+          "static inline const char *cardb_trim(const cardb_car *c, int color) { const cardb_color *k = cardb_col(c, color); return k && k->trim ? k->trim : c->label; }",
+"static inline int cardb_is_rival(int maker, int car) { return maker == CARDB_HIDDEN && car >= CARDB_RIVAL0 && car < CARDB_RIVAL0 + CARDB_NRIVALS; }",
           "/* a car as the online servers have it (the arcade's makers: this build's maker + CARDB_MAKER0, the same in every build) into this build's: 1 done;",
           " * a maker this build leaves out (the Gemballa cars of an Export build without them) is the Z33 standing in, as the versus has it; 0 no such car */",
           "static inline int cardb_from_wire(int wire_maker, int car_in, int *maker, int *car) {",

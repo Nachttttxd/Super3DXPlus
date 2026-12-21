@@ -29,5 +29,11 @@ typedef struct {
 /* each frame: the requests' answers. 1 when a new ranking came in (*rows, *n: every course's top ten, by course then time), -1 when it is off
  * again (the machine's to be shown), else 0 */
 int tarank_poll(const tarank_row **rows, int *n);
+/* where the last run sent stands on its course's board (the server's answer): its best in any car rank of of, its best in this car car_rank of
+ * car_of (0: none); kept: it was the card's new best in that car; flagged: held for a moderator (no places). 1 once per run answered */
+typedef struct {
+  int rank, of, car_rank, car_of, kept, flagged;
+} tarank_place;
+int tarank_placed(tarank_place *p);
 
 #endif

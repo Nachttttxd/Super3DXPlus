@@ -16,10 +16,11 @@ enum { MENU_ASPECT_FREE, MENU_ASPECT_4_3, MENU_ASPECT_16_9, MENU_ASPECTS }; /* (
 enum { MENU_PAGE_GAMEPLAY, MENU_PAGE_DISPLAY, MENU_PAGE_GRAPHICS, MENU_PAGES }; /* (the game options' pages, one screen: MENU_GRAPHICS) */
 enum { MENU_PC_PACE_AUTO, MENU_PC_PACE_HOLD, MENU_PC_PACE_GPU_WAIT, MENU_PC_PACE_VRR_CAP, MENU_PC_PACES };
 #define MENU_FPS_CAPS 8 /* (FPS LIMIT: menu.c MENU_FPS_CAP[]) */
-/* an online service in use: the services on and that one of ONLINE SERVICES SETTINGS */
-#define MENU_SRV_VS(m) ((m)->srv.on && (m)->srv.vs)
-#define MENU_SRV_GB(m) ((m)->srv.on && (m)->srv.gb)
-#define MENU_SRV_TA(m) ((m)->srv.on && (m)->srv.ta)
+/* an online service in use: the services on and that one of ONLINE SERVICES SETTINGS, and the device on a network (without one the services work
+ * as off: the local ghosts and ranking, and the online rows hidden) */
+#define MENU_SRV_VS(m) ((m)->srv.on && (m)->srv.vs && (m)->srv.has_net)
+#define MENU_SRV_GB(m) ((m)->srv.on && (m)->srv.gb && (m)->srv.has_net)
+#define MENU_SRV_TA(m) ((m)->srv.on && (m)->srv.ta && (m)->srv.has_net)
 /* a service the server turns away now: all of them by its gate (panic, too old), or this one by its own switch (srv.off, MENU_OFF_*) */
 enum { MENU_OFF_VS = 1, MENU_OFF_GB = 2, MENU_OFF_TA = 4 };
 #define MENU_GATED(m, f) ((m)->srv.gate || ((m)->srv.off & (f)))
@@ -110,7 +111,7 @@ typedef struct {
 
 /* The time attack ranking, the machine's (every save's runs): per course (the time attack slot, 0..14) the best runs, fastest first,
  * for the attract loop's ranking screen, the result's place and the console's RECORD TIME. */
-#define PORT_VERSION "1.3.0" /* the release's version, shown on the INFORMATION screen (and in CHANGELOG.md's heading) */
+#define PORT_VERSION "1.3.1" /* the release's version, shown on the INFORMATION screen (and in CHANGELOG.md's heading) */
 #define MENU_RANK_COURSES 16 /* the arcade's 15 slots (stage - 363) and the port's Hakone Outbound (car.c, issue 73) */
 #define MENU_RANK_KEEP 30
 typedef struct {
@@ -149,6 +150,21 @@ typedef struct {
   int rum[4];   /* the controller vibration (MENU_RUMBLE), each in tenths 0..10: overall, wall hits, expansion joints, tyre slip */
   int cam_shake; /* the camera shake in tenths 0..10 (CAMERA SHAKE in the game options): 10 is the arcade's own, 0 a steady view */
   int rum_row;  /* the vibration screen's row */
+  int extras_row; /* the EXTRAS list's row */
+  /* EXTRAS' CAR VIEWER (menu.c viewer_*): the car, the camera, the settings (mode .. info kept with the options) */
+  struct {
+    int pick;                      /* its car being chosen: 1 from EXTRAS, 2 from CHANGE CAR (the car on hand put back after, in keep) */
+    int keep[7];
+    int has, own, maker, car, color; /* the car looked at: a garage car (own, found again by own_used) or a stock one (own -1) */
+    long long own_used;
+    float yaw, pitch, px, py, dnow, zacc;
+    int idle, panel, row, hide, held, hot;
+    int drag, moved[2], on_ui[2], tap;
+    float lx[2], ly[2], sx[2], sy[2], ddx[2], ddy[2], wheel, tx, ty;
+    int mode, spin, bg, fov, dist, light, info;
+    int stopped, spin_keep; /* (the auto orbit turned OFF by a hand turn or move, and the speed it had: RESET CAMERA puts it back) */
+    int set; /* (the settings read from the options, or given their defaults: viewer_open) */
+  } vw;
   int disp_row; /* the display options screen's row (MENU_DISPLAY, PC) */
   int gfx_row;  /* the graphics screen's row (MENU_GRAPHICS) */
   int rev_tone_on; /* REV LIMIT BUZZER (options screen, saved, on by default): the rotary cars' rev limit tone (snd_set_rev_tone) */
@@ -286,6 +302,7 @@ typedef struct {
   /* FOG (GRAPHICS: MENU_FOG_*, issue 82), SPEED BLUR (GRAPHICS: the arcade's radial blur at speed in tenths 0..10, issue 86) and BUMPER CAMERA FOV
    * (GAMEPLAY: 0 the arcade's, else MENU_ROOF_FOV[] degrees up and down, issue 83); all saved */
   int fog_lv, blur_pct, roof_fov, chase_fov; /* (chase_fov: the same steps for the view from behind) */
+  int hd_wheels; /* GRAPHICS > RACE WHEELS: 1 DETAILED (the menus' wheel models in the race too), 0 ARCADE (the race's own lighter ones, issue 145) */
   int glow_on; /* GRAPHICS > NEON GLOW: the night maps' fake bloom (render_flare), the arcade's, on */
   int menu_music, menu_music_have; /* VOLUME > MUSIC > MENU MUSIC (issue 94): the entry and select music of 3DX+ (0), 3DX (1) or Maxi 3 (2), saved; and whether the data has the other two's */
   int dynres_row; /* DYNAMIC RESOLUTION shown (not on a Mali, whose steps are off) */
@@ -317,7 +334,8 @@ typedef struct {
       int state;   /* MENU_SRV_* */
     } list[MENU_SRV_MAX];
     int changed;   /* to be saved (app.c) */
-    int has_net;   /* the device has a network connection (app.c): the first start's question only then */
+    int has_net;   /* the device has a network connection (app.c, looked at again every few seconds in the menus): the first start's question
+                    * and the online rows only then */
     /* the screens: the list's cursor (servers, then ADD, REMOVE), the server last on it, the add screen and its field and keys, a press by mouse */
     int row, pick, adding, key, tap;
     char add[72];
@@ -332,9 +350,12 @@ typedef struct {
      * time between two REFRESH presses, a hosted game's listing, an online ghost race's check */
     int off, gate_why;
     int list_s, refresh_s, lobby_s, link_s;
+    /* ONLINE SERVICES SETTINGS' DELETE MY ONLINE RUNS (the card in use's, on the server in use): pressed once it asks again (del_arm frames), twice
+     * del_go (app.c sends it); del_state 1 sent, 2 done, 3 failed, 4 no card in hand */
+    int del_arm, del_go, del_state;
   } srv;
   unsigned input_n; /* presses so far (any key, button or tap on a menu): the server browser stops refreshing itself when nobody is there */
-  int fw_row; /* the Windows player's rows in the network options: the firewall and the log folder (app_firewall_row) */
+  int fw_row; /* the Windows player's row in the network options: the firewall (app_firewall_row); OPEN LOG FOLDER goes with win_row */
   int win_row, fullscreen; /* the PC player's WINDOW MODE row (win_row), and the mode: 0 windowed, 1 fullscreen */
   /* the gear key pressed; the maker under the cursor meanwhile; the screen it was pressed on
    * (the maker select or the SAVE DATA screen) */
@@ -578,6 +599,7 @@ typedef struct {
     unsigned char mismatch[MENU_VS_PLAYERS]; /* a player on another build (app.c VS_BUILD): no start with one */
     int ready, auto_ready;  /* this player is ready for the next round (a click each round; the host's START waits for every other player), and clicks it by itself (AUTO READY, saved) */
     unsigned char ready_of[MENU_VS_PLAYERS]; /* each player's, from its status */
+    unsigned char ping_of[MENU_VS_PLAYERS]; /* each player's round trip to the host, from its profile: 1 + ms / 10, 0 not known */
     int rules_open; /* the host's GAME SETTINGS page is over the lobby (vs_rules) */
     int timer_on, traffic_on, density; /* its rows beside all_out, saved; the host's go to all: the versus' own TIME LIMIT, the traffic, how much (car.h CAR_DENSITY_*) */
     int free; /* FREE DRIVE (hidden, experimental): this machine's own versus game, started at once, 99 km (app.c vs_menu) */
@@ -619,9 +641,15 @@ typedef struct {
      * player (pressed twice: kick_arm, then the app's kick) */
     char host_pw[9], pw[9];
     int pw_ask;
+    /* the host's own password, typed on the join screen's keyboard over GAME SETTINGS (pw_edit): SET takes pw_new, RANDOM makes one */
+    int pw_edit;
+    char pw_new[9];
+    int pw_new_caret, pw_new_sel_a, pw_new_drag;
     int pw_caret, pw_sel_a, pw_drag;
     int kick_arm, kick_arm_t; /* the place whose KICK reads SURE? (1 + it), for these frames */
     int kick;          /* the screen's ask: kick place kick - 1 (the app clears it) */
+    int pmenu;         /* the host's player menu (the ... on a player's row: MAKE HOST, KICK) open on place pmenu - 1 */
+    int make_host;     /* the screen's ask: hand the game to place make_host - 1, staying as a player (the app clears it) */
     /* the area vote (MENU_VS_AREA, the arcade's clseqJoCourseSelectThread): the app opens it
      * (area_go) when the host's START opens the vote, fills in the others' cards from their
      * status (menu_vs_status) and the host's result (area_final); the screen keeps this
@@ -731,7 +759,8 @@ enum { MENU_MOVIE, MENU_TITLE, MENU_RANKING, MENU_LOGO, MENU_PROLOGUE, MENU_STAR
        MENU_CARD, MENU_LVUP, MENU_ST_EFF, MENU_TG_WHEEL, MENU_TG_SELECT, MENU_TG_MAKER, MENU_NAME,
        MENU_TG_VINYL, MENU_VS, MENU_VS_SEL, MENU_VS_AREA, MENU_VS_MATCH, MENU_SHOGO, MENU_VS_STAR, MENU_INFO, MENU_LAYOUT, MENU_POEM, MENU_BONUS, MENU_CARDSET, MENU_BINDINGS, MENU_HUDOPT, MENU_VOLUME, MENU_PORTINFO, MENU_RUMBLE, MENU_MILAGE, MENU_DISPLAY, MENU_NETWORK, MENU_GRAPHICS, MENU_TENCLR, MENU_GHOST, MENU_GHOST_GET,
        MENU_ONLINE_ASK /* the first start's question: online services on or off */, MENU_SERVERS /* NETWORK OPTIONS' CHANGE SERVER */,
-       MENU_SAVEDATA /* GAMEPLAY's SAVE DATA: export, import */ };
+       MENU_SAVEDATA /* GAMEPLAY's SAVE DATA: export, import */,
+       MENU_EXTRAS /* the main menu's EXTRAS: a list of tools and modes (menu.c EXTRAS_ITEMS) */, MENU_VIEWER /* EXTRAS' CAR VIEWER */ };
 enum { MENU_SD_MAIN, MENU_SD_PICK, MENU_SD_SURE, MENU_SD_DONE };
 enum { MENU_SD_ACT_NONE, MENU_SD_ACT_EXPORT, MENU_SD_ACT_LIST, MENU_SD_ACT_IMPORT, MENU_SD_ACT_FOLDER, MENU_SD_ACT_PHONE_PICK, MENU_SD_ACT_RESTART };
 enum { MENU_GAME_STORY, MENU_GAME_TEN, MENU_GAME_TA, MENU_GAME_VS, MENU_GAME_GHOST };
@@ -739,6 +768,10 @@ enum { MENU_GAME_STORY, MENU_GAME_TEN, MENU_GAME_TA, MENU_GAME_VS, MENU_GAME_GHO
 static const int MENU_ANISO[5] = { 1, 2, 4, 8, 16 };
 /* DRAW DISTANCE's steps (GRAPHICS, saved): the draw ranges and the far plane times these (0, the arcade's, by default) */
 #define MENU_FAR_STEPS 3
+/* the car viewer's backgrounds (STOCK, BLACK, WHITE, GREEN, BLUE) and fields of view */
+#define MENU_VW_BGS 5
+#define MENU_VW_FOVS 10
+#define MENU_VW_FOV_DEFAULT 3 /* (50: less of the near corner looming than the menus' 73) */
 /* FOG: the map's own (the arcade's FogParam), twice as far off, none */
 enum { MENU_FOG_ARCADE, MENU_FOG_LIGHT, MENU_FOG_OFF, MENU_FOGS };
 /* the back mirror's reach: the port's own short one (STANDARD), three times as far, or as far as the view ahead (DRAW DISTANCE's) */
@@ -778,6 +811,8 @@ typedef struct {
   /* the driver at the wheel: constructBody shows DRIVER with the modes of a race (0, 3) alone, which the versus' cars flying in have too
    * (clSeqJoMatchingInformation; the ghost battle's clSeqTgMatchingInformation the menus' 1) */
   int driver;
+  /* its black name plate (render_params.plate): the screens whose car constructBody builds with mode 2, the port's car and colour selects */
+  int plate;
 } menu_car;
 typedef struct {
   int n;
@@ -888,6 +923,12 @@ void menu_pause_open(menu_state *m);
 void menu_pause_choose(menu_state *m, int k);
 void menu_pause_select(menu_state *m, int k);
 int menu_exit_requested(const menu_state *m);
+/* the car viewer (EXTRAS): the right button's drag (btn 1; the left is menu_touch's), the wheel's notches, a key (its menu action or -1; 1 when the
+ * key is the viewer's alone), and whether it is the screen (a right click is then no BACK) */
+void menu_viewer_mouse(menu_state *m, int btn, int phase, float x, float y);
+void menu_viewer_wheel(menu_state *m, float v);
+int menu_viewer_key(menu_state *m, int kind, int code, int act, int down, int repeat);
+int menu_viewer_on(const menu_state *m);
 /* Advance it by dt seconds: MENU_PAUSED while it is up, MENU_RESUME once CONTINUE is decided
  * and the box has faded, MENU_RESTART once RESTART is and the screen is black (app.c starts the race
  * over), MENU_LEAVE once EXIT is decided and the screen is white. Then the

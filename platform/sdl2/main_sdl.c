@@ -813,6 +813,8 @@ static int game(void *arg) {
       else if (ev[i].kind == 6) app_tune(-1);
       else if (ev[i].kind == 7) app_set_fullscreen(!app_fullscreen()); /* F11, Alt+Enter */
       else if (ev[i].kind == 8) { if (!app_bind_capturing() && !app_racing() && !app_right_click(ev[i].x, ev[i].y)) app_menu_action(BM_BACK); } /* a right click: BACK in the menus, the pause menu and the results */
+      else if (ev[i].kind == 9) app_mouse_right(ev[i].phase, ev[i].x, ev[i].y); /* (the right button's drag) */
+      else if (ev[i].kind == 10) app_mouse_wheel(ev[i].x);
       else if (ev[i].kind == 2) app_input(ev[i].phase, ev[i].code, ev[i].flags & 1, ev[i].flags >> 1); /* (the bindings) */
       else app_touch((void *)(intptr_t)1, ev[i].phase, ev[i].x, ev[i].y);
     }
@@ -850,6 +852,12 @@ static int game(void *arg) {
       if (act == 1) firewall_repair();
       if (act == 2) ShellExecuteA(NULL, "open", app_save_folder(), NULL, NULL, SW_SHOWNORMAL); /* (log.txt is in it) */
       if (act == 7) ShellExecuteA(NULL, "open", app_exports_folder(), NULL, NULL, SW_SHOWNORMAL); /* (SAVE DATA's exports) */
+#else
+      if (act == 2) { /* (Linux and macOS: the file manager, through SDL) */
+        char url[1300], abs_dir[1200];
+        snprintf(url, sizeof url, "file://%s", realpath(app_save_folder(), abs_dir) ? abs_dir : app_save_folder());
+        if (SDL_OpenURL(url) != 0) fprintf(stderr, "open log folder: %s (%s)\n", SDL_GetError(), app_save_folder());
+      }
 #endif
     }
     P.cursor_hide = app_racing() && !app_panel_open(); /* (the pointer stays for the F4 / F5 panels, which take clicks) */
@@ -1488,6 +1496,24 @@ int main(int argc, char **argv) {
       if (freopen(lp, "w", stderr)) setvbuf(stderr, NULL, _IOLBF, 0);
     }
   }
+#else
+  /* Linux and macOS likewise: <save>/log.txt, the last run's kept as log-prev.txt, whether started from a terminal, play.sh or a desktop launcher
+   * (whose stderr is a pipe or socket to the system journal, so a pipe is not taken as "sent somewhere"). Left alone when stderr already goes to
+   * a file (the Pi's service appends to game.log, `2> log.txt`) or with MT3DX_STDERR set. A terminal is told where the log went. */
+  if (!getenv("MT3DX_STDERR")) {
+    struct stat st;
+    if (fstat(2, &st) != 0 || !S_ISREG(st.st_mode)) {
+      char lp[1200], pp[1200];
+      snprintf(lp, sizeof lp, "%s/log.txt", P.save_dir);
+      snprintf(pp, sizeof pp, "%s/log-prev.txt", P.save_dir);
+      if (isatty(2)) fprintf(stderr, "the log is in %s (MT3DX_STDERR=1 keeps it here)\n", lp);
+      log_scrub_file(lp);
+      remove(pp);
+      rename(lp, pp);
+      snprintf(P.log_file, sizeof P.log_file, "%s", lp);
+      if (freopen(lp, "w", stderr)) setvbuf(stderr, NULL, _IOLBF, 0);
+    }
+  }
 #endif
   log_async_start(); /* (the log's lines written by a thread of their own, not the game's: log_async_start) */
   savedata_apply_pending(P.save_dir); /* (an import asked for last time: before anything reads the save) */
@@ -1674,7 +1700,7 @@ int main(int argc, char **argv) {
   vpad_init();
   vwheel_init();
   const double vpad_t0 = now_s();
-  int left_down = 0;
+  int left_down = 0, right_down = 0;
   const double quit_at = getenv("MT3DX_AUTOQUIT") ? now_s() + atof(getenv("MT3DX_AUTOQUIT")) : 0; /* tests: leave after n s */
   while (!P.quit && !P.fail) {
     SDL_Event e;
@@ -1781,11 +1807,20 @@ int main(int argc, char **argv) {
         push_ev(0, TOUCH_BEGAN, to_layout_x(e.button.x), to_layout_y(e.button.y));
       }
       if (e.button.button == SDL_BUTTON_RIGHT && !left_down) push_ev(8, 0, to_layout_x(e.button.x), to_layout_y(e.button.y)); /* a right click: the menus' BACK (issue 105) */
+      if (e.button.button == SDL_BUTTON_RIGHT && !right_down) right_down = 1, push_ev(9, TOUCH_BEGAN, to_layout_x(e.button.x), to_layout_y(e.button.y)); /* (the car viewer's right drag) */
       break;
     case SDL_MOUSEMOTION:
       if (left_down) push_ev(0, TOUCH_MOVED, to_layout_x(e.motion.x), to_layout_y(e.motion.y));
+      if (right_down) push_ev(9, TOUCH_MOVED, to_layout_x(e.motion.x), to_layout_y(e.motion.y));
       break;
+    case SDL_MOUSEWHEEL: {
+      int wy = e.wheel.y;
+      if (e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) wy = -wy;
+      if (wy) push_ev(10, 0, (float)wy, 0); /* (the car viewer's zoom) */
+      break;
+    }
     case SDL_MOUSEBUTTONUP:
+      if (e.button.button == SDL_BUTTON_RIGHT && right_down) right_down = 0, push_ev(9, TOUCH_ENDED, to_layout_x(e.button.x), to_layout_y(e.button.y));
       if (e.button.button == SDL_BUTTON_LEFT && left_down) {
         left_down = 0;
         push_ev(0, TOUCH_ENDED, to_layout_x(e.button.x), to_layout_y(e.button.y));

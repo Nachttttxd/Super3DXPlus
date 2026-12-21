@@ -835,7 +835,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         in.close();
       }
       return b.toByteArray();
-    } catch (Exception e) {
+    } catch (Exception e) { /* why, as minus http.h's HTTP_WHY_* (http.c reads it from out[0]) */
+      out[0] = e instanceof java.net.UnknownHostException ? -1
+             : e instanceof java.net.ConnectException || e instanceof java.net.NoRouteToHostException ? -2
+             : e instanceof java.net.SocketTimeoutException ? -3
+             : e instanceof javax.net.ssl.SSLException ? -4
+             : e instanceof java.net.SocketException || e instanceof java.io.EOFException ? -5 : -6;
       return null;
     } finally {
       if (c != null) c.disconnect();

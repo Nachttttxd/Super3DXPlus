@@ -36,11 +36,14 @@ const DEFAULTS = {
   refresh_s: "5",
   lobby_s: "30",
   link_s: "20",
+  // the crowns (common.js crownHours): a crown ghost starts to weaken once held this many days (the arcade: 2); "off": never, in any game
+  crown_decay_days: "off",
 };
 const HOST_FRESH = 45; // (a host refreshes its registration every 30 s, and its polls mark it seen at most every 20)
 const SEEN_EVERY = 20;
 const JOIN_KEEP = 60;
 const USAGE_STALE = 3600;
+const DAY_LIMIT = 100000; // (the free plan's Worker requests a day, UTC)
 const CODE = /^[A-Za-z0-9]{8,15}$/;
 const TURN_API = "https://rtc.live.cloudflare.com/v1/turn/keys/";
 
@@ -78,6 +81,7 @@ export function gateForget() {
   gate.at = 0;
 }
 const live = async (env) => (await gateNow(env)).s;
+export const liveSettings = live;
 
 // which service a call belongs to (its switch: SERVICE_KEY), "" for none (/api/info, /api/hello)
 const SERVICE_KEY = { versus: "vs_on", ghosts: "ghosts_on", ta: "ta_on" };
@@ -234,7 +238,7 @@ export async function relayGet(req, env, card) {
   if (all.n >= num(s, "relay_hour_max")) {
     if (num(s, "busy_warned") < t - 3600) {
       await setSetting(env, "busy_warned", t);
-      await alert(env, `Relay busy: ${all.n} sessions in the last hour reached relay_hour_max (${s.relay_hour_max}). New relay sessions are refused until the hour passes.`);
+      await alert(env, `Relay busy: ${all.n} sessions in the last hour (limit ${s.relay_hour_max}).`);
     }
     fail(503, "relay busy");
   }
@@ -350,9 +354,9 @@ async function monthBytes(env) {
   return g.length ? Number(g[0].sum.egressBytes) || 0 : 0;
 }
 
-// the Worker's requests and errors today (UTC), from the same analytics: {requests, errors}, or null when unreadable
-async function dayRequests(env) {
-  const today = new Date().toISOString().slice(0, 10);
+// the Worker's requests and errors on a day (UTC; today when none is given), from the same analytics: {requests, errors}, or null when unreadable
+async function dayRequests(env, date) {
+  const today = date || new Date().toISOString().slice(0, 10);
   const query = `query($a: String!, $s: String!, $d: Date!) { viewer { accounts(filter: { accountTag: $a }) {
     workersInvocationsAdaptive(limit: 1, filter: { scriptName: $s, date_geq: $d, date_leq: $d }) { sum { requests errors } } } } }`;
   try {
@@ -375,20 +379,30 @@ async function dayRequests(env) {
 
 // the day's requests read and warned about (each threshold once a day; errors past 5% once a day)
 async function watchRequests(env, s) {
+  const today = new Date().toISOString().slice(0, 10);
+  // a new day (UTC): the daily limit has reset; how the day before ended, read whole now that it is over
+  const before = (s.req_day || "").split(" ")[0];
+  if (before && before !== today && s.req_reset_told !== today) {
+    await setSetting(env, "req_reset_told", today);
+    const last = await dayRequests(env, before);
+    const n = last ? last.requests : Number((s.req_day || "").split(" ")[1]) || 0;
+    const f = (x) => x.toLocaleString("en-US");
+    await alert(env, n >= DAY_LIMIT ? `Daily limit reset. ${before} hit the ${f(DAY_LIMIT)} limit.`
+      : `Daily limit reset. ${before}: ${f(n)} requests, ${f(DAY_LIMIT - n)} under the ${f(DAY_LIMIT)} limit (${((100 * n) / DAY_LIMIT).toFixed(1)}%).`);
+  }
   const day = await dayRequests(env);
   if (!day) return;
-  const today = new Date().toISOString().slice(0, 10);
   await setSetting(env, "req_day", `${today} ${day.requests} ${day.errors} ${now()}`);
   const [wd, wlist] = (s.req_warned || "").split(":");
   const warned = new Set(wd === today ? (wlist || "").split(",").filter(Boolean) : []);
   for (const w of (s.req_warn || "").split(",").map(Number).filter((x) => x > 0))
     if (day.requests >= w && !warned.has(String(w))) {
       warned.add(String(w));
-      await alert(env, `Server requests today (UTC): ${day.requests}, past the ${w} warning. The free plan stops answering at 100,000 a day; the panic switch on the admin page turns everything off.`);
+      await alert(env, `Requests today: ${day.requests.toLocaleString("en-US")} (warning at ${w.toLocaleString("en-US")}, daily limit ${DAY_LIMIT.toLocaleString("en-US")}).`);
     }
   if (day.requests >= 500 && day.errors / day.requests > 0.05 && !warned.has("errors")) {
     warned.add("errors");
-    await alert(env, `Server errors today (UTC): ${day.errors} of ${day.requests} requests (${((100 * day.errors) / day.requests).toFixed(1)}%). See the Worker's logs in Cloudflare (Workers & Pages > your Worker > Logs).`);
+    await alert(env, `Errors today: ${day.errors} of ${day.requests} requests (${((100 * day.errors) / day.requests).toFixed(1)}%).`);
   }
   await setSetting(env, "req_warned", today + ":" + [...warned].join(","));
 }
@@ -406,7 +420,7 @@ export async function watch(env) {
     await setSetting(env, "usage_month", month);
     await setSetting(env, "warned", "");
     s.warned = "";
-    if (s.usage_month && s.relay_on !== "1" && s.auto_off === "the month's cap") await alert(env, `New month (${month}). The relay is still off after last month's cap: turn it on in the admin page when you want it.`);
+    if (s.usage_month && s.relay_on !== "1" && s.auto_off === "the month's cap") await alert(env, `New month (${month}): the relay is still off after last month's cap.`);
   }
   if (watched(env)) await watchRequests(env, s);
   if (!watched(env) || !configured(env)) return;
@@ -418,9 +432,9 @@ export async function watch(env) {
       await setSetting(env, "relay_on", "0");
       await setSetting(env, "auto_off", "the use could not be read");
       const n = await revokeAll(env);
-      await alert(env, `Relay turned OFF: its traffic could not be read from Cloudflare for an hour (${fails} failed checks). ${n} live credentials revoked. Check CF_API_TOKEN, then turn it on again in the admin page.`);
+      await alert(env, `Relay turned off: its use could not be read for an hour. ${n} credentials revoked.`);
     } else if (fails === 3) {
-      await alert(env, "The relay's traffic could not be read from Cloudflare 3 times in a row. If it stays unreadable for an hour the relay turns itself off.");
+      await alert(env, "Relay use could not be read 3 times in a row.");
     }
     return;
   }
@@ -433,7 +447,7 @@ export async function watch(env) {
   for (const w of (s.relay_warn_gb || "").split(",").map(Number).filter((x) => x > 0)) {
     if (gb >= w && !warned.has(String(w))) {
       warned.add(String(w));
-      await alert(env, `Relay use this month: ${gb.toFixed(1)} GB, past the ${w} GB warning (cap ${cap} GB; Cloudflare's free allowance 1,000 GB, then $0.05 a GB).`);
+      await alert(env, `Relay use this month: ${gb.toFixed(1)} GB (warning at ${w} GB, cap ${cap} GB).`);
     }
   }
   await setSetting(env, "warned", [...warned].join(","));
@@ -441,7 +455,7 @@ export async function watch(env) {
     await setSetting(env, "relay_on", "0");
     await setSetting(env, "auto_off", "the month's cap");
     const n = await revokeAll(env);
-    await alert(env, `Relay turned OFF: ${gb.toFixed(1)} GB this month reached the ${cap} GB cap. ${n} live credentials revoked. Players can still connect directly. It stays off until you turn it on in the admin page.`);
+    await alert(env, `Relay turned off: ${gb.toFixed(1)} GB this month reached the ${cap} GB cap. ${n} credentials revoked.`);
   }
 }
 
@@ -535,7 +549,7 @@ export async function relaySet(env, b, log) {
     await setSetting(env, "panic", b.panic ? "1" : "0");
     if (b.panic) await setSetting(env, "relay_on", "0"), await revokeAll(env);
     await log(`panic ${b.panic ? "ON: every online service off" : "off: online services back"}`);
-    await alert(env, b.panic ? "PANIC switch ON: every online service answers \"disabled\" until it is turned off. The relay is off too." : "Panic switch off: the online services are back (the relay stays off until you turn it on).");
+    await alert(env, b.panic ? "Online services turned off." : "Online services back on.");
   }
   for (const [k, [lo, hi]] of Object.entries(LIMITS))
     if (k in b) {

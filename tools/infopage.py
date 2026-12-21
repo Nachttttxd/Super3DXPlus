@@ -40,7 +40,8 @@ def font_path():
             return p
     try:  # (any Noto Sans CJK in the font folders: MT3DX_FONT_DIRS, Termux's `pkg install otf-noto-sans-cjk`, ...)
         from sysdeps import find_font
-        return find_font("NotoSansCJK-Regular.ttc", "NotoSansCJK-Regular.otf", "NotoSansCJKsc-Regular.otf", "NotoSansSC-Regular.otf")
+        return find_font("NotoSansCJK-Regular.ttc", "NotoSansCJK-Regular.otf", "NotoSansCJKsc-Regular.otf", "NotoSansSC-Regular.otf",
+                         "Super3DXInfoCJK-Regular.otf")  # (the last: tools/fonts' subset)
     except SystemExit:
         pass
     raise SystemExit("infopage.py: no CJK font found (tried %s; Termux: pkg install otf-noto-sans-cjk)" % ", ".join(FONTS))
