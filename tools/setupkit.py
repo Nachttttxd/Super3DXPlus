@@ -279,7 +279,11 @@ def find_game(path):
     path = os.path.abspath(os.path.expanduser(path))
     if not os.path.isdir(path):
         return None
-    for cand in [path] + sorted(os.path.join(path, d) for d in os.listdir(path)):
+    try:
+        inside = sorted(os.path.join(path, d) for d in os.listdir(path))
+    except OSError:  # (a folder Windows keeps closed, C:\Config.Msi say: not the game)
+        inside = []
+    for cand in [path] + inside:
         if os.path.isfile(os.path.join(cand, "main")) and os.path.isdir(os.path.join(cand, "data")):
             return cand
     return None
@@ -356,7 +360,10 @@ def game_from(path):
     if arc:
         return unzip_game(arc)
     if path and os.path.isdir(path):  # (a folder holding the ZIP)
-        zips = [f for f in os.listdir(path) if f.lower().endswith(ARCHIVES)]
+        try:
+            zips = [f for f in os.listdir(path) if f.lower().endswith(ARCHIVES)]
+        except OSError:
+            zips = []
         if len(zips) == 1:
             return unzip_game(os.path.join(path, zips[0]))
         if zips:
@@ -415,6 +422,8 @@ def find_other(game, want, also=()):
     cands = [a for a in also if a]
     game = os.path.abspath(game)
     for up in (os.path.dirname(game), os.path.dirname(os.path.dirname(game))):
+        if os.path.dirname(up) == up:  # (a drive's root, C:\ say: not every folder on the drive)
+            continue
         try:
             cands += [os.path.join(up, d) for d in sorted(os.listdir(up))]
         except OSError:

@@ -86,6 +86,7 @@
 - Fixed a stack overrun in versus races: the profile sent every frame of a race was written into a buffer three bytes too short.
 - **Android: smoother night races on slower phones (issues 133, 135).** When a race can't hold 60 fps, the game now also turns NEON GLOW off for a while. On Mali GPUs, and with DYNAMIC RESOLUTION off, the resolution stays as it is and the game turns effects off one at a time instead (ambient occlusion, NEON GLOW, bloom, reflections), then back on once the frame rate recovers. Before, nothing was lowered there.
 - `tools/perf_summary.py` sums up a perf.log and log.txt for reading an issue's logs.
+- Setup no longer stops with "Access is denied" when the game sits one folder below a drive's root (it looked through every folder on the drive, Windows' own included).
 
 ## 1.3.0
 
