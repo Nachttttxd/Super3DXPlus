@@ -179,7 +179,13 @@ get different app ids (`com.wmmt.port`, `com.wmmt.port.export`), so both can be 
 `.super3dx/android/debug.keystore`: **keep it**, because Android only installs an update over an app signed with the same key (a different key means uninstalling first, which
 deletes the app's saves). Its log is `build/logs/setup-android-<date>.txt`.
 
-Everything on the Android device itself, with no PC (Termux): `docs/ANDROID_ON_DEVICE.md`.
+Everything on the Android device itself, with no PC (Termux): `docs/ANDROID_ON_DEVICE.md`. What `setup-termux.sh` runs there, by hand:
+`python build.py data <game folder>` (`SUPER3DX_GEMBALLA=<Japan folder>` for the Gemballa cars on Export), then
+`python platform/android/build_apk.py --out /sdcard/Download/Super3DXPlus-Export.apk --pkg com.wmmt.port.export --embed data --keystore .super3dx/android/debug.keystore`.
+On the device `build_apk.py` uses the ready-made parts in `platform/android/prebuilt` (the Java side, the resources, the Vulkan programs) for the two
+usual apps (`com.wmmt.port.export`, `com.wmmt.port`); another `--pkg` or `--label` needs `pkg install aapt2 apksigner d8 openjdk-17 shaderc`.
+`python platform/android/build_apk.py --make-prebuilt` on a PC remakes those parts after a change to the Java code, the manifest, the Vulkan
+programs or the version. The device build's signing key is kept at `/sdcard/Super3DXPlus/signing-key.keystore`; an app built on a PC has another key.
 
 By hand: `python platform/android/build_apk.py --sdk <Android SDK> --jdk <JDK> --out app.apk [--pkg ... --label ... --embed <data folder>]` (the same on every OS), or the older
 `platform/android/build.sh` (bash; `tools/dev/setup_wsl.sh --android` installs its tools on Ubuntu), after `python build.py gensrc <your game folder>`;
