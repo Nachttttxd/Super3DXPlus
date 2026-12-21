@@ -410,7 +410,7 @@ export async function admin(req, env, url, p) {
     }
     if (post && call === "relay-test-alert") {
       ownerOnly(u);
-      const sent = await alert(env, "A test warning from the admin page. If you can read this, relay warnings reach you.");
+      const sent = await alert(env, "Test message.");
       await log(env, u, "sent a test warning");
       return json({ ok: true, sent });
     }

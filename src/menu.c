@@ -14356,7 +14356,7 @@ static void viewer_reset_cam(menu_state *m) {
   m->vw.yaw = 35.0f, m->vw.pitch = 9.0f, m->vw.px = m->vw.py = 0.0f;
   m->vw.dist = VW_DIST_DEFAULT;
   m->vw.idle = VW_IDLE; /* (the auto orbit at once) */
-  m->vw.stopped = 0;
+  if (m->vw.stopped) m->vw.spin = m->vw.spin_keep, m->vw.stopped = 0;
   m->vw.zacc = 0.0f;
 }
 
@@ -14484,7 +14484,9 @@ static void viewer_pointer(menu_state *m, int btn, int phase, float x, float y) 
     m->vw.lx[btn] = m->vw.sx[btn] = x, m->vw.ly[btn] = m->vw.sy[btn] = y;
     m->vw.moved[btn] = 0;
     /* (a press on the settings or the buttons is theirs, not the camera's) */
-    m->vw.on_ui[btn] = btn == 0 && !m->vw.hide && ((m->vw.panel && x < 470.0f && y > 80.0f && y < 560.0f) || (y < 70.0f && x > 600.0f));
+    const int on_panel = m->vw.panel && x < 470.0f && y > 50.0f && y < 520.0f, on_chips = y < 70.0f && x > 600.0f;
+    m->vw.on_ui[btn] = btn == 0 && !m->vw.hide && (on_panel || on_chips);
+    if (m->vw.panel && !m->vw.hide && !on_panel && !on_chips) m->vw.panel = 0, snd_menu(SND_CANCEL); /* (a click off the settings, into the view: they close) */
   } else if (phase == TOUCH_MOVED && (m->vw.drag & bit)) {
     if (!m->vw.on_ui[btn]) m->vw.ddx[btn] += x - m->vw.lx[btn], m->vw.ddy[btn] += y - m->vw.ly[btn];
     m->vw.lx[btn] = x, m->vw.ly[btn] = y;
@@ -14667,7 +14669,10 @@ static void viewer_step(menu_state *m, const menu_in *in) {
     if ((m->vw.mode == 0) == (b == 0)) orbit_x += dx * 0.35f, orbit_y += dy * 0.3f;
     else move_x += dx / 512.0f, move_y += dy / 384.0f;
   }
-  if (orbit_x != 0 || orbit_y != 0 || move_x != 0 || move_y != 0) moved = 1, m->vw.stopped = 1; /* (turned or moved by hand: the auto orbit stops until RESET CAMERA, another car or AUTO ORBIT changed) */
+  if (orbit_x != 0 || orbit_y != 0 || move_x != 0 || move_y != 0) { /* (turned or moved by hand: the auto orbit goes OFF until RESET CAMERA or another car; the speed chosen kept, and saved) */
+    moved = 1;
+    if (m->vw.spin > 0) m->vw.spin_keep = m->vw.spin, m->vw.spin = 0, m->vw.stopped = 1;
+  }
   m->vw.yaw -= orbit_x;
   m->vw.pitch += orbit_y;
   m->vw.px += move_x, m->vw.py -= move_y;
@@ -14680,12 +14685,11 @@ static void viewer_step(menu_state *m, const menu_in *in) {
   if (!(held & 48) && fabsf(ry) < 0.01f) m->vw.zacc = 0.0f;
   if (z != 0.0f) {
     int to = m->vw.dist + (z > 0 ? 1 : -1) * (int)(fabsf(z) + 0.5f);
-    m->vw.dist = to < 0 ? 0 : to >= VW_DISTS ? VW_DISTS - 1 : to;
-    moved = 1;
+    m->vw.dist = to < 0 ? 0 : to >= VW_DISTS ? VW_DISTS - 1 : to; /* (a zoom leaves the auto orbit going) */
   }
   /* the auto orbit, back after a while left alone, easing in */
   m->vw.idle = moved ? 0 : m->vw.idle + 1;
-  if (m->vw.spin > 0 && !m->vw.stopped && m->vw.idle > VW_IDLE / 2) {
+  if (m->vw.spin > 0 && m->vw.idle > VW_IDLE / 2) {
     float ease = (float)(m->vw.idle - VW_IDLE / 2) / 60.0f;
     if (ease > 1.0f) ease = 1.0f;
     if (m->vw.idle >= VW_IDLE) m->vw.yaw -= VW_SPIN_DEG[m->vw.spin] * dt * ease;
@@ -14749,8 +14753,7 @@ static void draw_viewer(const menu_state *m, int clock, void (*draw3d)(void *), 
   if (draw3d) draw3d(ctx);
   if (m->vw.hide) return;
   /* (the text dark on the white background, else white with a shadow) */
-  const int light_bg = bg == 2 || bg == 3;
-  const float tc = light_bg ? 0.05f : 1.0f, sc = light_bg ? 1.0f : 0.0f;
+  const float tc = 1.0f, sc = 0.0f; /* (white on a dark band whatever the background) */
   hud_ui_begin(screen_w, screen_h);
   if (m->vw.info) {
     char name[96];
@@ -14763,6 +14766,7 @@ static void draw_viewer(const menu_state *m, int clock, void (*draw3d)(void *), 
     viewer_chip(0, &chip_x, &cy, &cw, &ch);
     const float room = chip_x - 20.0f - 30.0f; /* (the name short of the buttons: a long one smaller) */
     if (hud_ui_text_width(name, npx) > room) npx = npx * room / hud_ui_text_width(name, npx);
+    hud_ui_rect(0, 14.0f, 30.0f + hud_ui_text_width(name, npx) + 24.0f, m->vw.panel ? 40.0f : 66.0f, 0, 0, 0, 0.45f);
     hud_ui_text(name, 32.0f, 30.0f, npx, sc, sc, sc, 0.5f);
     hud_ui_text(name, 30.0f, 28.0f, npx, tc, tc, tc, 1.0f);
     if (!m->vw.panel) hud_ui_text(k >= 0 ? "GARAGE CAR" : "STOCK CAR", 30.0f, 60.0f, 2.0f, tc, tc, tc, 0.8f);

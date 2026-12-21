@@ -162,7 +162,7 @@ typedef struct {
     int drag, moved[2], on_ui[2], tap;
     float lx[2], ly[2], sx[2], sy[2], ddx[2], ddy[2], wheel, tx, ty;
     int mode, spin, bg, fov, dist, light, info;
-    int stopped; /* (the auto orbit stopped by a hand turn or move: viewer_step) */
+    int stopped, spin_keep; /* (the auto orbit turned OFF by a hand turn or move, and the speed it had: RESET CAMERA puts it back) */
     int set; /* (the settings read from the options, or given their defaults: viewer_open) */
   } vw;
   int disp_row; /* the display options screen's row (MENU_DISPLAY, PC) */

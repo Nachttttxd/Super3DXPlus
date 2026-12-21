@@ -1821,7 +1821,7 @@ static void options_save(void) {
   now[108] = G.menu.chase_fov;
   now[109] = G.menu.no_vsync, now[110] = G.menu.fps_cap, now[111] = G.menu.audio_lat;
   now[112] = G.menu.hd_wheels;
-  now[113] = G.menu.vw.set, now[114] = G.menu.vw.mode, now[115] = G.menu.vw.spin, now[116] = G.menu.vw.bg, now[117] = G.menu.vw.fov, now[118] = G.menu.vw.light,
+  now[113] = G.menu.vw.set, now[114] = G.menu.vw.mode, now[115] = G.menu.vw.stopped ? G.menu.vw.spin_keep : G.menu.vw.spin, now[116] = G.menu.vw.bg, now[117] = G.menu.vw.fov, now[118] = G.menu.vw.light,
   now[119] = G.menu.vw.info;
   static int host_was[3] = { -1, -1, -1 }; /* (HOST PORT and SCREEN RESOLUTION: not in now[], full) */
   const int host_now = host_was[0] != G.menu.host_fixed || host_was[1] != G.menu.host_room || host_was[2] != G.menu.out_scale;
