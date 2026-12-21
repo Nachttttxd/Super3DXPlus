@@ -5289,7 +5289,7 @@ static void draw_selmenu(const menu_state *m, int clock, int frame, float fade, 
   (void)PIC, (void)LINE;
   static const char *const MAIN4_TEXT[4] = { "PLAY", "SETTINGS", "EXTRAS", "EXIT" };
   static const char *const MAIN4_DESC[4] = { "Choose a car and race.", "Configure your controls, graphics, and sound.",
-                                             "Extra tools and modes, like the car viewer.", "Close the game." };
+                                             "Extra tools and modes.", "Close the game." };
   const int main4 = m->sel_menu == SELMENU_MAIN && n == 4;
 #define SEL_TEXT(i) (main4 ? MAIN4_TEXT[i] : TEXT[m->sel_menu][i])
 #define SEL_DESC(i) (main4 ? MAIN4_DESC[i] : DESC[m->sel_menu][i])
@@ -14341,7 +14341,7 @@ static int viewer_rows(menu_state *m, orow *r) {
   int n = 0;
   r[n++] = (orow){ "CHANGE CAR", "Choose another car: one of your garage's, or any of the game's from the new car tile.", OK_ACT, NULL, 0, NULL };
   r[n++] = (orow){ "CAMERA", "ORBIT turns the camera round the car. MOVE slides the car about the screen.\nThe right mouse button always does the other one.", OK_STEP, &m->vw.mode, 1, VW_MODE_NAME };
-  r[n++] = (orow){ "AUTO ORBIT", "Turns the camera round the car by itself when it is left alone.", OK_STEP, &m->vw.spin, 3, VW_SPIN_NAME };
+  r[n++] = (orow){ "AUTO ORBIT", "Turns the camera round the car by itself. Turning or moving the view stops it;\nRESET CAMERA starts it again.", OK_STEP, &m->vw.spin, 3, VW_SPIN_NAME };
   r[n++] = (orow){ "BACKGROUND", "What is behind the car. GREEN and BLUE are for chroma keying.", OK_STEP, &m->vw.bg, MENU_VW_BGS - 1, VW_BG_NAME };
   r[n++] = (orow){ "FIELD OF VIEW", "The camera's field of view, in degrees across. The camera moves with it,\nso the car stays the same size.", OK_STEP, &m->vw.fov, MENU_VW_FOVS - 1, VW_FOV_NAME };
   r[n++] = (orow){ "DISTANCE", "How far the camera is from the car. The mouse wheel, the right stick\nand the shoulder buttons zoom too.", OK_STEP, &m->vw.dist, VW_DISTS - 1, VW_DIST_NAME };
@@ -14356,6 +14356,7 @@ static void viewer_reset_cam(menu_state *m) {
   m->vw.yaw = 35.0f, m->vw.pitch = 9.0f, m->vw.px = m->vw.py = 0.0f;
   m->vw.dist = VW_DIST_DEFAULT;
   m->vw.idle = VW_IDLE; /* (the auto orbit at once) */
+  m->vw.stopped = 0;
   m->vw.zacc = 0.0f;
 }
 
@@ -14562,6 +14563,7 @@ static void viewer_row_do(menu_state *m, const orow *r, int row, int dir) {
     return;
   }
   *r->v = to;
+  if (row == VW_ROW_SPIN) m->vw.stopped = 0, m->vw.idle = VW_IDLE;
   if (row != VW_ROW_DIST) m->garage_changed = 1; /* (the settings kept with the options; the distance is the camera's) */
   snd_menu(SND_CURSOR);
 }
@@ -14665,7 +14667,7 @@ static void viewer_step(menu_state *m, const menu_in *in) {
     if ((m->vw.mode == 0) == (b == 0)) orbit_x += dx * 0.35f, orbit_y += dy * 0.3f;
     else move_x += dx / 512.0f, move_y += dy / 384.0f;
   }
-  if (orbit_x != 0 || orbit_y != 0 || move_x != 0 || move_y != 0) moved = 1;
+  if (orbit_x != 0 || orbit_y != 0 || move_x != 0 || move_y != 0) moved = 1, m->vw.stopped = 1; /* (turned or moved by hand: the auto orbit stops until RESET CAMERA, another car or AUTO ORBIT changed) */
   m->vw.yaw -= orbit_x;
   m->vw.pitch += orbit_y;
   m->vw.px += move_x, m->vw.py -= move_y;
@@ -14683,12 +14685,12 @@ static void viewer_step(menu_state *m, const menu_in *in) {
   }
   /* the auto orbit, back after a while left alone, easing in */
   m->vw.idle = moved ? 0 : m->vw.idle + 1;
-  if (m->vw.spin > 0 && m->vw.idle > VW_IDLE / 2) {
+  if (m->vw.spin > 0 && !m->vw.stopped && m->vw.idle > VW_IDLE / 2) {
     float ease = (float)(m->vw.idle - VW_IDLE / 2) / 60.0f;
     if (ease > 1.0f) ease = 1.0f;
     if (m->vw.idle >= VW_IDLE) m->vw.yaw -= VW_SPIN_DEG[m->vw.spin] * dt * ease;
   }
-  if (m->vw.pitch < -3.0f) m->vw.pitch = -3.0f; /* (a low angle, not the underside) */
+  if (m->vw.pitch < -85.0f) m->vw.pitch = -85.0f; /* (under the car too) */
   if (m->vw.pitch > 85.0f) m->vw.pitch = 85.0f;
   if (m->vw.yaw > 360.0f) m->vw.yaw -= 360.0f;
   if (m->vw.yaw < 0.0f) m->vw.yaw += 360.0f;
@@ -14798,8 +14800,9 @@ static void draw_viewer(const menu_state *m, int clock, void (*draw3d)(void *), 
         hud_ui_text("<", right - 40.0f - vw - 14.0f, y + 0.5f * VW_RH - 8.4f, 2.4f, 1, 1, 1, *r[i].v > 0 ? 1.0f : 0.25f);
         hud_ui_text(">", right - 12.0f, y + 0.5f * VW_RH - 8.4f, 2.4f, 1, 1, 1, *r[i].v < r[i].max ? 1.0f : 0.25f);
       } else {
-        const float vw = hud_ui_text_width("OK", 2.4f);
-        hud_ui_text("OK", VW_PX + VW_PW - 10.0f - vw, y + 0.5f * VW_RH - 8.4f, 2.4f, 1, 1, 1, 0.7f);
+        const char *b = i == VW_ROW_CAR ? ">" : "OK"; /* (CHANGE CAR opens the chooser) */
+        const float vw = hud_ui_text_width(b, 2.4f);
+        hud_ui_text(b, VW_PX + VW_PW - 10.0f - vw, y + 0.5f * VW_RH - 8.4f, 2.4f, 1, 1, 1, 0.7f);
       }
     }
     /* what the row does, under the list */

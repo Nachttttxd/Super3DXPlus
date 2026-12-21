@@ -8,7 +8,7 @@ What Super3DX+ adds or changes compared with [Re3DX+](NOTICE.md). Longer explana
 
 - **New: EXTRAS on the main menu** (beside PLAY, SETTINGS and EXIT): a place for tools and modes that fit nowhere else. Its first is the
   **CAR VIEWER**: pick one of your garage cars, or any of the game's from the new car tile, and look at it on its own. The camera orbits the car
-  by itself; turn it with the stick, the arrows or a mouse drag, move the car about the screen (CAMERA: MOVE, or a right-button drag), and zoom
+  by itself until you take over (RESET CAMERA starts it again); turn it, under the car too, with the stick, the arrows or a mouse drag, move the car about the screen (CAMERA: MOVE, or a right-button drag), and zoom
   with the wheel, the right stick or the shoulder buttons. Its settings (OK) change the background (the menu's, black, white, green or blue),
   the field of view, the distance, the auto orbit and the lighting. VIEW or H hides everything; BACK, Esc or a tap brings it back. Looking at a
   car changes nothing in your save.
