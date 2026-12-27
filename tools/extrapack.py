@@ -3,7 +3,8 @@
 
 The player (src/anm.c extra_load) reads it after menu.bin: same sprite table ("WMN3", count, then id / w / h / zsize / pixels), no
 animations. A sprite whose id menu.bin already has takes its place ("extras win"); the others are added. Without the file, or a
-sprite, menu.c falls back to its drawn discs and text.
+sprite, menu.c falls back to its drawn discs and text. It is checked against the menu.bin beside it, which must be the same version's: an update
+(build.py seed_work_data) puts the build's own there first. (Changed with that, issue 155: every build makes this file again on its next update.)
 
   EX_DISC_BASE + k   the selectors' discs (256 x 256, in the mode discs' style, tools/vsdiscs.py): the pictogram box and title
   EX_TITLE_BASE + k  the selectors' top bar titles (512 x 64, the arcade's title layout, tools/headline.py)
@@ -435,6 +436,7 @@ EXTRA_ANIMS = [
 EXTRA_WHOLE = [0x1DB2 + k for k in range(7)] + [1385, 2005, 2006, 3346, 3347, 3348, 3350, 950]  # (+ the route console walls: divergence_frame, _arrow01, _arrow02; the ranking plates' class letters A, B, C, S)  # (the arcade's JP ids: sprids.J gives the build's)
 # sprites the card pages draw themselves, by picture name (taken whole): the page 5 graph and other single pictures
 EXTRA_NAMED = ["menu_p_setting_step", "menu_g_topbar_step", "menu_p_topbar_mes_st_tuning_r35", "menu_p_st_tune_complete_step30",
+               "menu_p_t_tuning_gall_0", "menu_p_t_tuning_gall_1", "menu_p_topbar_mes_t_tuning_gall",  # (the gem cars' gull wing change: its places, top bar)
                *("st_tuning_step_%d" % k for k in range(10)),  # (the R35's: STEP in the car setting, the tuning screens' top bars and numbers)
                "menu_p_or_medal_black", "menu_p_or_medal_copper", "menu_p_or_medal_silver", "menu_p_or_medal_gold",  # (the STAGE CLEAR's medals)
                "menu_p_card_8_sound_1_1", "menu_p_card_8_sound_2_1", "menu_p_card_8_sound_3_2",  # (the Meter & BGM's sound logos lit: the selected one)
@@ -555,6 +557,7 @@ PAUSE_TITLE = "Paused"
 STEP_TEXT_BASE = 123020  # (src/menu.c STEP_TEXT: an R35's tune on its card, nsMenuCheck::getStepHandleStr's words, in font 2)
 STEP_WORDS = ("ＳＴＥＰ", "Ｐ：", " ／ Ｈ：")
 TUNE_GLYPH_BASE = 123030  # (src/menu.c TUNE_GLYPH: a car's tune in the result screens' title row, "760HP/B" and "P:18/H:16", in font 3 at full width)
+GULL_TEXT_BASE = 123050  # (src/menu.c WEAR_GULL + k: the gull wing doors' wear banner, normal put back and the gull, tools/gull_texts.txt from weartexts.py)
 TUNE_GLYPHS = "０１２３４５６７８９ＨＰＤＢＧ／："
 # the story rivals' cars (tools/cars.json "rivals"): their drivers' names where a colour's name is, in the car and colour selects and on the card
 # (menupack.py TEXT_BASE + 2 and CARD_COLOR_BASE, from cars.json's rival_text on), and the name plates menu.bin has not (the Devil Z's, the Blackbird's)
@@ -724,6 +727,10 @@ def main():
     sprites += registration_labels(elf, names, root)
     sprites += [(STEP_TEXT_BASE + k, mp.render_text(elf, names, root, 2, w)) for k, w in enumerate(STEP_WORDS)]
     sprites += [(TUNE_GLYPH_BASE + k, mp.render_text(elf, names, root, 3, c)) for k, c in enumerate(TUNE_GLYPHS)]
+    gull = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gull_texts.txt")
+    if os.path.isfile(gull):
+        rows = [l.rstrip("\r\n").split("\t") for l in open(gull, encoding="utf-8") if "\t" in l]
+        sprites += [(GULL_TEXT_BASE + k, mp.render_any(elf, names, root, int(f), t)) for k, (f, t) in enumerate(rows)]
     sprites.append((QMARK_ID, qmark()))
     sprites += [(PAUSE_TEXT_BASE + k, pause_word(w, font)) for k, w in enumerate(PAUSE_WORDS)]
     sprites.append((PAUSE_TITLE_ID, headline.render_title_centred(PAUSE_TITLE, 160, 32, 24)))

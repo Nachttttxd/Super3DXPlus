@@ -26,7 +26,7 @@ import zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 CARD_SIZE = 0xCF
-V386 = 0xE71F            # the check word of a 3DX+ card
+V386 = (0xE71F, 0x1D2B)  # the check word of a 3DX+ card: the Export version's, the Japan one's (issue 183; their keys are the same)
 OWN_MAX, DUPS, SAVES = 72, 8, 4  # menu.h's MENU_OWN_MAX, MENU_DUPS, MENU_SAVES
 
 # ---- DES (FIPS 46-3), enough for two hundred bytes ----
@@ -253,7 +253,7 @@ def read_card(path, main, keys_cache, names=None):
     raw = open(path, "rb").read()
     if len(raw) != CARD_SIZE:
         raise ValueError("not a card file (%d bytes, a card is %d)" % (len(raw), CARD_SIZE))
-    if struct.unpack_from("<H", raw, 0)[0] != V386:
+    if struct.unpack_from("<H", raw, 0)[0] not in V386:
         raise ValueError("not a 3DX+ card (a card of an older game: play it once on 3DX+ first)")
     keys = keys_cache.get("keys") or find_keys(main, raw, names)
     if not keys:

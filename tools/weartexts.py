@@ -1,6 +1,6 @@
 """Read the dress-up parts' names out of `main` (under the unicorn x86 emulator) and write
 tools/wear_texts.txt, the texts clSeqTgWearPartsAeroThread::run sets in font 4 (menupack.py
-pre-renders them as WEAR_TEXT + k).
+pre-renders them as WEAR_TEXT + k), and tools/gull_texts.txt, the gull wing doors' two (extrapack.py's, GULL_TEXT_BASE + k).
 
 usage: weartexts.py <main>
 
@@ -43,3 +43,10 @@ for num in (1, 11, 21, 31, 41, 42, 43, 48, 58, 68):
     d = m.call(A(0x88E60C4), 5, num, 0, 0) & 0xFFFFFFFF
     out.append("4\t%s%s" % (m.cstr(m.r32(d)), m.cstr(m.r32(d + 0x20))))
 open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "wear_texts.txt"), "w", encoding="utf-8").write("\n".join(out) + "\n")
+# the gem cars' gull wing doors (get_parts_data(7, 0..1, 0, gem): normal put back, the gull), in a file of their own: extrapack.py renders them, so
+# menu.bin (wear_texts.txt's) stays as it was
+gull = []
+for num in (0, 1):
+    d = m.call(A(0x88E60C4), 7, num, 0, 1) & 0xFFFFFFFF
+    gull.append("4\t%s%s" % (m.cstr(m.r32(d)), m.cstr(m.r32(d + 0x20))))
+open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "gull_texts.txt"), "w", encoding="utf-8").write("\n".join(gull) + "\n")

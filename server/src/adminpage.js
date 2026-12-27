@@ -275,7 +275,7 @@ async function showRelay() {
     el("h3", {}, "Server requests today (UTC)"),
     (() => {
       const [d, n, e, at] = (r.req_day || "").split(" ");
-      return el("p", {}, d ? Number(n).toLocaleString() + " requests, " + Number(e).toLocaleString() + " errors (" + d + ", read " + when(Number(at)) + ")" + (own ? "" : "; the free plan stops at 100,000")
+      return el("p", {}, d ? Number(n).toLocaleString() + " requests, " + Number(e).toLocaleString() + " errors (" + d + ", read " + when(Number(at)) + ")" + (own || !r.day_limit ? "" : "; the plan stops answering at " + Number(r.day_limit).toLocaleString())
         : el("span", { class: "note" }, "not read yet (needs CF_ACCOUNT_ID and CF_API_TOKEN)"));
     })(),
     el("h3", {}, "Setup"),
@@ -291,6 +291,7 @@ async function showRelay() {
     el("table", {}, own ? null : field("relay_cap_gb", "Monthly cap (GB)", r.cap_gb, "the relay turns itself off here, and revokes live credentials"),
       own ? null : field("relay_warn_gb", "Warnings at (GB)", r.warn_gb, "comma separated"),
       field("req_warn", "Requests a day, warnings at", r.req_warn, "comma separated"),
+      own ? null : field("day_limit", "Daily request limit", r.day_limit, "the Workers plan's: 100000 on the free plan, 0 on Workers Paid (no daily limit)"),
       field("relay_card_day", "Sessions per card a day", r.card_day, "a session: one player's game through the relay"),
       field("relay_hour_max", "Sessions an hour, everyone", r.hour_max, "past it new sessions are refused (with a warning)"),
       field("relay_ttl", "Credential life (s)", r.ttl, "600 to 172800"),

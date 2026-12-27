@@ -9,7 +9,12 @@
 #endif
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
+#ifdef WMMT_LITE
+#include <SLES/OpenSLES.h>
+#include <SLES/OpenSLES_Android.h>
+#else
 #include <aaudio/AAudio.h>
+#endif
 #include <android/log.h>
 #include <android/looper.h>
 #include <android/native_window_jni.h>
@@ -80,7 +85,14 @@ static struct {
   float touch_s;        /* the touches' panel pixels to the buffers' */
   int movie; /* shown, -1 none */
   const char *bgm;
+#ifdef WMMT_LITE
+  SLObjectItf sl, sl_mix, sl_player;
+  SLPlayItf sl_play;
+  SLAndroidSimpleBufferQueueItf sl_queue;
+  int audio;
+#else
   AAudioStream *audio;
+#endif
 } A = { .movie = -1, .touch_ui = 1 };
 
 static double now_s(void) {
@@ -90,6 +102,53 @@ static double now_s(void) {
 }
 
 /* ---- sound: sound.c's mix, 44.1 kHz stereo int16, low latency ---- */
+#ifdef WMMT_LITE
+/* Lite: OpenSL ES (Android 5; AAudio came with 8): two buffers in a queue, each mixed while the other plays */
+#define SL_FRAMES 1024
+static short sl_buf[2][SL_FRAMES * 2];
+static int sl_next;
+
+static void sl_cb(SLAndroidSimpleBufferQueueItf q, void *ctx) {
+  (void)ctx;
+  short *b = sl_buf[sl_next];
+  sl_next ^= 1;
+  memset(b, 0, sizeof sl_buf[0]);
+  snd_mix(b, SL_FRAMES);
+  bgm_mix(b, SL_FRAMES);
+  (*q)->Enqueue(q, b, sizeof sl_buf[0]);
+}
+
+static void audio_open(void) {
+  if (slCreateEngine(&A.sl, 0, NULL, 0, NULL, NULL) != SL_RESULT_SUCCESS || (*A.sl)->Realize(A.sl, SL_BOOLEAN_FALSE) != SL_RESULT_SUCCESS) return;
+  SLEngineItf eng;
+  (*A.sl)->GetInterface(A.sl, SL_IID_ENGINE, &eng);
+  if ((*eng)->CreateOutputMix(eng, &A.sl_mix, 0, NULL, NULL) != SL_RESULT_SUCCESS || (*A.sl_mix)->Realize(A.sl_mix, SL_BOOLEAN_FALSE) != SL_RESULT_SUCCESS) return;
+  SLDataLocator_AndroidSimpleBufferQueue loc = { SL_DATALOCATOR_ANDROIDSIMPLEBUFFERQUEUE, 2 };
+  SLDataFormat_PCM fmt = { SL_DATAFORMAT_PCM, 2, (SLuint32)SND_RATE * 1000, SL_PCMSAMPLEFORMAT_FIXED_16, SL_PCMSAMPLEFORMAT_FIXED_16,
+                           SL_SPEAKER_FRONT_LEFT | SL_SPEAKER_FRONT_RIGHT, SL_BYTEORDER_LITTLEENDIAN };
+  SLDataSource src = { &loc, &fmt };
+  SLDataLocator_OutputMix out = { SL_DATALOCATOR_OUTPUTMIX, A.sl_mix };
+  SLDataSink sink = { &out, NULL };
+  const SLInterfaceID ids[1] = { SL_IID_ANDROIDSIMPLEBUFFERQUEUE };
+  const SLboolean req[1] = { SL_BOOLEAN_TRUE };
+  if ((*eng)->CreateAudioPlayer(eng, &A.sl_player, &src, &sink, 1, ids, req) != SL_RESULT_SUCCESS ||
+      (*A.sl_player)->Realize(A.sl_player, SL_BOOLEAN_FALSE) != SL_RESULT_SUCCESS) {
+    fprintf(stderr, "sound: no OpenSL ES player\n");
+    return;
+  }
+  (*A.sl_player)->GetInterface(A.sl_player, SL_IID_PLAY, &A.sl_play);
+  (*A.sl_player)->GetInterface(A.sl_player, SL_IID_ANDROIDSIMPLEBUFFERQUEUE, &A.sl_queue);
+  (*A.sl_queue)->RegisterCallback(A.sl_queue, sl_cb, NULL);
+  sl_cb(A.sl_queue, NULL);
+  sl_cb(A.sl_queue, NULL);
+  (*A.sl_play)->SetPlayState(A.sl_play, SL_PLAYSTATE_PLAYING);
+  A.audio = 1;
+}
+
+static void audio_pause(int pause) {
+  if (A.audio) (*A.sl_play)->SetPlayState(A.sl_play, pause ? SL_PLAYSTATE_PAUSED : SL_PLAYSTATE_PLAYING);
+}
+#else
 
 static aaudio_data_callback_result_t audio_cb(AAudioStream *s, void *user, void *data, int32_t frames) {
   snd_mix((short *)data, frames);
@@ -128,6 +187,13 @@ static void audio_error(AAudioStream *s, void *user, aaudio_result_t err) {
   pthread_t t;
   if (pthread_create(&t, NULL, audio_reopen, NULL) == 0) pthread_detach(t);
 }
+
+static void audio_pause(int pause) {
+  if (!A.audio) return;
+  if (pause) AAudioStream_requestPause(A.audio);
+  else AAudioStream_requestStart(A.audio);
+}
+#endif
 
 /* ---- calls up to MainActivity (the game thread is attached to the VM) ---- */
 
@@ -172,6 +238,23 @@ static void sync_movie(void) {
 
 /* ---- GL ---- */
 
+/* SCREEN RESOLUTION (issue 127): the window's buffers at a share of the panel, the system's compositor scaling them up; what stayed at the
+ * panel's size whatever the 3D's own scale (the HUD, the picture's last pass, the swapchain's store) is drawn smaller. 100: the panel's own. */
+static void out_geometry(void) {
+  if (!A.window) return;
+  const int pw = A.panel_w > 0 ? A.panel_w : ANativeWindow_getWidth(A.window), ph = A.panel_h > 0 ? A.panel_h : ANativeWindow_getHeight(A.window);
+  if (A.out_pct > 0 && A.out_pct < 100 && pw > 0 && ph > 0) {
+    ANativeWindow_setBuffersGeometry(A.window, (pw * A.out_pct / 100) & ~1, (ph * A.out_pct / 100) & ~1, 0);
+  } else {
+    ANativeWindow_setBuffersGeometry(A.window, 0, 0, 0); /* (the window's own size again) */
+  }
+}
+
+static void touch_scale(void) {
+  A.touch_s = A.panel_w > 0 && A.fb_w > 0 ? (float)A.fb_w / (float)A.panel_w : 1.0f;
+  fprintf(stderr, "screen resolution %d%%: buffers %dx%d on a %dx%d panel\n", A.out_pct > 0 ? A.out_pct : 100, A.fb_w, A.fb_h, A.panel_w, A.panel_h);
+}
+
 #ifdef WMMT_VK
 /* Vulkan (vkgl): the pipelines it made last time from save_dir; the programs it has no SPIR-V
  * for written there too, for the next build */
@@ -191,23 +274,6 @@ static void *loader(void *arg) {
   vkgl_thread_loader();
   app_loader();
   return NULL;
-}
-
-/* SCREEN RESOLUTION (issue 127): the window's buffers at a share of the panel, the system's compositor scaling them up; what stayed at the
- * panel's size whatever the 3D's own scale (the HUD, the picture's last pass, the swapchain's store) is drawn smaller. 100: the panel's own. */
-static void out_geometry(void) {
-  if (!A.window) return;
-  const int pw = A.panel_w > 0 ? A.panel_w : ANativeWindow_getWidth(A.window), ph = A.panel_h > 0 ? A.panel_h : ANativeWindow_getHeight(A.window);
-  if (A.out_pct > 0 && A.out_pct < 100 && pw > 0 && ph > 0) {
-    ANativeWindow_setBuffersGeometry(A.window, (pw * A.out_pct / 100) & ~1, (ph * A.out_pct / 100) & ~1, 0);
-  } else {
-    ANativeWindow_setBuffersGeometry(A.window, 0, 0, 0); /* (the window's own size again) */
-  }
-}
-
-static void touch_scale(void) {
-  A.touch_s = A.panel_w > 0 && A.fb_w > 0 ? (float)A.fb_w / (float)A.panel_w : 1.0f;
-  fprintf(stderr, "screen resolution %d%%: buffers %dx%d on a %dx%d panel\n", A.out_pct > 0 ? A.out_pct : 100, A.fb_w, A.fb_h, A.panel_w, A.panel_h);
 }
 
 /* the surface MainActivity has now (under A.mx): its swapchain, or none */
@@ -241,8 +307,14 @@ static int egl_init(void) {
   if (!eglInitialize(A.dpy, NULL, NULL)) return -1;
   /* 8-bit colour, depth 24 + stencil 8 (the cars' shadows), 4x MSAA where there is (an
    * Adreno resolves it on chip, nearly free) */
+  int es = 3;
+#ifdef WMMT_LITE
+  /* Lite: no MSAA (an old GPU's bandwidth), OpenGL ES 3 or else 2 (gl.h is the ES2 header; ES3's calls are only looked up) */
+  for (int samples = 0;; es = 2) {
+#else
   for (int samples = 4; samples >= 0; samples -= 4) {
-    const EGLint attr[] = { EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT_KHR, EGL_SURFACE_TYPE, EGL_WINDOW_BIT | EGL_PBUFFER_BIT,
+#endif
+    const EGLint attr[] = { EGL_RENDERABLE_TYPE, es == 3 ? EGL_OPENGL_ES3_BIT_KHR : EGL_OPENGL_ES2_BIT, EGL_SURFACE_TYPE, EGL_WINDOW_BIT | EGL_PBUFFER_BIT,
                             EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 0,
                             EGL_DEPTH_SIZE, 24, EGL_STENCIL_SIZE, 8,
                             EGL_SAMPLE_BUFFERS, samples ? 1 : 0, EGL_SAMPLES, samples, EGL_NONE };
@@ -251,9 +323,13 @@ static int egl_init(void) {
       fprintf(stderr, "EGL config: %d samples\n", samples);
       break;
     }
+#ifdef WMMT_LITE
+    if (es == 2) return -1;
+#else
     if (!samples) return -1;
+#endif
   }
-  const EGLint ca[] = { EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE };
+  const EGLint ca[] = { EGL_CONTEXT_CLIENT_VERSION, es, EGL_NONE };
   A.ctx = eglCreateContext(A.dpy, A.config, EGL_NO_CONTEXT, ca);
   if (A.ctx == EGL_NO_CONTEXT) return -1;
   A.load_ctx = eglCreateContext(A.dpy, A.config, A.ctx, ca);
@@ -590,7 +666,9 @@ static int start_game(void) {
   fprintf(stderr, "start_game\n");
   app_save_dir(A.save_dir);
   picture_layout();
+#ifndef WMMT_LITE
   app_console();
+#endif
   app_frame_lock_row(1);
   app_out_row(1);
 #ifdef WMMT_VK
@@ -642,6 +720,14 @@ static void pad_events(const pad_ev *e, int n) {
       pad_axis_input(BP_STICK_UP, -v, 0.43f, 0.24f);
       pad_axis_input(BP_STICK_DOWN, v, 0.43f, 0.24f);
       break;
+    case AXIS_RIGHTX: /* (bindable: shifting on the right stick, issue 161) */
+      pad_axis_input(BP_RSTICK_LEFT, -v, 0.43f, 0.24f);
+      pad_axis_input(BP_RSTICK_RIGHT, v, 0.43f, 0.24f);
+      break;
+    case AXIS_RIGHTY:
+      pad_axis_input(BP_RSTICK_UP, -v, 0.43f, 0.24f);
+      pad_axis_input(BP_RSTICK_DOWN, v, 0.43f, 0.24f);
+      break;
     case AXIS_TRIGR: pad_axis_input(BP_RT, v, 0.5f, 0.25f); break;
     case AXIS_TRIGL: pad_axis_input(BP_LT, v, 0.5f, 0.25f); break;
     }
@@ -689,7 +775,7 @@ static void *game(void *arg) {
 #ifdef WMMT_VK
         vkgl_pipeline_cache_save();
 #endif
-        if (A.audio) AAudioStream_requestPause(A.audio);
+        audio_pause(1);
         away = 1;
       }
       last = 0;
@@ -721,7 +807,7 @@ static void *game(void *arg) {
     }
     if (away) {
       app_suspend(0);
-      if (A.audio) AAudioStream_requestStart(A.audio);
+      audio_pause(0);
       away = 0;
     }
     if (warn) app_memory_warning();
@@ -787,7 +873,7 @@ static void *game(void *arg) {
       if (fake < 0) fake = getenv("MT3DX_FAKE_LOST") ? atoi(getenv("MT3DX_FAKE_LOST")) : 0;
       if (vkgl_lost() || (fake > 0 && ++frames >= fake)) {
         app_gpu_lost();
-        if (A.audio) AAudioStream_requestPause(A.audio);
+        audio_pause(1);
         call_str(A.fail_exit, "The phone's graphics driver stopped working, so the game has to close.\n\nStart it again: it now keeps a fixed 3D resolution, which should prevent this.");
         return NULL;
       }

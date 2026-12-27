@@ -1,5 +1,92 @@
 # Changelog
 
+## Unreleased
+
+- **Card import takes Japan version cards (issue 183).** card-import refused every 3DX+ card the Japan version wrote ("not a 3DX+ card"):
+  it knew only the Export version's card mark. Both are read now (their keys are the same).
+
+## 1.3.3
+
+- **Touch: the time attack ranking can be opened.** Press and hold the chosen course card for half a second. On the ranking, the arrow
+  keys change the course and the back key goes back to the card. A short tap still picks the course.
+- **10 out run: the rival's banner no longer runs "N racer" into a long name** ("1 racvs Kochan"). As in the arcade, the round is set
+  closer, more so before the five longest names, and the name sits where the arcade puts it.
+- **Ghost Versus Battle: a rival no longer stops dead on the finish line.** The game records a run only up to the goal, so a ghost
+  raced from it froze on the line and never counted as finished, and a player could slip past it for a win. Like the arcade's own ghosts it
+  now brakes and drives on past the line. Online this was fixed on the server on Dec 22 for every game version; this update does the same for
+  this machine's own ghosts (offline).
+- **Time attack: runs over 9'59"999 are kept.** The long Tokyo and Kanagawa courses take around 12 minutes, and a time past 9'59"999
+  was thrown away: no ranking place, and nothing sent to the online ranking. Such runs now go into the ranking like any other, up to 59'59"999.
+- **Android setup in Termux (issue 165): Unicorn loads, and the app's Vulkan part compiles.** Newer Termux builds of Python could not find
+  the Unicorn library the setup compiled, and the setup then blamed the game's version; it now links the library and says what really failed.
+  It also installs the Vulkan headers the app needs.
+- **The story characters' cars have their full names (issue 168)**: "TOYOTA SUPRA RZ [JZA80] (Aizawa)", "NISSAN SKYLINE GT-R V-spec II [BNR34] (Goto)"
+  and so on, the grades the arcade's story drives them as (Kijima's and Ko's FC3S are GT-X, Makoto's Impreza a Version VI), and where its car
+  could be either, the arcade series' and the manga's (the FDs are Type R, the Evos RS), in the car viewer and the Versus lobby. Reina's and
+  Tomoya's R32 and Gacchan's Celsior have no grade in the arcade and keep their plain names. Saves, records and ghosts are not affected, and the game's
+  data does not need converting again.
+- **MENU MUSIC VOLUME (issue 175)**: OPTION > VOLUME > MUSIC has a level for the menus' own music, down to OFF, so a host waiting in a lobby can
+  have quiet menus and still hear the races' music. Song previews (MUSIC TEST, the BGM select) and the race music keep MUSIC VOLUME.
+- **Touch HUD (issue 176)**: in a story race the rivals' boxes now follow RIVAL INFO's size and place, as in a versus. "Refusing challengers" shows
+  in story races and ghost battles in every HUD style, not only the arcade one. A ghost battle's TOTAL TIME moves and grows with RANK, so a larger
+  RANK no longer covers it.
+- **Export version with the Gemballa cars: the intro shows the Blackbird (issue 181)**, from the Japan version's intro, which is the same apart
+  from the car. Updating redoes only the intro (about 10 seconds).
+- **Setup (issues 177, 179)**: choosing the setup's own `build\arcade-view` folder as the game folder is refused with a note. A build made
+  from it broke itself on the next update, and the Android setup then failed. An update no longer stops when an old folder in `data` cannot be
+  fully deleted (read-only files, OneDrive).
+- **The aura's colour follows how you drive, as in the arcade (issue 180).** Every car starts green. After each Versus race, the car's contacts
+  with other cars (cool or wild) and with the walls (smooth or rough) move its colour: green for both clean, purple for car contacts, blue for
+  walls, red for both. One messy race can change it, and a couple of clean ones bring it back. As in the arcade, only Versus races count, and
+  the aura still shows from 5000 km. Older builds read these saves as before; they just forget the colour if they save the garage again.
+- **Versus lobby: CHANGE CAR can register a new car (issue 172).** The new car tile works from the lobby. The car is registered as usual
+  and you go back to the lobby with it, NOT READY until you ready up.
+- **Versus: the pause menu's autopilot drives at 120 km/h at most (issue 178).** It used to hold the speed you paused at. A car that came
+  back from the pause at full speed could run far faster than its tune allowed, probably because the catch-up given to a car left behind
+  kicked in. The autopilot now brakes gently down to 120 km/h.
+- **Super3DX+ Lite for older and slower Android phones (by Tira-tw).** The Android setup now asks which app to build. Lite runs on
+  Android 5 and newer, 32 or 64-bit, using OpenGL ES instead of Vulkan. Its textures, music and movies are made smaller, so it takes
+  about 1.7 GB once installed instead of 4.4 GB. It installs beside the full app and has its own saves.
+- **Time attack rankings on the title screen: VIEW shows the next course.** On the time attack course select, an arrow under the
+  chosen course means DOWN opens its ranking. Change the course there with LEFT, RIGHT or VIEW, and press BACK to go back.
+- **TOUCH CONTROLS: SENSITIVITY and CURVE for the steering buttons.** SENSITIVITY sets how fast the buttons turn the wheel. CURVE makes
+  the turn start gentler and then build (with SENSITIVITY under 10).
+- **STEERING AUTO-CENTER** (TOUCH CONTROLS, and the AXES list of the key bindings). Let go of the steering in a slide and it
+  counter-steers, like a real car's wheel straightening itself, so the car settles faster. Off by default, and it does nothing with a
+  wheel. It changes only the controls, so races against older versions work as before.
+- **Story chapters: choose the time of day and the music.** After picking a rival, the time and music select opens with the chapter's own
+  time and song already chosen. Press OK to keep them.
+- **DISPLAY > REFUSING CHALLENGERS** hides the "Refusing challengers" sign in single player races.
+- **Mods folder, starting with your own name plate.** The game folder now has `mods/nameplate`. Put a PNG or JPG there (816 x 256 is best)
+  and it replaces the name plate at the bottom right in races. `template.png` shows where the game draws on it, and the README says how.
+  Your files in `mods` are kept when the game updates. On Android the game makes the folder itself, in the app's files folder (beside `wmmt`).
+- **Crash reports in log.txt (Windows, Linux and macOS).** If the game crashes, the log now ends with where it happened, so please attach
+  log.txt to the issue.
+
+## 1.3.2
+
+**Versus: still protocol 182**: it races 1.3.1. Updating redoes the setup's car and extras steps (the Gemballa doors), which takes a minute or two.
+
+- **Rims fit their tyres (issue 156).** On cars whose tyres are made for a bigger or smaller rim, the rim sat inside the tyre with a
+  black ring round it, or stood out over the sidewall; stock wheels and dress-up wheels both. They are now sized to the tyre as in the arcade.
+- **Online Ghost Versus Battle: the server's name no longer covers the top bar on the Re-match? screen.**
+- **Gemballa gull wing doors.** Level 46 of the Gemballa cars' dress-up now gives the gull wing doors, as in the arcade: they swing open when
+  you win them and on their change screen, and close again once fitted. In the other menus the Gemballa cars use their arcade menu model.
+- Wheels shown on the parts GET screen, and two dress-up wheels in the menus, now have their chrome reflections.
+- **STORY DIALOGUE** (Settings > Gameplay): hide Story mode's character pop-ups. ON shows them all, INTROS ONLY keeps the scenes
+  before a race but none during it, OFF hides them all.
+- **Rivals on the mini map (issue 152).** The story's and the 10 out run's rivals and the other players in versus show on the mini map as the
+  arcade's pink arrows, as the ghost in a ghost battle already did (green).
+- **Shifting on the right stick (issue 161).** The right stick's four directions can be bound in the key bindings, to shift up and down or anything else.
+- **A dash key on the online join keyboard (issue 159),** beside back space. A room code works with or without its dash.
+- **10 out run's result on a wide screen (issue 157):** a beaten rival's face no longer turns up again at the right of the row as it scrolls off.
+- **Car viewer:** the black, white, green and blue backgrounds no longer smear the car out across a wide screen's sides.
+- **Smoother menus (issue 153).** Fewer frame drops in the car select and dress-up screens, mostly on the D3D11 graphics API and laptop
+  graphics: cars appear without a stall the first time they're shown, and loading in the background no longer costs frames on
+  120 Hz and faster screens. log.txt now notes any slow menu frame and what took the time.
+- **Gemballa cars: every full dress-up meter in Ghost Versus Battle now gives a part.** The arcade gives them a part only every few levels, so
+  most full meters gave nothing. The meter now fills once per part instead, at the same overall pace.
+
 ## 1.3.1
 
 **Versus: protocol 182** (smaller race packets, the race data check, host hand-off): it does not race 1.3.0.
@@ -86,11 +173,16 @@
 - Fixed a stack overrun in versus races: the profile sent every frame of a race was written into a buffer three bytes too short.
 - **Android: smoother night races on slower phones (issues 133, 135).** When a race can't hold 60 fps, the game now also turns NEON GLOW off for a while. On Mali GPUs, and with DYNAMIC RESOLUTION off, the resolution stays as it is and the game turns effects off one at a time instead (ambient occlusion, NEON GLOW, bloom, reflections), then back on once the frame rate recovers. Before, nothing was lowered there.
 - `tools/perf_summary.py` sums up a perf.log and log.txt for reading an issue's logs.
-- **Long option pages scroll by touch:** swipe up or down anywhere on the list (a mouse drag does the same on PC). A touch that doesn't move is
+- **Long option pages scroll by touch:** swipe up or down anywhere on the list, or drag the scroll bar's
+  thumb (a mouse drag does the same on PC). A touch that doesn't move is
   still a tap, made when the finger lifts, so a swipe that starts on a setting doesn't change it.
 - **Gas and brake bound to an unplugged wheel no longer hold the car back (issue 151).** A pedal bound to a wheel that isn't connected read
   as half pressed, so a keyboard player drove with half the brake on. An Xbox pad is also no longer listed as a wheel (its rumble made it look
   like one), so its stick and triggers don't also move the WHEEL AXIS bindings.
+- **Japan version: missing menu pictures after updating fixed (issue 155).** Updating one version after building the other left out
+  some of its menu pictures (the ghost battle's buttons and titles, for example). Run the setup again: it remakes them in seconds.
+- **Android setup: "the APK would be 4.0 GB" fixed.** When the arcade game's own files had been copied into the PC build's `data` folder,
+  the app packed them too and went past Android's 4 GB. It now leaves them out and says how many it skipped (they can be deleted).
 - Setup no longer stops with "Access is denied" when the game sits one folder below a drive's root (it looked through every folder on the drive, Windows' own included).
 
 ## 1.3.0

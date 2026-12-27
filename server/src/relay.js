@@ -23,7 +23,8 @@ const DEFAULTS = {
   relay_ttl: "10800", // a credential's life (s): a session; revoked at the cap
   poll_s: "2", // how often a host asks for joiners (raise it under load)
   panic: "0", // the panic switch: every /api/ call answered "disabled" (the game shows the server as online but disabled), nothing else done
-  req_warn: "70000,90000", // warnings at these Worker requests in a day (UTC; the free plan stops answering at 100,000)
+  req_warn: "70000,90000", // warnings at these Worker requests in a day (UTC)
+  day_limit: "100000", // the Workers plan's requests a day (UTC): the free plan stops answering at 100,000; 0 on Workers Paid, which has no daily limit
   min_build: "180", // the oldest game (its versus protocol, src/app.c VS_BUILD, sent as X-S3DX-Build) let in; older ones are told to update
   // each service's own switch (the admin page): off, its calls answer 503 {"error":"off","service":...} before anything is read or written, and the
   // game shows that service as switched off (the others keep working). versus: the lobby browser, listing, punching and the relay
@@ -43,7 +44,6 @@ const HOST_FRESH = 45; // (a host refreshes its registration every 30 s, and its
 const SEEN_EVERY = 20;
 const JOIN_KEEP = 60;
 const USAGE_STALE = 3600;
-const DAY_LIMIT = 100000; // (the free plan's Worker requests a day, UTC)
 const CODE = /^[A-Za-z0-9]{8,15}$/;
 const TURN_API = "https://rtc.live.cloudflare.com/v1/turn/keys/";
 
@@ -171,13 +171,16 @@ export async function punchHost(req, env, card) {
   const s = await live(env);
   if (s.punch_on !== "1") return json({ ok: false, off: true, next: 60 });
   const t = now();
-  const other = await env.DB.prepare("SELECT card FROM punch_hosts WHERE code = ?1 AND seen >= ?2").bind(c, t - HOST_FRESH).first();
-  if (other && other.card !== card.id) fail(409, "another game has that code");
+  const other = await env.DB.prepare("SELECT card, pub FROM punch_hosts WHERE code = ?1 AND seen >= ?2").bind(c, t - HOST_FRESH).first();
+  // (the code is the host's public address and port: a different card asking from the same public address is the same machine, its player
+  // on another car or hosting again after a close or a crash, and takes the code over instead of waiting for the old entry to run out)
+  if (other && other.card !== card.id && !(other.pub && other.pub === fromIp(req))) fail(409, "another game has that code");
   await env.DB.prepare(
     "INSERT INTO punch_hosts (code, card, ip, port, seen, pub, lan) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT (code) DO UPDATE SET card = ?2, ip = ?3, port = ?4, seen = ?5, pub = ?6, lan = ?7",
   )
     .bind(c, card.id, a.ip, a.port, t, fromIp(req), lanAddr(b))
     .run();
+  await env.DB.prepare("DELETE FROM punch_closed WHERE code = ?1").bind(c).run(); // (back in its lobby: listed again)
   return json({ ok: true, next: num(s, "poll_s") || 2 });
 }
 
@@ -195,8 +198,11 @@ export async function punchPoll(req, env, card) {
 
 export async function punchClose(req, env, card) {
   const c = code(await body(req));
-  await env.DB.prepare("DELETE FROM punch_hosts WHERE code = ?1 AND card = ?2").bind(c, card.id).run();
+  const { results } = await env.DB.prepare("DELETE FROM punch_hosts WHERE code = ?1 AND card = ?2 RETURNING code").bind(c, card.id).all();
   await env.DB.prepare("DELETE FROM punch_joins WHERE code = ?1").bind(c).run();
+  // (the game goes on without new players, its race begun or its lobby full: out of the server browser, whose joiners would find no game here, until
+  // it registers again)
+  if (results.length) await env.DB.prepare("INSERT INTO punch_closed (code, at) VALUES (?1, ?2) ON CONFLICT (code) DO UPDATE SET at = ?2").bind(c, now()).run();
   return json({ ok: true });
 }
 
@@ -232,10 +238,16 @@ export async function relayGet(req, env, card) {
   const t = now();
   const h = await env.DB.prepare("SELECT 1 FROM punch_hosts WHERE code = ?1 AND seen >= ?2").bind(c, t - HOST_FRESH).first();
   if (!h) fail(404, "no such game");
-  const mine = await env.DB.prepare("SELECT COUNT(*) AS n FROM relay_log WHERE card = ?1 AND at >= ?2").bind(card.id, t - 86400).first();
-  if (mine.n >= num(s, "relay_card_day")) fail(429, "relay limit for today");
-  const all = await env.DB.prepare("SELECT COUNT(*) AS n FROM relay_log WHERE at >= ?1").bind(t - 3600).first();
-  if (all.n >= num(s, "relay_hour_max")) {
+  // (a session is a card's game: the game asks again on every try at joining, and a player whose router always needs the relay would spend the
+  // day's sessions on one game's tries. Its tries at a game it has had a session for today are free)
+  const mine = await env.DB.prepare(
+    "SELECT COUNT(DISTINCT COALESCE(code, 'r' || rowid)) AS n, MAX(code = ?3) AS again FROM relay_log WHERE card = ?1 AND at >= ?2"
+  )
+    .bind(card.id, t - 86400, c)
+    .first();
+  if (!mine.again && mine.n >= num(s, "relay_card_day")) fail(429, "relay limit for today");
+  const all = await env.DB.prepare("SELECT COUNT(DISTINCT card || ' ' || COALESCE(code, 'r' || rowid)) AS n FROM relay_log WHERE at >= ?1").bind(t - 3600).first();
+  if (!mine.again && all.n >= num(s, "relay_hour_max")) {
     if (num(s, "busy_warned") < t - 3600) {
       await setSetting(env, "busy_warned", t);
       await alert(env, `Relay busy: ${all.n} sessions in the last hour (limit ${s.relay_hour_max}).`);
@@ -272,7 +284,7 @@ export async function relayGet(req, env, card) {
     }
     if (!username) fail(502, "the relay service gave no UDP relay");
   }
-  await env.DB.prepare("INSERT INTO relay_log (card, username, at, expires) VALUES (?1, ?2, ?3, ?4)").bind(card.id, username, t, t + ttl).run();
+  await env.DB.prepare("INSERT INTO relay_log (card, username, at, expires, code) VALUES (?1, ?2, ?3, ?4, ?5)").bind(card.id, username, t, t + ttl, c).run();
   return json({ host, port, username, credential, ttl });
 }
 
@@ -382,13 +394,15 @@ async function watchRequests(env, s) {
   const today = new Date().toISOString().slice(0, 10);
   // a new day (UTC): the daily limit has reset; how the day before ended, read whole now that it is over
   const before = (s.req_day || "").split(" ")[0];
+  const limit = Number(s.day_limit) || 0;
+  const f = (x) => x.toLocaleString("en-US");
   if (before && before !== today && s.req_reset_told !== today) {
     await setSetting(env, "req_reset_told", today);
     const last = await dayRequests(env, before);
     const n = last ? last.requests : Number((s.req_day || "").split(" ")[1]) || 0;
-    const f = (x) => x.toLocaleString("en-US");
-    await alert(env, n >= DAY_LIMIT ? `Daily limit reset. ${before} hit the ${f(DAY_LIMIT)} limit.`
-      : `Daily limit reset. ${before}: ${f(n)} requests, ${f(DAY_LIMIT - n)} under the ${f(DAY_LIMIT)} limit (${((100 * n) / DAY_LIMIT).toFixed(1)}%).`);
+    await alert(env, !limit ? `${before}: ${f(n)} requests.`
+      : n >= limit ? `Daily limit reset. ${before} hit the ${f(limit)} limit.`
+      : `Daily limit reset. ${before}: ${f(n)} requests, ${f(limit - n)} under the ${f(limit)} limit (${((100 * n) / limit).toFixed(1)}%).`);
   }
   const day = await dayRequests(env);
   if (!day) return;
@@ -398,7 +412,7 @@ async function watchRequests(env, s) {
   for (const w of (s.req_warn || "").split(",").map(Number).filter((x) => x > 0))
     if (day.requests >= w && !warned.has(String(w))) {
       warned.add(String(w));
-      await alert(env, `Requests today: ${day.requests.toLocaleString("en-US")} (warning at ${w.toLocaleString("en-US")}, daily limit ${DAY_LIMIT.toLocaleString("en-US")}).`);
+      await alert(env, `Requests today: ${f(day.requests)} (warning at ${f(w)}${limit ? `, daily limit ${f(limit)}` : ""}).`);
     }
   if (day.requests >= 500 && day.errors / day.requests > 0.05 && !warned.has("errors")) {
     warned.add("errors");
@@ -412,6 +426,7 @@ export async function watch(env) {
   const t = now();
   await env.DB.prepare("DELETE FROM punch_joins WHERE at < ?1").bind(t - JOIN_KEEP).run();
   await env.DB.prepare("DELETE FROM punch_hosts WHERE seen < ?1").bind(t - 120).run();
+  await env.DB.prepare("DELETE FROM punch_closed WHERE at < ?1").bind(t - 3600).run();
   await env.DB.prepare("DELETE FROM relay_log WHERE at < ?1").bind(t - 40 * 86400).run();
   await env.DB.prepare("DELETE FROM alerts WHERE at < ?1").bind(t - 90 * 86400).run();
   const s = await settings(env);
@@ -484,6 +499,7 @@ export async function relayStatus(env) {
     email_key: !!env.RESEND_KEY,
     req_day: s.req_day || "",
     req_warn: s.req_warn,
+    day_limit: num(s, "day_limit"),
     usage_bytes: num(s, "usage_bytes"),
     usage_at: num(s, "usage_at"),
     usage_month: s.usage_month || "",
@@ -517,6 +533,7 @@ const LIMITS = {
   relay_ttl: [600, 172800],
   poll_s: [1, 120],
   min_build: [0, 100000],
+  day_limit: [0, 100000000],
   list_s: [0, 600],
   refresh_s: [2, 120],
   lobby_s: [20, 80],
@@ -571,7 +588,7 @@ export async function relaySet(env, b, log) {
     const w = String(b.req_warn)
       .split(",")
       .map((x) => Math.round(Number(x.trim())))
-      .filter((x) => Number.isFinite(x) && x > 0 && x <= 10000000)
+      .filter((x) => Number.isFinite(x) && x > 0 && x <= 100000000)
       .slice(0, 8);
     await setSetting(env, "req_warn", w.join(","));
     await log(`req_warn = ${w.join(",")}`);

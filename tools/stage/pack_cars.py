@@ -24,7 +24,7 @@ data/cars/<folder>.wpk, dressed the way the arcade's car.lua describes it:
   tyres at the FD3S's places, TIRE_W1_FL..RR), moved to TireLocation.normal and scaled by
   TireStatus.scale[1] (front, rear: scale_x across, scale_zy for the diameter).
 - the wheel of TireStatus.wheel_name in wheel_list.lua (WHEEL_L / WHEEL_R at the hub), scaled like the tyre times the wheel's
-  own scale, twice: its def_mid model for the menus (WHEEL_MID + corner) and its def_low2 for the race (WHEEL_LOW +
+  own scale and the tyre model's TIRE_W2 node it hangs under (rim_nodes: the rim size), twice: its def_mid model for the menus (WHEEL_MID + corner) and its def_low2 for the race (WHEEL_LOW +
   corner), each with the tyre (issue 145: constructTire's WheelIGBGet index is 1 in the race's modes 0 and 3, 2 elsewhere); a
   character's car (no wheel_name: its wheels are in the tyre model) has its tyres in pack.WHEEL + corner, the same everywhere. Its IGB blends it, but it
   is drawn with the solid meshes: in the blend pass nothing writes depth, so the hub axle
@@ -141,6 +141,10 @@ def stock(m, wings=(0, 0)):
             m["group"] = BRAKE_WINGS[name] + mask
     if "group" not in m and lamp:
         m["group"] = pack.BRAKE_LIGHT
+    if "group" not in m and "DOOR_LEFT" in m["path"]:
+        m["group"] = pack.DOOR
+    elif "group" not in m and "DOOR_RIGHT" in m["path"]:
+        m["group"] = pack.DOOR + 1
     return True
 
 
@@ -183,15 +187,35 @@ def tyres(loc, scale, base=pack.WHEEL):
     return fn
 
 
-def wheels(loc, scale, own, base=pack.WHEEL):
-    """WHEEL_L on the left (+x) hubs, WHEEL_R on the right"""
+def rim_nodes(path):
+    """a tyre model's TIRE_W2_FL..RR transforms (row-vector 4x4 by corner name), identity where it has none: clCarModelData::constructTire
+    hangs the wheel's WHEEL_L / WHEEL_R under them, so the wheel takes their scale. tire1.igb's scale it up 1.1 in diameter, tire3.igb's
+    down 0.9, to the tyre's rim size (tire2.igb, which fits the wheels as modelled, has none); without it the wheel sat inside tire1's
+    bead with a black ring round it and stood out of tire3's (issue 156: the Aristo's and the Celsior's dress-up tyre is tire1)"""
+    f = pack.scene.IGB(path)
+    out = {c: np.eye(4, dtype=np.float32) for c in ("FL", "FR", "RL", "RR")}
+    for n in f.of_type("igTransform"):
+        name = f.string(n[2]) if n[2] is not None else ""
+        if name.startswith("TIRE_W2_") and name[8:] in out and n[8] is not None:
+            out[name[8:]] = np.frombuffer(n[8].raw, dtype="<f4").reshape(4, 4).copy()
+    return out
+
+
+def rim_corner(k, side):
+    """rim_nodes' key of front (k 0) or rear, left (+x) or right"""
+    return ("F" if k == 0 else "R") + ("L" if side > 0 else "R")
+
+
+def wheels(loc, scale, own, base=pack.WHEEL, rim=None):
+    """WHEEL_L on the left (+x) hubs, WHEEL_R on the right; rim: the tyre model's rim_nodes, which the wheel hangs under"""
     def fn(m):
         side = 1.0 if any(n.endswith("_L") for n in m["path"]) else -1.0
         out = []
         for k in (0, 1):
             s = scale[k]
             sc = (s["scale_x"] * own[0], s["scale_zy"] * own[1], s["scale_zy"] * own[2])
-            out.append((m["matrix"] @ placement(sc, (side * loc[k][0], 0, loc[k][1])), corner(k, side, base)))
+            w = rim[rim_corner(k, side)] if rim else np.eye(4, dtype=np.float32)
+            out.append((m["matrix"] @ w @ placement(sc, (side * loc[k][0], 0, loc[k][1])), corner(k, side, base)))
         return out
     return fn
 
@@ -265,7 +289,8 @@ def wheel_table(root):
            "#ifndef CARWHEEL_H", "#define CARWHEEL_H", "",
            "/* by CARDB_PACKS and body (normal, aero A, B, C): a dress-up wheel's hub, front and rear",
            " * (the left one's x and z: CustomTireLocation), and its scale across and in diameter",
-           " * (TireStatus.scale[2]'s scale_x, scale_zy) */",
+           " * (TireStatus.scale[2]'s scale_x, scale_zy, times the scale of its tyre model's TIRE_W2 node, which the wheel hangs under:",
+           " * pack_cars.py rim_nodes) */",
            "static const float CARWHEEL[%d][4][2][4] = {" % len(packs)]
     for folder in packs:
         out.append("  { /* %s */" % folder)
@@ -274,15 +299,76 @@ def wheel_table(root):
             out += ["    { { 0.0f, 0.0f, 1.0f, 1.0f }, { 0.0f, 0.0f, 1.0f, 1.0f } },"] * 4 + ["  },"]
             continue
         car = lualite.load(f"{root}/data/car/{folder}/car.lua")
+        ts = car["TireStatus"]
+        rim = rim_nodes(f"{root}/{ts['file'][1] if len(ts['file']) > 1 else ts['file'][0]}")  # (the dress-up wheel's tyre: TireFileGet(1))
+        for c, w in rim.items():  # (the renderer scales the wheel across and in diameter alone: wpk_draw_wheels)
+            if abs(w[1, 1] - w[2, 2]) > 1e-4 or np.abs(w - np.diag(np.diag(w))).max() > 1e-4:
+                print(f"warning: {folder}'s TIRE_W2_{c} is not a scale in diameter: taken as one", w.tolist())
         for body in ("normal", "aero_a", "aero_b", "aero_c"):
             b = body if body in car["TireLocation"] else "normal"
             loc, scale = custom_tyres(car, b)
-            f = lambda v: repr(float(v)) + "f"  # 1.0f, not 1f
-            out.append("    { " + ", ".join("{ %s, %s, %s, %s }" % tuple(map(f, (loc[k][0], loc[k][1], scale[k]["scale_x"], scale[k]["scale_zy"])))
+            f = lambda v: repr(round(float(v), 6)) + "f"  # 1.0f, not 1f
+            w = [rim[rim_corner(k, 1.0)] for k in (0, 1)]
+            out.append("    { " + ", ".join("{ %s, %s, %s, %s }" % tuple(map(f, (loc[k][0], loc[k][1], scale[k]["scale_x"] * w[k][0, 0],
+                                                                                  scale[k]["scale_zy"] * w[k][1, 1])))
                                          for k in (0, 1)) + " },")
         out.append("  },")
     out += ["};", "", "#endif", ""]
     open(f"{HERE}/../../src/carwheel.h", "w").write("\n".join(out))
+
+
+def gull_table(root):
+    """src/gulldb.h: by CARDB_PACKS and body (normal, aero A), the gull body's doors (gull_body): each door's pivot and its 60 rotation keys
+    (x, y, z, w, one every 1/60 s from 0 to 0.983 s: igTransformSequence1_5's, slot 10 of DOOR_LEFT / DOOR_RIGHT)"""
+    src = open(f"{HERE}/../../src/cardb.h").read()
+    packs = re.findall(r'"([^"]+)"', src.split("CARDB_PACKS[", 1)[1].split("};", 1)[0])
+    rows = []
+    for k, folder in enumerate(packs):
+        lua = f"{root}/data/car/{folder}/car.lua"
+        if not os.path.isfile(lua):
+            continue
+        car = lualite.load(lua)
+        for b, body in enumerate(("normal", "aero_a")):
+            g = gull_body(car, body)
+            if not g or not os.path.isfile(f"{root}/{g}"):
+                continue
+            f = pack.scene.IGB(f"{root}/{g}")
+            doors = {}
+            for o in f.of_type("igTransform"):
+                name = f.string(o[2]) if o[2] is not None else ""
+                sq = f.ref(o[10]) if o[10] is not None else None
+                if name not in pack.scene.DOOR_NODES or sq is None or not sq.type.startswith("igTransformSequence"):
+                    continue
+                rot = f.ref(sq[3])
+                n, mem = rot[2].i32, f.ref(rot[4]).mem
+                keys = [struct.unpack_from("<4f", mem, 16 * i) for i in range(n)]
+                pivot = np.frombuffer(o[8].raw, "<f4").reshape(4, 4)[3, :3]
+                doors[name] = (pivot, keys)
+            if len(doors) != 2 or any(len(d[1]) != 60 for d in doors.values()):
+                print(f"warning: {g}: not two doors of 60 keys: no gull wing doors")
+                continue
+            rows.append((k, b, folder, [doors["DOOR_LEFT"], doors["DOOR_RIGHT"]]))
+    f6 = lambda v: repr(round(float(v), 6)) + "f"
+    out = ["/* Generated by tools/stage/pack_cars.py --wheel-table from the gem cars' gullanm_body.igb: do not edit. */",
+           "#ifndef GULLDB_H", "#define GULLDB_H", "",
+           "#define GULL_KEYS 60 /* one every 1/60 s from 0 (shut) */",
+           "/* by pack (CARDB_PACKS) and body (0 normal, 1 aero A): the menu body's two doors (left, right): the pivot, and the turn about it (x, y, z, w) */",
+           "typedef struct { short pack, body; float pivot[2][3]; float key[2][GULL_KEYS][4]; } gull_doors;",
+           "static const gull_doors GULLDB[] = {"]
+    for k, b, folder, doors in rows:
+        out.append("  { %d, %d, /* %s */" % (k, b, folder))
+        out.append("    { " + ", ".join("{ %s }" % ", ".join(map(f6, d[0])) for d in doors) + " },")
+        out.append("    {")
+        for d in doors:
+            out.append("      {")
+            for q in d[1]:
+                out.append("        { %s }," % ", ".join(map(f6, q)))
+            out.append("      },")
+        out.append("    } },")
+    if not rows:
+        out.append("  { -1, -1, { { 0 } }, { { { 0 } } } }, /* (none: no gem car in this build) */")
+    out += ["};", "#define GULLDB_N %d" % len(rows), "", "#endif", ""]
+    open(f"{HERE}/../../src/gulldb.h", "w").write("\n".join(out))
 
 
 def read_textures(path):
@@ -298,8 +384,21 @@ def read_textures(path):
     return out
 
 
-def pack_car(root, folder, npaint, wheel_list, out, kind="car", body="normal"):
-    """body: normal, or the dress-up aero set aero_a, aero_b, aero_c (car.lua's keys)"""
+# the car programs kept as Cg source read too (scene.py CG_CARS): the gem cars' menu bodies, the GET screen's wheels (data/menu3d/wheel) and two
+# dress-up wheels' menu models (changewheel enk_wrc, yok_sad2) keep theirs so, and had no reflections without it
+pack.scene.CG_CARS = True
+
+
+def gull_body(car, body):
+    """the gem cars' menu body (car.lua's BodyMenuIGB: gullanm_body.igb, its doors animated), or None: car_common.lua BodyIGBGet gives it to
+    every menu car (clCarModelData::constructBody's hmode 1, modes other than 0 and 3), BodyIGB to the race's"""
+    m = (car.get("BodyMenuIGB") or {}).get(body)
+    return m if isinstance(m, str) and "gullanm" in m else None
+
+
+def pack_car(root, folder, npaint, wheel_list, out, kind="car", body="normal", gull=False):
+    """body: normal, or the dress-up aero set aero_a, aero_b, aero_c (car.lua's keys); gull: the gem cars' menu body (gull_body), its doors in
+    pack.DOOR and + 1, its textures the stock pack's where they are the same"""
     if not os.path.isfile(f"{root}/data/{kind}/{folder}/car.lua"):  # the export build ships some cars' folders empty
         print(folder, "has no car data in this dump: not packed")
         return
@@ -319,7 +418,8 @@ def pack_car(root, folder, npaint, wheel_list, out, kind="car", body="normal"):
         for i, base in WHEEL_MODELS:
             if len(wheel["igb_files"]) < 2 and base == WHEEL_LOW:
                 continue
-            places += [(path(ts["file"][0]), tyres(loc, scale, base)), (path(wheel["igb_files"][i]), wheels(loc, scale, own, base))]
+            places += [(path(ts["file"][0]), tyres(loc, scale, base)),
+                       (path(wheel["igb_files"][i]), wheels(loc, scale, own, base, rim_nodes(path(ts["file"][0]))))]
     else:  # (the story's characters' cars: their wheels are in the tyre model, the same in the menus and the race)
         print(folder, "no wheel", ts.get("wheel_name"))
         places = [(path(ts["file"][0]), tyres(loc, scale))]
@@ -335,7 +435,7 @@ def pack_car(root, folder, npaint, wheel_list, out, kind="car", body="normal"):
     # the special colours (BodyCustomColorTexture, ten of them): paints npaint .. npaint + 9 (cardb.h cardb_custom.paint)
     paints = paints + (list(tex("BodyCustomColorTexture"))[:10] if "BodyCustomColorTexture" in car else [])
     swaps = {base[k]: path(paints[0][k]) for k in base if paints[0].get(k)}
-    models = [(0, path(car["BodyIGB"][body]))]
+    models = [(0, path(gull_body(car, body) if gull else car["BodyIGB"][body]))]
     # the black name plate (NumberPlateIGB: the car's name on the bumpers, in the car's space), drawn by the menus that show it alone
     plate = car.get("NumberPlateIGB")
     if isinstance(plate, str) and os.path.exists(path(plate)):
@@ -371,8 +471,8 @@ def pack_car(root, folder, npaint, wheel_list, out, kind="car", body="normal"):
         meshes += pack.shadow_meshes(path(car["ShadowIGB"][body]), lit=True)
     else:
         print(folder, "no shadow")
-    if body != "normal":
-        # an aero set's pack keeps only the textures the stock pack does not have: the rest
+    if body != "normal" or gull:
+        # an aero set's pack (and a gull body's) keeps only the textures the stock pack does not have: the rest
         # it borrows from that pack in the game (size 0 here; render.c wpk_share)
         stock_tex = read_textures(os.path.join(os.path.dirname(out), f"{folder}.wpk"))
         shared = [n for n in order if stock_tex.get(n) == textures[n]]
@@ -389,6 +489,7 @@ def main():
     root = sys.argv[1]
     if sys.argv[2:3] == ["--wheel-table"]:
         wheel_table(root)
+        gull_table(root)
         return
     out_dir = sys.argv[2]
     want = sys.argv[3:]
@@ -426,13 +527,17 @@ def main():
     if want[:1] == ["--aero"]:
         body, want = "aero_" + want[1].lower(), want[2:]
     db = json.load(open(f"{HERE}/../cars.json"))
-    jobs = []
+    jobs, gulls = [], []
     for folder, npaint in db["packs"].items():
         if want and folder not in want:
             continue
         name = folder if body == "normal" else f"{folder}_aero{body[-1].upper()}"
         jobs.append((root, folder, npaint, wheel_list, f"{out_dir}/{name}.wpk", "car", body))
+        lua = f"{root}/data/car/{folder}/car.lua"
+        if os.path.isfile(lua) and gull_body(lualite.load(lua), body):
+            gulls.append((root, folder, npaint, wheel_list, f"{out_dir}/{name}_gull.wpk", "car", body, True))
     par.run(pack_car, jobs)
+    par.run(pack_car, gulls)  # (after: a gull body shares the stock pack's textures)
 
 
 if __name__ == "__main__":

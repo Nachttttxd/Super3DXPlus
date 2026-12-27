@@ -130,7 +130,8 @@ int ghost_crowns_poll(unsigned *crowns);
 int ghost_level(int tune);                  /* the power level of a total tune 0 .. 48: GetTargetRank */
 int ghost_level_card(int tune, int coins);  /* and a card's (getTargetLevelMenu: 820 HP from 100 coins on) */
 int ghost_level_hp(int level);
-int ghost_points_base(int dress, int gem);  /* level_to_point */
+int ghost_points_base(int dress, int gem);  /* level_to_point (the gem cars': split over ghost_gem_gap) */
+int ghost_gem_gap(int dress);
 int ghost_points(int dress, int gem, int no_parts, int level, int rival_level, int won, int rematch, int crown);
 
 #endif

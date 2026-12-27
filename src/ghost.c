@@ -20,6 +20,8 @@
 #include "cardkey.h"
 #include "http.h"
 #include "namedb.h"
+#include "dressdb.h"
+#include "runtail.h"
 
 /* ---- the arcade's rules ---- */
 
@@ -43,8 +45,17 @@ int ghost_level_hp(int level) {
 }
 
 /* level_to_point, the level taken down to the last of its steps */
+/* the gem cars' levels to their next part: the arcade's ladder has one only every few levels (1, 5, 10, 15, ... 46, 50, 63), the others empty (kind 9) */
+int ghost_gem_gap(int dress) {
+  int n = 1;
+  while (dress + n < 63 && DRESS_LADDER[1][dress + n][0] == 9) ++n;
+  return n;
+}
+
+/* the gem cars' points are the arcade's split over the levels to the next part (the base only changes at a part's level): the port's full meter is
+ * always a part (menu_dress_win goes on to it), at the arcade's pace, where the arcade's filled it again and again with nothing to show */
 int ghost_points_base(int dress, int gem) {
-  if (gem) return dress < 10 ? 1000 : dress < 20 ? 500 : dress < 30 ? 340 : dress < 40 ? 250 : 200;
+  if (gem) return (dress < 10 ? 1000 : dress < 20 ? 500 : dress < 30 ? 340 : dress < 40 ? 250 : 200) / ghost_gem_gap(dress);
   static const struct { signed char from; short points; } step[] = { { 50, 50 }, { 46, 50 }, { 40, 25 }, { 35, 34 }, { 30, 50 }, { 25, 100 }, { 20, 100 },
                                                                      { 15, 100 }, { 10, 200 }, { 5, 200 }, { 1, 500 }, { 0, 1000 } };
   for (size_t i = 0; i < sizeof step / sizeof step[0]; ++i)
@@ -606,6 +617,12 @@ static void q_challenge(ghost_query *q) {
 }
 
 static int review_run(const ghost *g);
+int car_run_ok(const unsigned char *run, size_t len); /* (car.c) */
+/* a run of this machine's (or one under review, as a server keeps it) as a server gives its runs out: with the stretch past the goal (src/runtail.h) */
+static void tail_add(const ghost *g) {
+  unsigned char *t = car_run_ok(S.run, S.run_len) ? run_tail(S.run, S.run_len, g->ramp, g->route) : NULL;
+  if (t) free(S.run), S.run = t, S.run_len += 48 * RUN_TAIL;
+}
 static void q_run(ghost_query *q) {
   int k = find_ghost(q->who.id, q->who.area);
   free(S.run), S.run = NULL, S.run_len = 0;
@@ -632,6 +649,7 @@ static void q_run(ghost_query *q) {
   free(z);
   if (f) fclose(f);
   if (S.run) S.run_len = len;
+  if (S.run && g->source == GHOST_LOCAL) tail_add(g);
   q->run = S.run, q->run_len = S.run_len;
 }
 
@@ -742,8 +760,9 @@ static void q_submit_as(ghost_query *q, const served *sv) {
   if (r->won) w->coins = w->crown ? (w->crowns == 0xff ? 10 : 3) : w->rematch_done ? 2 : 1;
   c->coins = w->coins_total = clampi(c->coins + w->coins, 0, GHOST_COINS_MAX);
   cards_save();
-  fprintf(stderr, "ghosts: %s by %d m: %d coin(s), %d in all; gauge %d + %d%s%s%s\n", r->won ? "won" : "lost", r->metres, w->coins, w->coins_total, w->gauge0,
-          w->points, w->levels ? ", a part" : "", w->crown ? ", the crown" : "", w->kept || r->tutorial ? "" : ", no run kept");
+  fprintf(stderr, "ghosts: %s by %d m: %d coin(s), %d in all; gauge %d + %d%s%s%s (dress %d%s%s, level %d against %d%s%s%s)\n", r->won ? "won" : "lost", r->metres,
+          w->coins, w->coins_total, w->gauge0, w->points, w->levels ? ", a part" : "", w->crown ? ", the crown" : "", w->kept || r->tutorial ? "" : ", no run kept",
+          me->dress, gem ? ", gem" : "", r35 ? ", no parts" : "", lv, rlv, r->rematch ? ", re-match" : "", crown_race ? ", crown" : "", r->tutorial ? ", tutorial" : "");
 }
 
 
@@ -1223,6 +1242,7 @@ static int review_run(const ghost *g) {
     return 0;
   }
   S.run_len = n;
+  tail_add(g);
   return 1;
 }
 

@@ -92,6 +92,8 @@ void hud_set_car(int pack, int night);
 /* The card's meter (clV386CardData::getMeter, the card check's cardcheck_7): 0 the car's own
  * (Normal), 1 For Racing, 2 SPECIAL; from the next hud_set_car. */
 void hud_set_meter(int style);
+void hud_set_game_dir(const char *dir); /* the program's folder (ending in a slash): its mods/ comes before the one beside the data */
+void hud_set_refusing(int on); /* the "Refusing challengers" pill shown or not (DISPLAY's REFUSING CHALLENGERS) */
 /* First-draws up to n of the HUD's sprites not drawn yet (the car's meters included), for
  * the race's title page; returns how many are left. */
 int hud_warm(float screen_w, float screen_h, int n);
@@ -160,6 +162,8 @@ int hud_demo_held_last(void);
 /* The story's in-race lines (Cut::clCutIn: car_cutin_start's file, NULL none; its speak and end
  * calls; one step a race frame) */
 void hud_story_cut_file(const char *name);
+/* GAMEPLAY > STORY DIALOGUE (menu.h MENU_STORY_LINES_*): which of the story's lines are shown, the movies' and the races' */
+void hud_story_lines(int mode);
 void hud_story_cut_speak(int pos, int row, int anim, int flash_anim, int flash, int x);
 void hud_story_cut_end(int pos);
 void hud_story_cut_step(void);

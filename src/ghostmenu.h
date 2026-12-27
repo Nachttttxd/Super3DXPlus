@@ -1097,7 +1097,8 @@ static void gb_draw(const menu_state *m, int clock, int bars, float screen_w, fl
     break;
   }
   draw_topbar(bars, 1, &(anm_swap){ anm_sprite(T_TOPBAR_MES), anm_sprite(mes) });
-  if (m->gb.online && m->gb.step != GB_REMATCH) { /* (the server raced on; not on RE-MATCH?, where it sat over the defeated ghost's line) */
+  if (m->gb.online && m->gb.step != GB_REMATCH && m->gb.step != GB_CHALLENGE) { /* (the server raced on; not on the re-match screens, where it
+                                                                                      * sat over the top bar's lines) */
     hud_ui_begin(screen_w, screen_h);
     draw_connected(m);
     hud_ui_end();

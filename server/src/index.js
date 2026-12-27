@@ -8,6 +8,7 @@
 import { admin } from "./admin.js";
 import { AREAS, Answer, crownDecayColumn, crownHours, crownSince, fail, ghostRow, json, sha256hex, COURSES, taBoard, taKey } from "./common.js";
 import { nameText, rude } from "./names.js";
+import { addTail, servedLen } from "./runtail.js";
 import { punchClose, punchHost, punchJoin, punchPoll, gateNow, liveSettings, pace, relayGet, serviceOf, serviceOn, watch } from "./relay.js";
 
 const UPDATE_URL = "https://github.com/smolderyguest/Super3DXPlus/releases/latest";
@@ -15,6 +16,7 @@ const UPDATE_URL = "https://github.com/smolderyguest/Super3DXPlus/releases/lates
 const API = 1;
 const LEVELS = 9;
 const SAMPLE = 48; // bytes per sample of a run, 20 a second, after its header (src/car.c car_run_ok)
+const RUN_CUT = 5401; // a run's samples when the recorder of the builds to 1.3.3 filled (270 s: 20 a second, and one)
 const RUN_MAX = 4 << 20; // a run's bytes, inflated
 const ZRUN_MAX = 2 << 20; // as sent
 
@@ -203,7 +205,7 @@ function runSamples(run) {
   const step = v.getUint32(16 + 4 * areas, true); // (the sampling step: 3 in every run the arcade records; 0 crashes the game that races it)
   if (step < 1 || step > 60) return 0;
   const n = v.getUint32(20 + 4 * areas, true);
-  if (n < 2 || n > 12000 || run.length !== 28 + 4 * areas + SAMPLE * n) return 0; // (10 minutes: twice the longest race, and its check stays a few ms of the request's CPU)
+  if (n < 2 || n > 36000 || run.length !== 28 + 4 * areas + SAMPLE * n) return 0; // (30 minutes: the long Tokyo and Kanagawa runs take 12, and its check stays a few ms of the request's CPU)
   let sum = 0;
   for (let i = 0; i + 4 < run.length; i++) sum = (sum + run[i]) >>> 0;
   if (sum !== v.getUint32(run.length - 4, true)) return 0;
@@ -274,8 +276,15 @@ function rampOk(info, area) {
 const GHOST_FIELDS = {
   ramp: [0, 21], route: [0, 255], title: [-1, 32767], cls: [0, 46], maker: [0, 63], car: [0, 63], color: [0, 63],
   ccolor: [0, 255], vinyl: [0, 255], bonnet: [0, 255], wing: [0, 255], aero: [0, 255], mirror: [0, 255], wheel: [0, 255], neon: [0, 255],
-  power: [0, 255], handling: [0, 255], dress: [0, 255], wins: [0, 1e9], odo: [0, 1e9], cool_wild: [0, 255], smooth_rough: [0, 255],
+  power: [0, 24], handling: [0, 24], dress: [0, 255], wins: [0, 1e9], odo: [0, 1e9], cool_wild: [0, 255], smooth_rough: [0, 255],
 };
+const TUNE_MAX = 34; // power + handling: the game's full tune (24 at most each)
+function ghostFields(g) {
+  const info = { name: checkName(g.name).split(",").map(Number) };
+  for (const [k, [lo, hi]] of Object.entries(GHOST_FIELDS)) info[k] = int(g[k] ?? 0, lo, hi, k);
+  if (info.power + info.handling > TUNE_MAX) fail(400, "bad tune");
+  return info;
+}
 
 // POST /api/mine/delete: the player deletes the card's own online runs (its ghosts, its time attack times, the crowns those ghosts held, its
 // challenges). Only the card the token proves: no other card's id is taken.
@@ -316,8 +325,7 @@ async function ghostPut(req, env, card) {
     want = (ms / 1000) * 20;
   if (!samples) fail(400, "not a run");
   if (samples < want * 0.9 - 20 || samples > want * 1.1 + 100) fail(400, "run does not match its time");
-  const info = { name: checkName(g.name).split(",").map(Number) };
-  for (const [k, [lo, hi]] of Object.entries(GHOST_FIELDS)) info[k] = int(g[k] ?? 0, lo, hi, k);
+  const info = ghostFields(g);
   rampOk(info, area);
   const now = Math.floor(Date.now() / 1000);
   await env.RUNS.put(`runs/${card.id}/${area}`, z);
@@ -344,19 +352,31 @@ async function ghostList(url, env, card) {
     const j = Math.floor(Math.random() * (i + 1));
     [results[i], results[j]] = [results[j], results[i]];
   }
-  return json({ ghosts: results.slice(0, 10).map(ghostRow) });
+  return json({ ghosts: results.slice(0, 10).map(servedRow) });
 }
 
-// GET /api/run?card=&area=: a ghost's run, as it was sent (zlib)
+// a ghost's row as the game is given it: its run as runGet gives it (with the stretch past the goal, src/runtail.js), whose byte sum the game
+// checks (a 0 run_sum: no CRC)
+function servedRow(r) {
+  return { ...ghostRow(r), run_len: servedLen(r.run_len), run_sum: 0 };
+}
+
+// GET /api/run?card=&area=: a ghost's run, as it was sent with the stretch past the goal added (zlib)
 async function runGet(url, env) {
   const id = url.searchParams.get("card") || "";
   if (!/^[0-9a-f]{64}$/.test(id)) fail(400, "bad card");
   const area = int(Number(url.searchParams.get("area")), 0, AREAS - 1, "area");
-  const c = await env.DB.prepare("SELECT banned FROM cards WHERE id = ?1").bind(id).first();
-  if (!c || c.banned) fail(404, "no run");
+  const g = await env.DB.prepare("SELECT g.info, g.run_len FROM ghosts g JOIN cards c ON c.id = g.card WHERE g.card = ?1 AND g.area = ?2 AND c.banned = 0")
+    .bind(id, area)
+    .first();
+  if (!g) fail(404, "no run");
   const o = await env.RUNS.get(`runs/${id}/${area}`);
   if (!o) fail(404, "no run");
-  return new Response(o.body, { headers: { "content-type": "application/octet-stream", "cache-control": "no-store" } });
+  const run = await inflate(await o.arrayBuffer(), RUN_MAX);
+  if (run.length !== g.run_len || !runSamples(run)) fail(404, "no run");
+  const info = JSON.parse(g.info);
+  const z = await new Response(new Blob([addTail(run, info.ramp, info.route)]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer();
+  return new Response(z, { headers: { "content-type": "application/octet-stream", "cache-control": "no-store" } });
 }
 
 // ---- the races, the crowns, the mailbox ----
@@ -372,8 +392,7 @@ function ghostLevel(tune) {
 
 // a ghost's fields from the game, checked; the card made known (or brought up to date) with its name and car
 async function takeGhost(env, card, g, now, area) {
-  const info = { name: checkName(g.name).split(",").map(Number) };
-  for (const [k, [lo, hi]] of Object.entries(GHOST_FIELDS)) info[k] = int(g[k] ?? 0, lo, hi, k);
+  const info = ghostFields(g);
   rampOk(info, area);
   await putCard(env, card.id, info.name.join(","), info.maker, info.car, now);
   return info;
@@ -473,7 +492,7 @@ async function race(req, env, card) {
 // a card's ghost in an area, as a row for the game (null: none, or the card is banned)
 async function ghostOf(env, id, area) {
   const r = await env.DB.prepare("SELECT g.* FROM ghosts g JOIN cards c ON c.id = g.card WHERE g.card = ?1 AND g.area = ?2 AND c.banned = 0").bind(id, area).first();
-  return r ? ghostRow(r) : null;
+  return r ? servedRow(r) : null;
 }
 function starterRow(opp, area) {
   const [a, b] = opp.slice(2).split(",").map(Number);
@@ -483,16 +502,20 @@ function starterRow(opp, area) {
 // GET /api/top: the crowns, an area each (null: the arcade's first holder still has it)
 async function top(env, build) {
   await crownDecayColumn(env);
-  const { results } = await env.DB.prepare("SELECT * FROM crowns").all();
+  // (the holders' ghosts in the same query: one trip to the database, not one per area)
+  const [{ results }, s] = await Promise.all([
+    env.DB.prepare(
+      "SELECT g.*, w.since AS w_since, w.defences AS w_defences, w.decay AS w_decay FROM crowns w " +
+        "JOIN ghosts g ON g.card = w.card AND g.area = w.area JOIN cards c ON c.id = g.card WHERE c.banned = 0"
+    ).all(),
+    liveSettings(env),
+  ]);
   const crowns = Array(AREAS).fill(null);
-  const s = await liveSettings(env),
-    now = Math.floor(Date.now() / 1000);
-  for (const c of results) {
-    const g = await ghostOf(env, c.card, c.area);
-    if (g) {
-      const hours = crownHours(c, s, now);
-      crowns[c.area] = { ...g, since: crownSince(c, hours, now, build), defences: c.defences, hours };
-    }
+  const now = Math.floor(Date.now() / 1000);
+  for (const r of results) {
+    const c = { area: r.area, card: r.card, since: r.w_since, defences: r.w_defences, decay: r.w_decay };
+    const hours = crownHours(c, s, now);
+    crowns[c.area] = { ...servedRow(r), since: crownSince(c, hours, now, build), defences: c.defences, hours };
   }
   return json({ crowns });
 }
@@ -558,7 +581,7 @@ async function met(env, card) {
 // a card's ghosts, an area each
 async function ghostsOf(env, id) {
   const { results } = await env.DB.prepare("SELECT g.* FROM ghosts g JOIN cards c ON c.id = g.card WHERE g.card = ?1 AND c.banned = 0 ORDER BY g.area").bind(id).all();
-  return results.map(ghostRow);
+  return results.map(servedRow);
 }
 
 // GET /api/name?name=a,b,c,d,e: the players called so (each one's first area's ghost)
@@ -607,14 +630,13 @@ async function taPut(req, env, card) {
   if (card.banned) fail(403, "banned");
   const b = await body(req, ZRUN_MAX + 8192);
   let cut = b.indexOf(0);
-  const hasRun = cut >= 0;
-  if (!hasRun) cut = b.length;
+  const sentRun = cut >= 0;
+  if (!sentRun) cut = b.length;
   const g = parseJson(b.subarray(0, cut));
-  const z = hasRun ? b.subarray(cut + 1) : null;
+  let z = sentRun ? b.subarray(cut + 1) : null;
   const course = int(g.course, 0, COURSES - 1, "course");
   const ms = int(g.ms, 10000, 3600000, "time");
-  const info = { name: checkName(g.name).split(",").map(Number) };
-  for (const [k, [lo, hi]] of Object.entries(GHOST_FIELDS)) info[k] = int(g[k] ?? 0, lo, hi, k);
+  const info = ghostFields(g);
   // the section times (ms each) add up to the time, the top speed is a car's
   const sections = Array.isArray(g.sections) ? g.sections.slice(0, 8).map((v) => int(v, 0, 3600000, "section")) : [];
   if (sections.length && Math.abs(sections.reduce((a, v) => a + v, 0) - ms) > 50 + 10 * sections.length) fail(400, "sections do not add up");
@@ -624,7 +646,8 @@ async function taPut(req, env, card) {
   if (old && old.ms <= ms) return json({ ok: true, kept: false, best: old.ms, ...(await taPlace(env, card.id, course, info.maker, info.car)) });
   let run_len = 0,
     run_sum = 0;
-  if (hasRun) {
+  let hasRun = sentRun;
+  if (sentRun) {
     run_len = int(g.run_len, 28, RUN_MAX, "run length");
     run_sum = int(g.run_sum, 0, 0xffffffff, "run checksum");
     const run = await inflate(z, RUN_MAX);
@@ -632,7 +655,9 @@ async function taPut(req, env, card) {
     const samples = runSamples(run),
       want = (ms / 1000) * 20;
     if (!samples) fail(400, "not a run");
-    if (samples < want * 0.9 - 20 || samples > want * 1.1 + 100) fail(400, "run does not match its time");
+    // (the builds to 1.3.3 stop recording at 270 s, a full 5401 samples: a longer time keeps without its run, as a time sent with none does)
+    if (samples === RUN_CUT && ms > 270000) (hasRun = false), (z = null), (run_len = run_sum = 0);
+    else if (samples < want * 0.9 - 20 || samples > want * 1.1 + 100) fail(400, "run does not match its time");
   }
   const best = await env.DB.prepare("SELECT MIN(ms) AS ms FROM ta WHERE course = ?1 AND flagged = 0").bind(course).first();
   const flagged = best && best.ms && ms < best.ms * (1 - TA_FLAG) ? 1 : 0;
@@ -763,6 +788,14 @@ function pingGuess(a, b) {
   return Math.round(15 + (km * 1.5 * 2) / 200);
 }
 
+// (a lobby whose host let its room code go, its race begun or its lobby full: src/relay.js punchClose; the lobby's code has dashes, the punch code not.
+// And one whose host has gone quiet, its lobby and its registration both 45 s without a word (relay.js HOST_FRESH; the cron sweeps the registration
+// at 120 s, after the lobby's 90): a game closed or cut off without leaving the list, where a joiner would find no game)
+const BUSY =
+  "AND NOT EXISTS (SELECT 1 FROM punch_closed p WHERE p.code = REPLACE(UPPER(l.code), '-', '')) " +
+  "AND NOT (l.seen < CAST(strftime('%s', 'now') AS INTEGER) - 45 AND EXISTS (SELECT 1 FROM punch_hosts h WHERE h.code = REPLACE(UPPER(l.code), '-', '') " +
+  "AND h.seen < CAST(strftime('%s', 'now') AS INTEGER) - 45)) ";
+
 // GET /api/lobbies?build=: the lobbies of that build (a game of another can't join them), the lowest estimated ping first, full ones last; no codes
 async function lobbyList(req, url, env, s) {
   const build = Number(url.searchParams.get("build"));
@@ -771,7 +804,7 @@ async function lobbyList(req, url, env, s) {
   const now = Math.floor(Date.now() / 1000);
   const { results } = await env.DB.prepare(
     "SELECT l.id, l.name, c.flagged, l.players, l.max, l.locked, l.lat, l.lon FROM lobbies l JOIN cards c ON c.id = l.card WHERE l.build = ?1 AND l.seen >= ?2 AND c.banned = 0 " +
-      "ORDER BY l.seen DESC LIMIT 500"
+      BUSY + "ORDER BY l.seen DESC LIMIT 500"
   )
     .bind(build, now - LOBBY_TTL)
     .all();
@@ -793,7 +826,7 @@ async function lobbyJoin(url, env, card) {
   if (card.banned) fail(403, "banned");
   const id = url.searchParams.get("id") || "";
   if (!/^[0-9a-f]{16}$/.test(id)) fail(400, "bad id");
-  const r = await env.DB.prepare("SELECT code, players, max FROM lobbies WHERE id = ?1 AND seen >= ?2")
+  const r = await env.DB.prepare("SELECT code, players, max FROM lobbies l WHERE id = ?1 AND seen >= ?2 " + BUSY)
     .bind(id, Math.floor(Date.now() / 1000) - LOBBY_TTL)
     .first();
   if (!r) fail(404, "gone");

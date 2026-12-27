@@ -1466,9 +1466,12 @@
 "2688": "menu_g_topbar_power",
 "2927": "menu_p_setting_step",
 "4381": "menu_g_topbar_handling",
+"4936": "menu_p_t_tuning_gall_0",
+"4937": "menu_p_t_tuning_gall_1",
 "6689": "st_tuning_step_0_template",
 "7717": "menu_p_st_tune_complete_step20",
 "7718": "menu_p_st_tune_complete_step30",
 "7886": "menu_p_topbar_mes_st_tuning_r35",
+"7888": "menu_p_topbar_mes_t_tuning_gall",
 "7897": "st_tuning_step_fuchi_0_template"
 }

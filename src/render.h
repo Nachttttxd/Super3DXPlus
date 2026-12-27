@@ -88,6 +88,9 @@ enum { WPK_GROUND, WPK_SHORT, WPK_LONG, WPK_GROUPS };
  * dress-up wheel's pack has its two models the same way (+ 0 left, + 1 right). A pack from before them has its tyres and wheels in
  * WPK_WHEEL alone (issue 145; tools/stage/pack_cars.py) */
 #define WPK_WHEEL_MID 0x184u
+/* the gem cars' menu body (cars/<pack>[_aeroA]_gull.wpk, gullanm_body.igb): its gull wing doors, left and right, packed shut; turned about their
+ * pivots by render_params.doors (src/gulldb.h) */
+#define WPK_DOOR 0x190u
 #define WPK_WHEEL_LOW 0x188u
 /* a car's shadow volume (pack.py --shadow): drawn by render_shadows alone */
 #define WPK_SHADOW 0xffffu
@@ -211,6 +214,8 @@ typedef struct {
    * WPK_WHEEL chunks turn about their centre by it. NULL: they stand as packed. */
   const float (*wheels)[16];
   const float *wheel_rot;
+  /* the gull wing doors (WPK_DOOR, + 1): each one's matrix in the car's frame (column-major, rigid), NULL shut as packed */
+  const float (*doors)[16];
   /* the wheels turned where they are packed (the menus' cars): the hub's height its own, not
    * the posture's */
   int wheels_hub;

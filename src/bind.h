@@ -25,7 +25,9 @@ enum { BP_A, BP_B, BP_X, BP_Y, BP_BACK, BP_START, BP_LSTICK, BP_RSTICK, BP_LB, B
        BP_STICK_LEFT, BP_STICK_RIGHT, BP_STICK_UP, BP_STICK_DOWN, BP_RT, BP_LT,
        /* the buttons of the steering wheel and the other game devices (shifters, button boxes, pedals): WHEEL_DEVS devices of BP_PER_DEV
         * buttons each, the chosen wheel's first (the others in the order SDL lists them) */
-       BP_W0, BP_WHEEL_LAST = BP_W0 + 4 * 128 - 1, BP_COUNT };
+       BP_W0, BP_WHEEL_LAST = BP_W0 + 4 * 128 - 1,
+       /* the right stick's four directions (issue 161: shifting on it), after the wheels' so the codes before them keep their numbers */
+       BP_RSTICK_LEFT, BP_RSTICK_RIGHT, BP_RSTICK_UP, BP_RSTICK_DOWN, BP_COUNT };
 #define WHEEL_DEVS 4
 /* (128: a MOZA wheelbase's shifter on its own port comes as buttons 113..120, issue 2; the bindings file keeps buttons 1..64 at the
  * numbers of 64 a device, as before, and writes those past them apart: bind.c file_code) */

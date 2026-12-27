@@ -92,6 +92,19 @@ RIVAL_CAR = {"maz_FC3S": "Mazda RX－7 [FC3S]", "maz_FD3S": "Mazda RX－7 [FD3S]
              "nis_Z32": "NISSAN FAIRLADY Z [Z32]", "toy_JZA80": "TOYOTA SUPRA [JZA80]", "toy_UCF10": "TOYOTA CELSIOR [UCF10]",
              "nis_BCNR33": "NISSAN SKYLINE GT－R [BCNR33]", "nis_BNR32": "NISSAN SKYLINE GT－R [BNR32]", "nis_BNR34": "NISSAN SKYLINE GT－R [BNR34]",
              "sub_GC8": "SUBARU IMPREZA [GC8]"}
+# their cars' grades, issue 168: the arcade's own where the car type its story drives them as (rivaldb.h's ECarType) has one grade only (the FC3S's
+# GT-X, the Zs' 300ZX, the GC8's Version VI, ...), else the Maximum Tune wiki's story page (wikiwiki.jp/wmmt) and the manga's article (ja.wikipedia.org):
+# the FD3S's Type R (not the Bathurst R of the same type), the Evos' RS (not the GSR), the R34s' V-specII (not the Nur). Reina's and Tomoya's R32 and
+# Gacchan's Celsior have no grade in the arcade and keep their labels. (Д, Е, Б: the arcade's V, VI, II, as the standard cars')
+RIVAL_TRIM = {"maz_FC3S_Kijima": "Mazda Savanna RX－7 GT－X [FC3S]", "maz_FC3S_Ko": "Mazda Savanna RX－7 GT－X [FC3S]",
+              "maz_FD3S_Masaki": "Mazda RX－7 Type R [FD3S]", "maz_FD3S_Ogishima": "Mazda RX－7 Type R [FD3S]",
+              "maz_FD3S_Oki": "Mazda RX－7 Type R [FD3S]", "maz_FD3S_Ota": "Mazda RX－7 Type R [FD3S]",
+              "mit_CP9A5_Eiji": "MITSUBISHI LANCER EVOLUTION Д RS [CP9A]", "mit_CP9A6_Maki": "MITSUBISHI LANCER EVOLUTION Е RS [CP9A]",
+              "nis_S15_Rikako": "NISSAN SILVIA spec－R [S15]", "nis_Z31_Akio": "NISSAN FAIRLADY Z 300ZX [Z31]",
+              "nis_Z31_Harada": "NISSAN FAIRLADY Z 300ZX [Z31]", "nis_Z32_Makoto": "NISSAN FAIRLADY Z 300ZX [Z32]",
+              "nis_Z32_Yamashita": "NISSAN FAIRLADY Z 300ZX [Z32]", "toy_JZA80_Aizawa": "TOYOTA SUPRA RZ [JZA80]",
+              "nis_BCNR33_Kuroki": "NISSAN SKYLINE GT－R V－spec [BCNR33]", "nis_BNR34_Goto": "NISSAN SKYLINE GT－R V－specБ [BNR34]",
+              "nis_BNR34_Yamamoto": "NISSAN SKYLINE GT－R V－specБ [BNR34]", "sub_GC8_Makoto": "SUBARU IMPREZA WRX STi Version Е [GC8]"}
 RIVAL_TEXT = 900  # their names: TEXT_FIRST + this + k (extrapack.py makes them, and the card's: menupack.py CARD_COLOR_BASE + this + k)
 RIVAL_PLATE = {0: "cons_p_rival_car_devilz_name_001", 1: "cons_p_rival_car_bb_name_001"}  # the race's name plates of these two's own
 # the arcade's models of them (emCarModelID, what a ghost's card has for a car; the Blackbird's second is the other build's)
@@ -283,7 +296,9 @@ def main():
         bm, bc = next((a, b) for a, mk in enumerate(makers[:-1]) for b, c in enumerate(mk["cars"]) if any(x["folder"] == base for x in c["colors"]))
         std = makers[bm]["cars"][bc]
         col = next(x for x in std["colors"] if x["folder"] == base)
-        rivals.append(dict(chara=model, base=[bm, bc], label=label or "%s (%s)" % (RIVAL_CAR[base], name), name=name, models=RIVAL_MODELS[i],
+        # (the name shown, issue 168: RIVAL_TRIM's with the driver's; the label stays as it was, a save's car)
+        trim = "%s (%s)" % (RIVAL_TRIM[model], name) if not label and model in RIVAL_TRIM else None
+        rivals.append(dict(chara=model, base=[bm, bc], label=label or "%s (%s)" % (RIVAL_CAR[base], name), name=name, models=RIVAL_MODELS[i], trim=trim,
                            logo=std["logo"], drive=std["drive"], speed=std["speed"], bglogo=std["bglogo"],
                            plate=pic[RIVAL_PLATE[i]] if i in RIVAL_PLATE else std["plate"], hp=std["hp"],
                            swatch=(std["colors"] + std["custom"])[shade]["swatch"], type=col["type"], gears=col["gears"]))
@@ -384,9 +399,9 @@ def main():
                 c["label"].replace('"', "'"), c["logo"], c["drive"], c["speed"], c["bglogo"], c["plate"], c["hp"],
                 len(c["colors"]), cols, len(c["custom"]), cust, c["card"]))
         for i, r in enumerate(rivals if mk is makers[-1] else []):
-            h.append('    { "%s", %d, %d, %d, %d, %d, %d, 1, { { %d, %d, CARDB_NPACKS + RIVALCHAR_%s, 0, %d, %d } }, 0, { { 0 } }, %d, 1, %d, %d },' % (
+            h.append('    { "%s", %d, %d, %d, %d, %d, %d, 1, { { %d, %d, CARDB_NPACKS + RIVALCHAR_%s, 0, %d, %d, 0, 0, 0, %s } }, 0, { { 0 } }, %d, 1, %d, %d },' % (
                 r["label"], r["logo"], r["drive"], r["speed"], r["bglogo"], r["plate"], r["hp"], r["swatch"], TEXT_FIRST + RIVAL_TEXT + i, r["chara"],
-                r["type"], r["gears"], makers[r["base"][0]]["cars"][r["base"][1]]["card"], *r["base"]))
+                r["type"], r["gears"], cstring(r["trim"]) if r.get("trim") else "NULL", makers[r["base"][0]]["cars"][r["base"][1]]["card"], *r["base"]))
         h.append("  },")
     h.append("};")
     h.append("")

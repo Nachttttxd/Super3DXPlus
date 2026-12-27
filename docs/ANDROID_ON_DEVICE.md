@@ -37,6 +37,12 @@ The first start takes a minute or two.
 
 Run the same line again. Your saves are kept.
 
+- **Keep your game folder on the device.** Every update starts from it (it is checked, and some data is made again from it).
+  Deleted it? Copy it back before you update.
+- **"could not update the code":** the setup carries on with the old code, so nothing gets updated. Check your connection and run
+  the line again. If it still happens, delete the `Super3DXPlus` folder in Termux (`rm -rf ~/Super3DXPlus`) and run the line again.
+  This is the copy inside Termux, not the one on your device's storage.
+
 ## Japan version to English
 
 You need an Export copy of the game too. Copy it onto the device, run the setup again, and install the new app.

@@ -191,6 +191,20 @@ By hand: `python platform/android/build_apk.py --sdk <Android SDK> --jdk <JDK> -
 `platform/android/build.sh` (bash; `tools/dev/setup_wsl.sh --android` installs its tools on Ubuntu), after `python build.py gensrc <your game folder>`;
 `platform/android/deploy.ps1` installs over USB.
 
+### Android Lite (old and slow phones)
+
+A second app, `<pkg>.lite` ("Super3DX+ Lite"), installs beside the full one: Android 5 and up, 32-bit (armeabi-v7a) and 64-bit ARM, OpenGL ES 3
+or 2 without MSAA (no Vulkan), OpenSL ES sound, and the phone's own cuts (shorter map ranges, no reflections, mirror, speed blur or HQ pass);
+SCREEN RESOLUTION starts at 75% and MOTION INTERPOLATION off (both in OPTIONS > DISPLAY). Its data is made smaller first (3.2 GB to about
+1.17 GB; the APK about 525 MB):
+
+```
+python tools/lite_data.py data build/lite-data          # map textures at most 64, cars and wheels 128, big menu pictures at half size, music ogg q0, movies 640 wide
+python platform/android/build_apk.py --lite --sdk <Android SDK> --jdk <JDK> --pkg com.wmmt.port.export --embed build/lite-data --out Super3DXPlus-Lite.apk
+```
+
+The half-size menu pictures are flagged in menu.bin's sprite table (the top bit of the zipped size, `anm.c` ANM_HALF); every build reads them.
+
 ## Problems
 
 - `missing src/phys/phys_rc.c`: run the data step first; the player cannot be built without the generated sources.

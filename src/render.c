@@ -2649,11 +2649,13 @@ static void bind_batch(const wpk_scene *s, const wpk_batch *b, GLuint *bound) {
   glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (const void *)0);
   glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, (const void *)12);
   glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, stride, (const void *)20);
-  if (s->lit) glVertexAttribPointer(3, 3, GL_SHORT, GL_TRUE, stride, (const void *)24);
+  /* the normal's three shorts read with the pad after them (aNormal is a vec3, the fourth is dropped): Direct3D 11 has no three-short format, and ANGLE
+   * over it rewrote each pool's whole buffer on its first draw, 10 ms for a car select's cars here and many times that on a laptop (issue 153) */
+  if (s->lit) glVertexAttribPointer(3, 4, GL_SHORT, GL_TRUE, stride, (const void *)24);
   if (pl->nbo) { /* a gloss pool's normals */
     glEnableVertexAttribArray(3);
     glBindBuffer(GL_ARRAY_BUFFER, pl->nbo);
-    glVertexAttribPointer(3, 3, GL_SHORT, GL_TRUE, 8, (const void *)0);
+    glVertexAttribPointer(3, 4, GL_SHORT, GL_TRUE, 8, (const void *)0);
   }
 }
 
@@ -2842,7 +2844,10 @@ void wpk_draw(const wpk_scene *s, const mat4 *view_proj, const mat4 *model, cons
       continue;
     }
     if (wheel >= 0 && p->wheel_side && wheel != p->wheel_side - 1) continue;
-    if (wheel >= 0) {
+    const int door = ch->group == WPK_DOOR || ch->group == WPK_DOOR + 1 ? (int)(ch->group - WPK_DOOR) : -1;
+    if (door >= 0) {
+      range = p->range[WPK_GROUND];
+    } else if (wheel >= 0) {
       range = p->range[WPK_GROUND]; /* as the body */
     } else if (ch->group == WPK_PLATE) {
       if (!p->plate) continue;
@@ -2893,7 +2898,22 @@ void wpk_draw(const wpk_scene *s, const mat4 *view_proj, const mat4 *model, cons
     if (nocull < 0) nocull = getenv("MT3DX_NOCULL") != NULL;
     if (!nocull && box_distance(ch->lo, ch->hi, eye_local) > range) continue;
     if (!nocull && box_outside(&mvp, ch->lo, ch->hi)) continue;
-    if ((wheel >= 0 && (p->wheels || p->wheel_drop != 0.0f || p->body_y != 0.0f)) || turned) {
+    if (door >= 0 && p->doors) { /* (a gull wing door turned about its pivot: the car's matrix times its own; the eye in its frame) */
+      const float *d = p->doors[door];
+      mat4 dm;
+      memcpy(dm.m, d, sizeof dm.m);
+      mat4 cm = mat4_mul(*model, dm), cmvp = mat4_mul(*view_proj, cm);
+      float e[3] = { eye_local[0] - d[12], eye_local[1] - d[13], eye_local[2] - d[14] }, ce[3];
+      for (int r = 0; r < 3; ++r) ce[r] = d[4 * r] * e[0] + d[4 * r + 1] * e[1] + d[4 * r + 2] * e[2];
+      if (s->lit) {
+        lit_begin(&ld, &cmvp, &cm, ce, p);
+      } else {
+        glUniformMatrix4fv(cur->mvp, 1, GL_FALSE, cmvp.m);
+        glUniform3fv(cur->eye, 1, ce);
+        gloss_set = 0;
+      }
+      turned = 1;
+    } else if ((wheel >= 0 && (p->wheels || p->wheel_drop != 0.0f || p->body_y != 0.0f)) || turned) {
       /* clCarDisp::update: the tyre node at (TireLocation x, the posture's y, z) turned by the
        * posture, its spin node about x by the turn; the corner's centre stands for the hub */
       mat4 cm = *model, cmvp = mvp;

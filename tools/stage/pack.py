@@ -85,6 +85,9 @@ ROLLBAR = 0x130
 EMBLEM = 0x132
 GLASS = 0x134
 LAMPV = 0x137
+# the gem cars' menu body (gullanm_body.igb): its gull wing doors, DOOR_LEFT and DOOR_RIGHT, shut, each turned about its pivot by the door
+# clock (render.h WPK_DOOR, src/gulldb.h)
+DOOR = 0x190
 VERTEX = np.dtype([("pos", "<f4", 3), ("uv", "<f4", 2), ("rgba", "u1", 4)])
 VERTEX_LIT = np.dtype([("pos", "<f4", 3), ("uv", "<f4", 2), ("rgba", "u1", 4), ("normal", "<i2", 3), ("pad", "<i2")])
 BLEND_ONE = 1

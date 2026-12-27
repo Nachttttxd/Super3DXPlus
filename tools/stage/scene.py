@@ -189,8 +189,16 @@ def car_shader(f, attrs):
         if a.type == "igVertexShaderBindAttr":
             prog = f.ref(a[4])
             src = f.string(prog[5]) if prog is not None and prog[5] is not None else ""
+            if CG_CARS and src.startswith("//!Cg"):  # (the program's Cg source, not compiled: the gem cars' gullanm_body.igb)
+                return 2 if "SpecularMapTexture" in src else 1 if "EnvMapTexture" in src else None
             return 2 if "car_blend.cg" in src else 1 if "car.cg" in src else None
     return None
+
+
+# car_shader reads the car programs kept as Cg source too (by their textures: car_blend.cg's SpecularMapTexture, car.cg's EnvMapTexture), not only
+# compiled ones (by the file named in their comments). pack_cars.py turns it on (its packs are steps of their own, redone when it changes); off for
+# every other packer, whose packs it would change
+CG_CARS = False
 
 
 def shader_attrs(f, node):
@@ -213,6 +221,10 @@ def movie(f, node, attrs):
     return (proc[2].f32, proc[3].i32, proc[4].i32, proc[5].i32, scale)
 
 
+# the gem cars' gullanm_body.igb: its two doors' transforms (animated, igTransformSequence1_5), named in their meshes' path
+DOOR_NODES = ("DOOR_LEFT", "DOOR_RIGHT")
+
+
 def meshes(path):
     """Yield dicts: name, matrix (4x4), image (igImage obj or None), verts, tris, state,
     path (names of the igGroups above)."""
@@ -229,6 +241,8 @@ def meshes(path):
         if node.type == "igTransform" and node[8] is not None:
             m = np.frombuffer(node[8].raw, dtype="<f4").reshape(4, 4)
             mat = m @ mat
+            if node[2] is not None and f.string(node[2]) in DOOR_NODES:  # (the gem cars' menu body: its animated doors, pack_cars.py)
+                path = path + (f.string(node[2]),)
         attrs = obj_list(f, f.ref(node[8])) if node.type in ("igAttrSet", "igGeometry") else []
         state = dict(state)
         if node.type == "igSimpleShader":

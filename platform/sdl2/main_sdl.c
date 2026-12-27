@@ -163,6 +163,105 @@ static void log_async_stop(void) {
   log_fd_in = log_fd_out = -1;
 }
 
+/* A crash's report in log.txt (issue 138: a crash left a log that ended a moment before it, the async pipe's last lines lost with the process): what went
+ * wrong, where (module + offset, matched to the build's .pdb or symbols afterwards), the calls that led there, and the log's pipe emptied into the file
+ * first. Only module names, no paths (the log stays free of the player's name). No dump file: it would hold the game's memory, names and addresses
+ * included. */
+static volatile int crash_once;
+static void crash_out(const char *s) { /* (straight to the log file, past the pipe) */
+  const int fd = log_fd_out >= 0 ? log_fd_out : fileno(stderr);
+  for (size_t n = strlen(s); n;) {
+    int w = (int)write(fd, s, (unsigned)n);
+    if (w <= 0) break;
+    s += w, n -= (size_t)w;
+  }
+}
+static void crash_drain(void) { /* (what is still in the pipe written first, with no lock the crashed thread may hold) */
+  if (log_fd_in < 0 || !log_thread) return;
+  const int fd = fileno(stderr);
+  dup2(log_fd_out, fd); /* (the pipe's writer closed: the log thread copies what is left and ends) */
+  for (int i = 0; i < 100; ++i) {
+#ifdef _WIN32
+    if (_eof(log_fd_in) != 0) break;
+#endif
+    SDL_Delay(10);
+  }
+  SDL_Delay(50);
+}
+#ifdef _WIN32
+static void crash_where(char *out, size_t n, const void *at) {
+  HMODULE mod = NULL;
+  char path[MAX_PATH] = "?";
+  if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)at, &mod) && mod)
+    GetModuleFileNameA(mod, path, sizeof path);
+  const char *base = strrchr(path, '\\') ? strrchr(path, '\\') + 1 : path;
+  snprintf(out, n, "%s+0x%llx", base, (unsigned long long)((uintptr_t)at - (uintptr_t)mod));
+}
+static LONG WINAPI crash_filter(EXCEPTION_POINTERS *e) {
+  if (crash_once++) return EXCEPTION_CONTINUE_SEARCH;
+  crash_drain();
+  char line[512], where[300];
+  const EXCEPTION_RECORD *r = e->ExceptionRecord;
+  crash_where(where, sizeof where, r->ExceptionAddress);
+  snprintf(line, sizeof line, "\nCRASH: Super3DX+ %s, exception 0x%08lx at %s", PORT_VERSION, (unsigned long)r->ExceptionCode, where);
+  crash_out(line);
+  if (r->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && r->NumberParameters >= 2) {
+    snprintf(line, sizeof line, " (%s address 0x%llx)", r->ExceptionInformation[0] == 1 ? "writing" : r->ExceptionInformation[0] == 8 ? "running" : "reading",
+             (unsigned long long)r->ExceptionInformation[1]);
+    crash_out(line);
+  }
+  crash_out("\ncalls:\n");
+  void *frames[48];
+  const int nf = RtlCaptureStackBackTrace(0, 48, frames, NULL);
+  for (int i = 0; i < nf; ++i) {
+    crash_where(where, sizeof where, frames[i]);
+    snprintf(line, sizeof line, "  %s\n", where);
+    crash_out(line);
+  }
+  crash_out("(please attach this log.txt to the issue)\n");
+  return EXCEPTION_CONTINUE_SEARCH;
+}
+static void crash_report_start(void) { SetUnhandledExceptionFilter(crash_filter); }
+#else
+#include <execinfo.h>
+#include <signal.h>
+static void crash_signal(int sig, siginfo_t *si, void *uc) {
+  (void)uc;
+  if (!crash_once++) {
+    crash_drain();
+    char line[256];
+    snprintf(line, sizeof line, "\nCRASH: Super3DX+ %s, signal %d (%s) at address %p\ncalls:\n", PORT_VERSION, sig,
+             sig == SIGSEGV ? "SIGSEGV" : sig == SIGBUS ? "SIGBUS" : sig == SIGFPE ? "SIGFPE" : sig == SIGILL ? "SIGILL" : "SIGABRT", si ? si->si_addr : NULL);
+    crash_out(line);
+    void *frames[48];
+    const int nf = backtrace(frames, 48);
+    backtrace_symbols_fd(frames, nf, log_fd_out >= 0 ? log_fd_out : fileno(stderr));
+    crash_out("(please attach this log.txt to the issue)\n");
+  }
+  signal(sig, SIG_DFL);
+  raise(sig);
+}
+static void crash_report_start(void) {
+  struct sigaction sa;
+  memset(&sa, 0, sizeof sa);
+  sa.sa_sigaction = crash_signal;
+  sa.sa_flags = SA_SIGINFO | SA_RESETHAND;
+  const int sigs[] = { SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT };
+  for (unsigned i = 0; i < sizeof sigs / sizeof *sigs; ++i) sigaction(sigs[i], &sa, NULL);
+}
+#endif
+
+static int crash_test(void *arg) {
+  (void)arg;
+  SDL_Delay((Uint32)(atof(getenv("MT3DX_CRASHTEST")) * 1000.0));
+  fprintf(stderr, "crash test: now\n");
+#ifdef _WIN32
+  SetErrorMode(SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS); /* (no Windows "stopped working" box for a test's crash) */
+#endif
+  *(volatile int *)(uintptr_t)8 = 1;
+  return 0;
+}
+
 /* started when the player begins to quit: six seconds on, whatever still hangs (the audio device, a driver) is cut off */
 static int exit_watchdog(void *arg) {
   (void)arg;
@@ -310,16 +409,16 @@ static void shot_check(double t) {
   }
 }
 
-/* MT3DX_TAP="<s>:<x>,<y>;<s>:<x>,<y>...": a tap (1024 x 768 px, the touch screen's) at those seconds of running */
+/* MT3DX_TAP="<s>:<x>,<y>[,<hold s>];...": a tap (1024 x 768 px, the touch screen's) at those seconds of running, the finger kept down 0.15 s or hold s */
 static void tap_check(double t) {
   static int init, n;
-  static struct { double at; float x, y; int stage; } tp[32];
+  static struct { double at, hold; float x, y; int stage; } tp[32];
   if (!init) {
     init = 1;
     for (const char *s = getenv("MT3DX_TAP"); s && *s && n < 32; s = strchr(s, ';') ? strchr(s, ';') + 1 : NULL) {
-      double a;
+      double a, h = 0.15;
       float x, y;
-      if (sscanf(s, "%lf:%f,%f", &a, &x, &y) == 3) tp[n].at = a, tp[n].x = x, tp[n].y = y, ++n;
+      if (sscanf(s, "%lf:%f,%f,%lf", &a, &x, &y, &h) >= 3) tp[n].at = a, tp[n].hold = h, tp[n].x = x, tp[n].y = y, ++n;
     }
   }
   for (int i = 0; i < n; ++i) {
@@ -327,7 +426,7 @@ static void tap_check(double t) {
       tp[i].stage = 1;
       fprintf(stderr, "tap %.0f,%.0f at %.1f s (screen %d)\n", tp[i].x, tp[i].y, t, app_screen());
       app_touch((void *)(intptr_t)1, TOUCH_BEGAN, tp[i].x, tp[i].y);
-    } else if (tp[i].stage == 1 && t >= tp[i].at + 0.15) {
+    } else if (tp[i].stage == 1 && t >= tp[i].at + tp[i].hold) {
       tp[i].stage = 2;
       app_touch((void *)(intptr_t)1, TOUCH_ENDED, tp[i].x, tp[i].y);
     }
@@ -1243,6 +1342,14 @@ static void pad_axis(int axis, int v) {
     pad_axis_input(BP_STICK_UP, -v, 14000, 8000);
     pad_axis_input(BP_STICK_DOWN, v, 14000, 8000);
     return;
+  case SDL_CONTROLLER_AXIS_RIGHTX: /* (bindable: shifting on the right stick, issue 161) */
+    pad_axis_input(BP_RSTICK_LEFT, -v, 14000, 8000);
+    pad_axis_input(BP_RSTICK_RIGHT, v, 14000, 8000);
+    return;
+  case SDL_CONTROLLER_AXIS_RIGHTY:
+    pad_axis_input(BP_RSTICK_UP, -v, 14000, 8000);
+    pad_axis_input(BP_RSTICK_DOWN, v, 14000, 8000);
+    return;
   case SDL_CONTROLLER_AXIS_TRIGGERRIGHT: pad_axis_input(BP_RT, v, 16000, 8000); return;
   case SDL_CONTROLLER_AXIS_TRIGGERLEFT: pad_axis_input(BP_LT, v, 16000, 8000); return;
   }
@@ -1439,6 +1546,7 @@ int main(int argc, char **argv) {
     snprintf(base_save, sizeof base_save, "%ssave", base);
     save = base_save;
   }
+  if (base) hud_set_game_dir(base); /* (mods/ beside the program, wherever the data is) */
   if (base) SDL_free(base);
   if (!data) {
     fprintf(stderr, "usage: %s [data dir] [--save DIR] [--size WxH] [--fullscreen] [--crt] [--angle | --native-gl] [--hud arcade|touch] [--loader-thread]\n", argv[0]);
@@ -1522,6 +1630,8 @@ int main(int argc, char **argv) {
   }
 #endif
   log_async_start(); /* (the log's lines written by a thread of their own, not the game's: log_async_start) */
+  if (!getenv("MT3DX_NO_CRASHLOG")) crash_report_start(); /* (a crash's report at the log's end) */
+  if (getenv("MT3DX_CRASHTEST")) SDL_DetachThread(SDL_CreateThread(crash_test, "crashtest", NULL)); /* test: a crash this many seconds in */
   savedata_apply_pending(P.save_dir); /* (an import asked for last time: before anything reads the save) */
 
   SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1"); /* a pad works with the window behind another */

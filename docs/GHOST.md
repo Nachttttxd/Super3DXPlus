@@ -25,6 +25,8 @@ the arcade's CPU. `car_run_ok` checks a run's sizes and byte sum before it reach
 - **Maxi Coins:** 1 for a win, 2 for a re-match won, 3 for a crown, 10 for the crown that completes all eight areas. Their screen is the arcade's: the coins (`data/coin.wpk`, the `coin` step) drop in front of the turning car, every hundredth turns into a bigger one. `MT3DX_GHOST_COINS="<won> <total>"` shows it by itself.
 - **Dress-up points:** 1000 make a level. The base falls with the card's dress-up level (`level_to_point`); a stronger rival gives 1.5 times, a weaker one
   half, one more than three levels weaker none. A re-match or crown won gives 1.5 times. A loss gives half, or nothing against a weaker rival.
+  The gem cars' (Gemballa) ladder has a part only every few levels: the port splits their points over the levels to the next part
+  (`ghost_gem_gap`), and a full meter goes straight to it, so every full meter is a part at the arcade's pace.
 - **Crown:** beating an area's holder takes it, if the run was recorded (the crown is defended by that ghost). Online, two players racing one
   crown at once: the first win in takes it; the other keeps the win and is offered a race against the new holder.
 - **Ghost:** every race driven to the end, won or lost, replaces the card's ghost of that area. Retiring gives and keeps nothing.

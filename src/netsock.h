@@ -63,6 +63,9 @@ static inline int net_ifs(uint32_t *ip, uint32_t *mask, int max) {
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <ifaddrs.h>
+#ifdef __ANDROID__
+#include <dlfcn.h>
+#endif
 #include <net/if.h>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -85,12 +88,22 @@ typedef ssize_t net_ssize;
 static inline int net_ifs(uint32_t *ip, uint32_t *mask, int max) {
   struct ifaddrs *a, *i;
   int n = 0;
+#if defined(__ANDROID__) && __ANDROID_API__ < 24
+  /* (Lite, Android 5 to 6: getifaddrs came to the system's libc with 7, looked up there) */
+  static int (*get_ifs)(struct ifaddrs **);
+  static void (*free_ifs)(struct ifaddrs *);
+  if (!get_ifs) get_ifs = (int (*)(struct ifaddrs **))dlsym(RTLD_DEFAULT, "getifaddrs"), free_ifs = (void (*)(struct ifaddrs *))dlsym(RTLD_DEFAULT, "freeifaddrs");
+  if (!get_ifs || !free_ifs || get_ifs(&a) != 0) return 0;
+#define freeifaddrs free_ifs
+#else
   if (getifaddrs(&a) != 0) return 0;
+#endif
   for (i = a; i && n < max; i = i->ifa_next) {
     if (!i->ifa_addr || !i->ifa_netmask || i->ifa_addr->sa_family != AF_INET || !(i->ifa_flags & IFF_UP) || (i->ifa_flags & IFF_LOOPBACK)) continue;
     ip[n] = ntohl(((struct sockaddr_in *)i->ifa_addr)->sin_addr.s_addr), mask[n] = ntohl(((struct sockaddr_in *)i->ifa_netmask)->sin_addr.s_addr), ++n;
   }
   freeifaddrs(a);
+#undef freeifaddrs
   return n;
 }
 #endif

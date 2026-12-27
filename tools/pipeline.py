@@ -253,8 +253,17 @@ def tool_env(main):
 
 
 # ---------------------------------------------------------------------------------------------------------- gen
+def _not_a_view(real):
+    """the dump given must not be one of these views (issue 177: a build made from build/arcade-view tore down its own source)"""
+    n = os.path.basename(os.path.normpath(real)).lower()
+    if n.endswith("arcade-view") or n.endswith("arcade-view-gen"):
+        sys.exit("%s is the setup's own working folder (links into the game, remade by every run), not the game: give the folder you copied the "
+                 "game into, the one with `main` and `data`" % real)
+
+
 def gen(arcade, phys):
     real = os.path.abspath(arcade)
+    _not_a_view(real)
     for need in ("main", "data"):
         if not os.path.exists(os.path.join(real, need)):
             sys.exit("%s has no %s: it must be a dump of the game with `main` and `data/`" % (real, need))
@@ -525,7 +534,7 @@ def _movie_label_filter(mp4):
     return f.format(i=2 if mp4 else 1, fps="" if mp4 else ",fps=30")
 
 
-def prepare_movies(ctx, mp4=True, wmv=True):
+def prepare_movies(ctx, mp4=True, wmv=True, names=("playdemo", "tutorial")):
     """the attract movies: .mp4 (H.264 + AAC) for Android, .wmv (the port's: JPEG frames and an Ogg soundtrack in one file, pack_movie.py)
     for the SDL2 player. The Bink videos are silent 640x480; the arcade plays sound/bgm/attract/*_<language>.wav over them and blinks
     a label over playdemo and tutorial (opacity |1 - 2 frac(t)| over 60 frames), burned in here."""
@@ -536,11 +545,18 @@ def prepare_movies(ctx, mp4=True, wmv=True):
     movie = [("atruct.bik", "opening_%s.wav" % lang, "intro", None),
              ("playdemo.bik", "demo_%s.wav" % lang, "playdemo", "atract_p_movie_playdemo.png"),
              ("tutorial.bik", "tutorial_%s.wav" % lang, "tutorial", "atract_p_movie_tutorial.png")]
+    movie = [m for m in movie if m[2] in names]
     enc = ["-c:v", "libx264", "-profile:v", "main", "-level", "3.1", "-pix_fmt", "yuv420p", "-preset", "slow", "-crf", "20", "-c:a", "aac", "-b:a", "128k",
            "-ar", "44100", "-movflags", "+faststart"]
     def one(m):
         bik, wav, name, label = m
         bik_p, wav_p = os.path.join(d, "movie", bik), os.path.join(d, "sound", "bgm", "attract", wav)
+        if name == "intro":  # (its own step, always made anew: the Gemballa build's is the Japan dump's, issue 181)
+            import introsrc
+            bik_p = introsrc.intro_bik(d, gemballa_dump())
+            for ext in (".mp4", ".wmv"):
+                if os.path.isfile(os.path.join(ROOT, "data", name + ext)):
+                    os.remove(os.path.join(ROOT, "data", name + ext))
         if mp4 and not os.path.isfile(os.path.join(ROOT, "data", name + ".mp4")):
             out = os.path.join(ROOT, "data", name + ".mp4")
             if label:
@@ -611,12 +627,14 @@ def steps(ctx):
            ("runtime-files", 300, lambda: copy_runtime(ctx))]
     if ctx.media:
         st += [("sound", 600, lambda: prepare_sound(ctx)), ("bgm", 3600, lambda: prepare_bgm(ctx)),
-               ("menu-music", 600, lambda: prepare_bgm(ctx, tracks=menubgm.TRACKS)), ("movies", 3600, lambda: prepare_movies(ctx))]
+               ("menu-music", 600, lambda: prepare_bgm(ctx, tracks=menubgm.TRACKS)), ("movies", 3600, lambda: prepare_movies(ctx)),
+               ("intro", 1800, lambda: prepare_movies(ctx, names=("intro",)))]
     return st
 
 
 def convert(arcade, media, only, keep_going):
     real = os.path.abspath(arcade)
+    _not_a_view(real)
     if not (os.path.isfile(os.path.join(real, "main")) and os.path.isdir(os.path.join(real, "data"))):
         sys.exit("%s has no main and data/" % real)
     if not os.path.isfile(os.path.join(ROOT, "src", "phys", "phys_rc.c")):
@@ -649,7 +667,7 @@ def convert(arcade, media, only, keep_going):
 AFTER = {"menu": ("menu-discs",), "extras": ("menu",), "menu-music": ("bgm",),
          "cars-aero-a": ("cars",), "cars-aero-b": ("cars",), "cars-aero-c": ("cars",)}  # (an aero set's pack borrows the stock pack's textures)
 # the long steps first, so the short ones fill in around them (seconds on a typical PC; the others are short)
-LONG = {"vinyl": 900, "menu": 600, "movies": 300, "bgm": 200, "cars": 150, "cars-aero-a": 60, "cars-aero-b": 60, "cars-aero-c": 60, "characters": 60,
+LONG = {"vinyl": 900, "menu": 600, "movies": 200, "intro": 100, "bgm": 200, "cars": 150, "cars-aero-a": 60, "cars-aero-b": 60, "cars-aero-c": 60, "characters": 60,
         "tokyo-day": 20, "tokyo-night": 20}
 
 

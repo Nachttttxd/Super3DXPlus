@@ -98,6 +98,9 @@ done:
   free(at);
 }
 
+#define ANM_HALF 0x80000000u  /* (a sprite's zipped size with this bit: its picture at half the size, texture()) */
+#define ANM_ZSIZE 0x7FFFFFFFu
+
 /* menu_extra.bin (the same sprite table as menu.bin, no animations): the port's own art. A sprite whose id menu.bin
  * already has takes its place; the others are added. Missing or damaged, it is ignored. */
 static void extra_load(const char *data_dir) {
@@ -122,7 +125,7 @@ static void extra_load(const char *data_dir) {
     uint32_t z;
     if (!read_all(f, &id, 4) || !read_all(f, wh, 4) || wh[0] > 2048 || wh[1] > 2048 || !read_all(f, &z, 4)) break;
     long off = ftell(f);
-    if (fseek(f, z ? (long)z : (long)wh[0] * wh[1] * 4, SEEK_CUR) != 0) break;
+    if (fseek(f, z ? (long)(z & ANM_ZSIZE) : (long)wh[0] * wh[1] * 4, SEEK_CUR) != 0) break;
     uint32_t i = total;
     for (uint32_t j = 0; j < A.nsprites; ++j)
       if (A.ids[j] == id) { i = j; break; }
@@ -176,7 +179,7 @@ int anm_load(const char *data_dir) {
     if (!read_all(f, &A.ids[i], 4) || !read_all(f, wh, 4) || wh[0] > 2048 || wh[1] > 2048) goto fail;
     if (!read_all(f, &A.zsize[i], 4)) goto fail;
     A.offset[i] = ftell(f);
-    if (fseek(f, A.zsize[i] ? (long)A.zsize[i] : (long)wh[0] * wh[1] * 4, SEEK_CUR) != 0) goto fail;
+    if (fseek(f, A.zsize[i] ? (long)(A.zsize[i] & ANM_ZSIZE) : (long)wh[0] * wh[1] * 4, SEEK_CUR) != 0) goto fail;
     A.size[i][0] = wh[0];
     A.size[i][1] = wh[1];
   }
@@ -204,30 +207,36 @@ fail:
   return -1;
 }
 
-/* the sprite's texture, uploaded from menu.bin on first use (0 if it cannot be read) */
+/* the sprite's texture, uploaded from menu.bin on first use (0 if it cannot be read). A zipped sprite whose size has
+ * ANM_HALF set holds its picture at half the size each way (tools/lite_data.py, Lite's smaller data): drawn at the full
+ * size all the same, the texture's coordinates being 0..1 */
 static GLuint texture(int i) {
   A.used[i] = A.clock;
   if (A.tex[i]) return A.tex[i];
-  size_t n = (size_t)A.size[i][0] * (size_t)A.size[i][1] * 4;
-  unsigned char *px = malloc(n), *z = A.zsize[i] ? malloc(A.zsize[i]) : NULL;
+  const int half = (A.zsize[i] & ANM_HALF) != 0;
+  const uint32_t zs = A.zsize[i] & ANM_ZSIZE;
+  const int tw = half ? ((int)A.size[i][0] + 1) / 2 : (int)A.size[i][0], th = half ? ((int)A.size[i][1] + 1) / 2 : (int)A.size[i][1];
+  size_t n = (size_t)tw * (size_t)th * 4;
+  unsigned char *px = malloc(n), *z = zs ? malloc(zs) : NULL;
   uLongf got = (uLongf)n;
   FILE *src = A.ext && A.ext[i] ? A.xfile : A.file;
   int ok = px && fseek(src, A.offset[i], SEEK_SET) == 0 &&
-           (A.zsize[i] ? z && read_all(src, z, A.zsize[i]) && uncompress(px, &got, z, A.zsize[i]) == Z_OK && got == n
-                       : read_all(src, px, n));
+           (zs ? z && read_all(src, z, zs) && uncompress(px, &got, z, zs) == Z_OK && got == n
+               : read_all(src, px, n));
   free(z);
   if (!ok) {
     free(px);
     return 0;
   }
   if (A.edge > 0.0f && !A.cols[i][1]) {
-    int w = (int)A.size[i][0], h = (int)A.size[i][1], c0 = w, c1 = 0;
+    int w = tw, h = th, c0 = w, c1 = 0, fw = (int)A.size[i][0];
     for (int y = 0; y < h; ++y)
       for (int x = 0; x < w; ++x)
         if (px[((size_t)y * w + x) * 4 + 3] > 8) {
           if (x < c0) c0 = x;
           if (x + 1 > c1) c1 = x + 1;
         }
+    if (half) c0 *= 2, c1 = c1 * 2 > fw ? fw : c1 * 2, w = fw; /* (the columns in the sprite's own size) */
     A.cols[i][0] = (uint16_t)(c0 < c1 ? c0 : 0), A.cols[i][1] = (uint16_t)(c0 < c1 ? c1 : w);
   }
   glGenTextures(1, &A.tex[i]);
@@ -236,7 +245,7 @@ static GLuint texture(int i) {
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei)A.size[i][0], (GLsizei)A.size[i][1], 0, GL_RGBA,
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei)tw, (GLsizei)th, 0, GL_RGBA,
                GL_UNSIGNED_BYTE, px);
   free(px);
   return A.tex[i];

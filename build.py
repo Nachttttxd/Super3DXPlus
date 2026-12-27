@@ -426,6 +426,16 @@ def build_exe(target, cc, opt, jobs):
 
 
 # -------------------------------------------------------------------------------------------------------- package
+def make_mods(game_dir):
+    """the game folder's mods/ (tools/modkit.py): its folders, READMEs and templates; the player's files in it stay"""
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    try:
+        import modkit
+        modkit.make_mods(game_dir, os.path.join(game_dir, "data"))
+    except Exception as e:  # (no mods folder is no reason to fail a build)
+        say("mods folder not made: %s" % e)
+
+
 def package(target):
     out = os.path.join(ROOT, "build", target)
     exe = os.path.join(out, "super3dx.exe" if target == "windows" else "super3dx")
@@ -435,12 +445,13 @@ def package(target):
     if not os.path.isdir(data):
         die("no data/: python build.py data <arcade root>")
     pk = os.path.join(out, "package")
-    kept = None  # (the package is made anew each time, but the saves in its save folder are the player's: set aside, and put back at the end)
-    if os.path.isdir(os.path.join(pk, "save")):
-        import tempfile
-        kept = tempfile.mkdtemp(prefix="save-kept-", dir=out)
-        shutil.move(os.path.join(pk, "save"), os.path.join(kept, "save"))
-        say("the saves in", os.path.join(pk, "save"), "are kept")
+    kept = None  # (the package is made anew each time, but the saves in its save folder and its mods are the player's: set aside, and put back at the end)
+    for d in ("save", "mods"):
+        if os.path.isdir(os.path.join(pk, d)):
+            import tempfile
+            kept = kept or tempfile.mkdtemp(prefix="save-kept-", dir=out)
+            shutil.move(os.path.join(pk, d), os.path.join(kept, d))
+            say("the %s in" % ("saves" if d == "save" else "mods"), os.path.join(pk, d), "are kept")
     shutil.rmtree(pk, ignore_errors=True)
     os.makedirs(pk)
     shutil.copy(exe, pk)
@@ -498,8 +509,11 @@ def package(target):
          "your saves are in ~/Library/Application Support/Super3DX+/save (they stay when the app is replaced). The player links the SDL2 it was built with "
          "(Homebrew's or your own build), which this Mac has: the app is for this Mac.\n" if target == "macos" else ""))
     if kept:
-        shutil.move(os.path.join(kept, "save"), os.path.join(pk, "save"))
+        for d in ("save", "mods"):
+            if os.path.isdir(os.path.join(kept, d)):
+                shutil.move(os.path.join(kept, d), os.path.join(pk, d))
         os.rmdir(kept)
+    make_mods(os.path.join(pk, "Super3DX+.app", "Contents", "Resources") if target == "macos" else pk)
     say("package:", pk, "(zip this folder to move it)")
 
 
@@ -679,6 +693,8 @@ SKIP_HASH = ("tools/dev/", "tools/test/", "tools/pi/", "tools/setupkit.py", "too
              "tools/vkprogs/", "tools/vkglsl.py",  # (the Android app's Vulkan shader table: build_apk.py's, none of the data's)
              "tools/vs_server.py",  # (the stand-alone versus server)
              "tools/cardimport.py",  # (the YACardEmu card import: writes saves, no data)
+             "tools/lite_data.py",
+             "tools/modkit.py",  # (the game folder's mods/ and its templates: none of the data)  # (the Android Lite app's smaller copy of the data, made from the data; none of the data's own)
              "tools/perf_summary.py",  # (reads players' perf logs)
              "tools/fonts/", "tools/par.py")  # (the fonts used only where the system has none, Termux's; the process pool, which changes no output)
 
@@ -733,10 +749,12 @@ STEP_ONLY.update({"cars": (("tools/stage/pack_cars.py",), ("cars",)), "cars-aero
 CAR_STEPS = ("cars", "cars-aero-a", "cars-aero-b", "cars-aero-c", "wheels", "characters")
 # the stickers (pack_vinyl.py: a few minutes, every car's)
 STEP_ONLY["vinyl"] = (("tools/stage/pack_vinyl.py",), ("vinyl",))
+# the attract intro (tools/introsrc.py: a Gemballa build's is the Japan dump's, with the Blackbird, issue 181)
+STEP_ONLY["intro"] = (("tools/introsrc.py",), ("intro.mp4", "intro.wmv"))
 # the Export version's Gemballa cars from a Japan dump (tools/gemballa.py, issue 79), put in or taken out of an existing build: the generation (every
-# update's), their car packs, aero A (they have no B or C), the story's rival models, their stickers and menu_extra.bin (their pictures, names and the
-# six-maker select). menu.bin is the same with or without them: no hour-long conversion either way.
-GEM_STEPS = ("cars", "cars-aero-a", "characters", "vinyl", "extras")
+# update's), their car packs, aero A (they have no B or C), the story's rival models, their stickers, menu_extra.bin (their pictures, names and the
+# six-maker select) and the intro (the Blackbird's). menu.bin is the same with or without them: no hour-long conversion either way.
+GEM_STEPS = ("cars", "cars-aero-a", "characters", "vinyl", "extras", "intro")
 # steps whose files the sources' generation makes (pipeline.py gen, which every update runs first): only copied, no conversion step run
 GEN_STEPS = ("minicourse",)
 _STEP_FILES = tuple(f for files, _ in STEP_ONLY.values() for f in files)
@@ -767,9 +785,11 @@ CORE_SAME = (
 )
 # The same for a core newer than CORE_NOW (CORE_NOW's entries above stay as they are: changing it would bring back the old builds' upgrades):
 # a build-info.json whose core is one of CORE_SAME_TODAY's keeps its data while the tools' core is CORE_TODAY.
-CORE_TODAY = "87e5884c93bcf57392f0e05768cf45b942c350ff151174c01a0d070a2b7e4391"  # (core_hash() of these tools; tools/test/check_core.py says when it is stale)
+CORE_TODAY = "ba98556ba4764b896b6d3277d7433f3527bf842c3e7f6826060869ba1450051e"  # (core_hash() of these tools; tools/test/check_core.py says when it is stale)
 CORE_SAME_TODAY = (
     "5e3abfd014563455ba1b09495b9ca50eb8088e79429e9d63b1fac22b43ef3d30",  # 1.3.0: since then the faster conversion (steps side by side, the menu's pictures read once, its packing on every core; pipeline.py, menupack.py) and the fonts' fallback (sysdeps.py, infopage.py): every data file the same, compared byte for byte
+    "87e5884c93bcf57392f0e05768cf45b942c350ff151174c01a0d070a2b7e4391",  # 1.3.1: since then the gem cars' gull wing doors (scene.py names the doors' transforms, which only their gullanm_body.igb have, read by nothing before, and reads Cg source car programs only when pack_cars.py asks, for its own steps; pack.py's door group; three ids more in jpids.json, the code's; weartexts.py's gull_texts.txt, which only extrapack.py reads): every data file the same; the cars and extras steps redone (pack_cars.py, extrapack.py)
+    "b0b0886389ac3caabfa23944c3e003412e379274b2839c34292b0a749b721806",  # 1.3.2: since then the story rivals' cars' shown names with their trims (cardb.py, issue 168: cardb.h's, and a "trim" in cars.json's rivals, which extrapack.py does not read), a dump view refused as the game (pipeline.py, issue 177) and the intro a step of its own (issue 181: the movies step makes it no more, and every build lacks the new step, which makes it again): every other data file the same
 )
 # Step fingerprints whose output is the same as today's step's (compared byte for byte): a build made with them does not redo the step
 STEP_SAME = {}  # (1.3.0's car packs differ from today's: today's have the black name plates)
@@ -906,6 +926,43 @@ def refresh(game, target, opt, jobs, steps=()):
         if s not in GEN_STEPS:  # (the generation above made those)
             pipeline("convert", game, "--only", s)
     build_exe(target, None, opt, jobs)
+
+
+def _rmtree(path):
+    """a folder off, read-only files too (Windows will not delete those, and a copy from a read-only dump or OneDrive leaves them); what still
+    will not come off is left"""
+    import stat
+
+    def again(fn, p, _exc):
+        try:
+            os.chmod(p, stat.S_IWRITE)
+            fn(p)
+        except OSError:
+            pass
+    if os.path.isdir(path):
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(path, onexc=again)
+        else:
+            shutil.rmtree(path, onerror=again)
+
+
+def seed_work_data(data, redo):
+    """before an update's quick steps: the work folder (data/, which the last full conversion left, maybe the other version's) given this build's own
+    menu.bin, which extrapack.py checks its pictures against, and its own copies of what the steps write (a folder like sound/ is copied back whole).
+    With the Export version's there, a Japan update left out the Japan pictures the Export menu.bin has (issue 155)."""
+    work = os.path.join(ROOT, "data")
+    os.makedirs(work, exist_ok=True)
+    names = {"menu.bin"} | {f for s in redo for f in STEP_ONLY[s][1]}
+    for f in sorted(names):
+        src, dst = os.path.join(data, f), os.path.join(work, f)
+        if os.path.isdir(src):
+            _rmtree(dst)
+            shutil.copytree(src, dst, dirs_exist_ok=True)  # (what would not come off, a file OneDrive holds say, is written over: issue 179)
+        elif os.path.isfile(src):
+            if os.path.isfile(dst):
+                import stat
+                os.chmod(dst, stat.S_IWRITE)  # (a read-only one is not written over on Windows)
+            shutil.copy2(src, dst)
 
 
 def drop_gemballa(data):
@@ -1229,6 +1286,7 @@ def wizard(folder, opt, jobs, full=False, gem_arg=None):
     cmd = [sys.executable, os.path.abspath(__file__), "refresh" if can_update else "all", game, "--target", target, "-O" + opt, "-j", str(jobs)]
     if can_update and redo:
         cmd += ["--steps", ",".join(redo)]
+        seed_work_data(os.path.join(dest, "data"), redo)
     try:
         rc = run_logged(cmd, log, None if can_update else DATA_WEIGHTS, "building")
     except KeyboardInterrupt:
@@ -1254,6 +1312,7 @@ def wizard(folder, opt, jobs, full=False, gem_arg=None):
                         shutil.copy2(src, os.path.join(dest, "data", f))
             if region == "Export" and not jp:  # (a build that had the Gemballa cars: their packs out of it)
                 drop_gemballa(os.path.join(dest, "data"))
+            make_mods(os.path.join(dest, "Super3DX+.app", "Contents", "Resources") if target == "macos" else dest)
         except PermissionError:
             say("\nThe game could not be updated because a file is in use: close the game (and any window showing that folder) and run setup again.")
             return 1
@@ -1266,6 +1325,8 @@ def wizard(folder, opt, jobs, full=False, gem_arg=None):
             while True:
                 if os.path.isdir(os.path.join(dest, "save")):  # (again on each try: the game may have saved since)
                     shutil.copytree(os.path.join(dest, "save"), os.path.join(pk, "save"), dirs_exist_ok=True)
+                if os.path.isdir(os.path.join(dest, "mods")):  # (the player's mods too)
+                    shutil.copytree(os.path.join(dest, "mods"), os.path.join(pk, "mods"), dirs_exist_ok=True)
                 old = move_aside(dest)
                 if old:
                     break

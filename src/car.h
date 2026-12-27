@@ -16,6 +16,7 @@ typedef struct {
   int gear;       /* an H shifter's position pressed (1..6, 0 none): the lever goes there at once, before any shift up or down */
   int analog;     /* steer is the iPad's tilt (the gyro's), not the buttons' */
   int direct;     /* steer is a hand on a wheel already (the touch screen's wheel): no steering filter, followed as DIRECT follows an analog input (issue 81) */
+  int touch;      /* steer is the touch screen's two keys (their own speed and curve: car_set_touch_steer) */
   int flash;      /* the headlights are off for this step of their flashing (the interrupt switch's second job, any race): CMachine +0x3b5, which the other machines see in the packet */
 } car_input;
 
@@ -94,8 +95,10 @@ typedef struct {
   int place;
   float place_at;
   float map_x, map_z, map_angle; /* where the minimap looks (display units) and its heading */
-  int ghost_map;                 /* a ghost battle's ghost on the minimap (its car near enough to be drawn): ghost_map_x, _z, _angle as map_x's */
-  float ghost_map_x, ghost_map_z, ghost_map_angle;
+  /* the rivals' cars on the minimap (each near enough to be drawn), rival_map_x, _z, _angle as map_x's: the story's and the 10-in-a-row's rivals, the
+   * versus machines (issue 152) and a ghost battle's ghost (rival 0, ghost_map: its own green arrow) */
+  int rival_map[3], ghost_map;
+  float rival_map_x[3], rival_map_z[3], rival_map_angle[3];
   int map_text;      /* the road's name on the map (EMapText, S2DInfoMap +0x14; 0 none) */
   int sign;          /* E2DSign over the car (SAreaData::GetSign): 0 none, 1..14 (hud.c) */
   /* clGoalLine's rows of lights across the road: bit k of lines set while row k is there (0 the
@@ -272,6 +275,8 @@ enum { CAR_VIEW_ROOF = 0, CAR_VIEW_BEHIND = 1 };
 int car_course_id(int course);
 /* the course of the course select's card (its menu order), and the card course whose road a course runs (the HUD's road name) */
 int car_card_course(int card);
+void car_set_touch_steer(int speed, int curve); /* the touch keys' BUTTON STEERING SPEED (1..10) and curve (0 straight .. 10) */
+void car_set_auto_center(int level); /* STEERING AUTO-CENTER, 0 off .. 10 (0 when a wheel steers): the input's counter-steer into a slide while the steering is let go */
 int car_course_road(int course);
 /* the course's time attack slot (clEffTaCourseType, its stage - 363; src/title.h), -1 none */
 int car_course_ta_slot(int course);
@@ -393,6 +398,9 @@ int car_start(car_state *c, int course, int manual, const car_spec *spec);
 void car_carry_gear(int on);
 /* a paused versus race: the arcade's pilot drives the car at the speed it had (on 1) until it is given back (0) */
 void car_autopilot(int on);
+/* the race's play style (issue 180, the arcade's yt::CHitLogger and CWallLogger, which phys_rc.c leaves as stubs): the card's CoolWild and SmoothRough
+ * values of this race, 6 (cool / smooth), 3 or 0 (wild / rough), clWorkSpace::getCoolWild / getSmoothRough */
+void car_play_style(int *cool_wild, int *smooth_rough);
 /* Switch between the automatic and manual gearbox on the move. */
 void car_set_manual(car_state *c, int manual);
 /* Put the car back on the road where it is, facing the course in the start's lane (the

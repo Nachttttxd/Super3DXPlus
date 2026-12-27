@@ -30,7 +30,7 @@ fi
 # the packages (each on its own: one that fails does not stop the others). No Java, Android SDK or shader compiler: the parts of the app
 # that need them come ready-made with the code.
 need=""
-for p in python python-numpy python-pillow python-cryptography ffmpeg clang git; do
+for p in python python-numpy python-pillow python-cryptography ffmpeg clang git vulkan-headers; do  # (vulkan-headers: the app's Vulkan renderer is compiled here)
   dpkg -s "$p" >/dev/null 2>&1 || need="$need $p"
 done
 works() { python -c "import numpy, PIL.Image, cryptography.hazmat.primitives.hashes" 2>/dev/null; }
@@ -50,10 +50,21 @@ if [ -n "$need" ] || ! works; then
   done
   works || echo "!! Python's numpy, Pillow or cryptography does not load (above). Check the connection, then run this again."
 fi
+# Termux's Python names its platform "android", and Unicorn then loads libunicorn.so, where the one it compiles here is libunicorn.so.2: linked
+unicorn_link() {
+  python -c 'import importlib.util as u, os
+s = u.find_spec("unicorn")
+d = os.path.join(list(s.submodule_search_locations)[0], "lib") if s and s.submodule_search_locations else ""
+if d and os.path.isfile(os.path.join(d, "libunicorn.so.2")) and not os.path.exists(os.path.join(d, "libunicorn.so")):
+    os.symlink("libunicorn.so.2", os.path.join(d, "libunicorn.so"))' 2>/dev/null || true
+}
+unicorn_link
 if ! python -c "import capstone, unicorn" 2>/dev/null; then
   echo "Installing capstone and unicorn (they are compiled here: about 10 minutes, once)"
   for p in cmake make binutils; do dpkg -s "$p" >/dev/null 2>&1 || pkg install -y "$p" || true; done
   pip install capstone unicorn
+  unicorn_link
+  python -c "import capstone, unicorn" || echo "!! capstone or unicorn does not load (above). Check the connection, then run this again."
 fi
 
 # the code: this copy when run from one, else ~/Super3DXPlus (downloaded, or brought up to date)

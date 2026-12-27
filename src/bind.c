@@ -212,6 +212,10 @@ const char *bind_name(const bind_slot *s) {
   static const char *const PAD[BP_W0] = { "A", "B", "X", "Y", "BACK", "START", "L STICK", "R STICK", "LB", "RB", "D-PAD UP",
                                              "D-PAD DOWN", "D-PAD LEFT", "D-PAD RIGHT", "STICK LEFT", "STICK RIGHT", "STICK UP",
                                              "STICK DOWN", "RT", "LT" };
+  if (s->code >= BP_RSTICK_LEFT && s->code < BP_COUNT) {
+    static const char *const RS[4] = { "R STICK LEFT", "R STICK RIGHT", "R STICK UP", "R STICK DOWN" };
+    return RS[s->code - BP_RSTICK_LEFT];
+  }
   if (s->code >= BP_W0 && s->code < BP_COUNT) {
     const int i = s->code - BP_W0, dev = i / BP_PER_DEV;
     if (dev == 0) snprintf(out, 40, "WHEEL BTN %d", i % BP_PER_DEV + 1);
@@ -230,12 +234,15 @@ static void path_of(char *out, size_t n, const char *dir) { snprintf(out, n, "%s
  * nothing */
 #define FILE_DEV 64
 #define FILE_HIGH 10000
+#define FILE_RSTICK 9000 /* (the right stick's directions: 9000..9003, which an older build binds to nothing) */
 static int file_code(int code) {
+  if (code >= BP_RSTICK_LEFT && code < BP_COUNT) return FILE_RSTICK + code - BP_RSTICK_LEFT;
   if (code < BP_W0 || code >= BP_COUNT) return code;
   const int dev = (code - BP_W0) / BP_PER_DEV, b = (code - BP_W0) % BP_PER_DEV;
   return b < FILE_DEV ? BP_W0 + dev * FILE_DEV + b : FILE_HIGH + dev * 1000 + b;
 }
 static int code_of_file(int code) {
+  if (code >= FILE_RSTICK && code < FILE_RSTICK + 4) return BP_RSTICK_LEFT + code - FILE_RSTICK;
   if (code >= FILE_HIGH) {
     const int dev = (code - FILE_HIGH) / 1000, b = (code - FILE_HIGH) % 1000;
     return dev < WHEEL_DEVS && b < BP_PER_DEV ? BP_W0 + dev * BP_PER_DEV + b : -1;

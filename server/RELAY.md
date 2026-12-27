@@ -69,7 +69,8 @@ Cloudflare has no hard spending cap. It's still worth doing these:
 
 The cron (every 5 minutes) also reads the Worker's requests and errors for the day (UTC) from the same analytics token. It warns at 70,000 and
 90,000 requests by default (the free plan stops answering at 100,000; change the thresholds on the Relay tab), and when more than 5% of the day's
-requests are errors. Each warning goes out once a day.
+requests are errors. Each warning goes out once a day. On Workers Paid, which has no daily limit, set "Daily request limit" on the Relay tab to 0
+and raise the thresholds (its $5 a month covers 10 million requests, about 330,000 a day).
 
 Warnings go to the webhook, and also by email if you want: set **Warnings by email** on the Relay tab and add a free [Resend](https://resend.com) key:
 

@@ -290,7 +290,7 @@ def run(build_py, jobs):
     say("")
     say("Super3DX+ setup for Android")
     say("Run this after the main setup. It builds an Android app (an APK) with the game's data inside, for phones and handhelds with Android 9 or newer")
-    say("(a 64-bit ARM device with Vulkan: nearly everything made since 2018).")
+    say("(a 64-bit ARM device with Vulkan: nearly everything made since 2018), or a Lite app for older and slower phones.")
 
     step(1, total, "find the game you built")
     chosen = choose_build("phone")
@@ -300,9 +300,15 @@ def run(build_py, jobs):
     region = info.get("region", "Custom")
     pkg = "com.wmmt.port" if region == "Japan" else "com.wmmt.port." + region.lower()
     label = "Super3DX+ (%s)" % region
+    say("\nWhich app?")
+    say("  1. Super3DX+ (recommended): Android 9 or newer, 64-bit, Vulkan. Full quality; about 4.4 GB once installed.")
+    say("  2. Super3DX+ Lite: Android 5 or newer, 32 or 64-bit, OpenGL ES, for old or slow phones. Smaller textures, music and movies;")
+    say("     about 1.7 GB once installed. It installs beside the full app, with saves of its own.")
+    lite = ask("Choose 1 or 2", "1").strip() == "2"
+    need = 10 if lite else 8
     free = shutil.disk_usage(ROOT).free / 2**30
-    if free < 8:
-        say("\nOnly %.0f GB is free on this drive; the build needs about 8 GB (plus 4 GB if the Android tools must be downloaded)." % free)
+    if free < need:
+        say("\nOnly %.0f GB is free on this drive; the build needs about %d GB (plus 4 GB if the Android tools must be downloaded)." % (free, need))
         if not yes("Carry on anyway?", False):
             return 1
 
@@ -318,10 +324,25 @@ def run(build_py, jobs):
     if rc:
         explain_failure(log, rc)
         return 1
-    out_apk = os.path.join(ROOT, "Super3DXPlus-%s-Android.apk" % region)
+    data = os.path.join(folder, "data")
+    if lite:
+        data = os.path.join(ROOT, "build", "lite-data-%s" % region.lower())
+        say("Making the Lite app's smaller data (a few minutes)...")
+        ff = getattr(sys.modules.get("__main__"), "find_ffmpeg", None)  # (build.py's: the setup's own copy too)
+        ff = ff() if ff else which("ffmpeg")
+        if ff:
+            os.environ["FFMPEG"] = ff
+        shutil.rmtree(data, ignore_errors=True)  # (made fresh: nothing left over from older data)
+        rc = run_logged([sys.executable, os.path.join(ROOT, "tools", "lite_data.py"), os.path.join(folder, "data"), data], log)
+        if rc:
+            explain_failure(log, rc)
+            return 1
+    out_apk = os.path.join(ROOT, "Super3DXPlus-%s-Android%s.apk" % (region, "-Lite" if lite else ""))
     keystore = os.path.join(TOOLS, "android", "debug.keystore")
     cmd = [sys.executable, os.path.join(ROOT, "platform", "android", "build_apk.py"), "--sdk", sdk, "--jdk", jdk, "--out", out_apk, "--pkg", pkg,
-           "--label", label, "--embed", os.path.join(folder, "data"), "--keystore", keystore]
+           "--label", "Super3DX+ Lite (%s)" % region if lite else label, "--embed", data, "--keystore", keystore] + (["--lite"] if lite else [])
+    if lite:
+        pkg += ".lite"  # (build_apk.py's own id for it, for the install below)
     icon = find_icon()
     if icon:
         say("App icon: %s" % os.path.relpath(icon, ROOT))

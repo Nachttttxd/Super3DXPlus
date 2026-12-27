@@ -143,12 +143,19 @@ CREATE TABLE IF NOT EXISTS punch_joins (
   at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS punch_joins_code ON punch_joins (code);
--- the relay's sessions given out (their limits; revoked at the cap), 40 days
+-- a hosted game that let its code go (its race begun, or its lobby full): kept out of the server browser until it registers again (an hour at most)
+CREATE TABLE IF NOT EXISTS punch_closed (
+  code TEXT PRIMARY KEY,
+  at INTEGER NOT NULL
+);
+-- the relay's sessions given out (their limits; revoked at the cap), 40 days. code: the game's room code (a card's tries at the same game count as
+-- one session; rows from before it have none). A database made before it needs: ALTER TABLE relay_log ADD COLUMN code TEXT;
 CREATE TABLE IF NOT EXISTS relay_log (
   card TEXT NOT NULL,
   username TEXT NOT NULL,
   at INTEGER NOT NULL,
-  expires INTEGER NOT NULL
+  expires INTEGER NOT NULL,
+  code TEXT
 );
 CREATE INDEX IF NOT EXISTS relay_log_at ON relay_log (at);
 CREATE INDEX IF NOT EXISTS relay_log_card ON relay_log (card, at);

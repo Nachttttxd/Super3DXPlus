@@ -26,7 +26,7 @@ Copy `wrangler.example.toml` to `wrangler.toml` (it is not committed) and choose
 
 It answers at `https://<your-worker-name>.<your account>.workers.dev`. `SERVER_NAME` in `wrangler.toml` is the name the game shows for it.
 
-On the free Workers plan the server stops answering for the rest of the day (UTC) after 100,000 requests. Most of them come from players hosting online versus games while they wait for others to join, then from open lobby browsers; ghost battles and time attack use far fewer. If the requests run high, raise the host poll and the lobby times on the admin page first (Relay tab, Limits), or switch online versus off there for a while: LAN and direct connect keep working.
+On the free Workers plan the server stops answering for the rest of the day (UTC) after 100,000 requests. Most of them come from players hosting online versus games while they wait for others to join, then from open lobby browsers; ghost battles and time attack use far fewer. If the requests run high, raise the host poll and the lobby times on the admin page first (Relay tab, Limits), or switch online versus off there for a while: LAN and direct connect keep working. Workers Paid ($5 a month) has no daily limit: set "Daily request limit" to 0 on the Relay tab then.
 
 ## The admin page
 

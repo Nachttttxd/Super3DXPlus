@@ -236,6 +236,7 @@ void hud_input(hud_state *h, car_input *in) {
   /* digital steering, car_update ramping the wheel towards it; or the iPad's turn past the
    * dead zone, full lock at h->full */
   in->steer = (h->right_touch ? 1.0f : 0.0f) - (h->left_touch ? 1.0f : 0.0f);
+  in->touch = h->steer_mode == HUD_STEER_KEYS && !h->gyro; /* (the touch keys' own speed and curve: car_set_touch_steer) */
   if (h->gyro) {
     float a = fabsf(h->tilt) - GYRO_DEAD, s = h->full > GYRO_DEAD ? a / (h->full - GYRO_DEAD) : 1.0f;
     s = a <= 0 ? 0.0f : s > 1.0f ? 1.0f : s;
@@ -256,13 +257,13 @@ void hud_input(hud_state *h, car_input *in) {
   in->brake = h->brake_touch ? (h->slide ? h->brake_v : 1.0f) : 0.0f;
   if (h->ax_steer != 0.0f) { /* the pad's steering axis: analog */
     in->steer = h->ax_steer;
-    in->analog = 1, in->direct = 0;
+    in->analog = 1, in->direct = 0, in->touch = 0;
   }
   if (h->ax_gas > in->throttle) in->throttle = h->ax_gas;
   if (h->ax_brake > in->brake) in->brake = h->ax_brake;
   if (h->kb & (HUD_KB_LEFT | HUD_KB_RIGHT)) { /* the keys: digital, whatever the OPTION screen's steering */
     in->steer = (h->kb & HUD_KB_RIGHT ? 1.0f : 0.0f) - (h->kb & HUD_KB_LEFT ? 1.0f : 0.0f);
-    in->analog = 0, in->direct = 0;
+    in->analog = 0, in->direct = 0, in->touch = 0;
   }
   if (h->kb & HUD_KB_ACCEL) in->throttle = 1.0f;
   if (h->kb & HUD_KB_BRAKE) in->brake = 1.0f;
@@ -400,6 +401,226 @@ static GLuint upload(const unsigned char *px, unsigned w, unsigned h) {
   return tex;
 }
 
+/* ---- mods/nameplate: a picture of the player's own in place of the race's name plate (cons_p_speed_waku, 204 x 64) ----
+ * The game folder's mods/nameplate (beside data/; on Android the app's files folder's), its first .png or .jpg by name that is not the template
+ * (a name starting with "template"). Any size, stretched to the plate's place; 816 x 256 (four times the plate's) is best, transparency kept.
+ * The class, title, name, speed and power are drawn over it as before. README.txt there says how. */
+#define STB_IMAGE_STATIC
+#define STBI_ONLY_PNG
+#define STBI_ONLY_JPEG
+#define STBI_NO_STDIO_WRITE
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb_image.h"
+#include <dirent.h>
+#include <ctype.h>
+
+static int mod_name_ok(const char *n) {
+  char low[300];
+  size_t i = 0;
+  for (; n[i] && i < sizeof low - 1; ++i) low[i] = (char)tolower((unsigned char)n[i]);
+  low[i] = 0;
+  if (!strncmp(low, "template", 8) || low[0] == '.') return 0;
+  const char *e = strrchr(low, '.');
+  return e && (!strcmp(e, ".png") || !strcmp(e, ".jpg") || !strcmp(e, ".jpeg"));
+}
+
+/* The phone's app has no setup to make the game folder's mods/ (build.py make_mods, tools/modkit.py), so the game makes mods/nameplate itself
+ * there (Android: the app's files folder, beside wmmt/), with its README.txt and template.png drawn as modkit draws it: the plate's edge from
+ * this hud.bin's own plate (none of its picture) and the places the game draws on, labelled. Files already there are left alone. (Test on a PC:
+ * MT3DX_MAKE_MODS=1.) */
+#include <sys/stat.h>
+#include <errno.h>
+#ifdef _WIN32
+#include <direct.h>
+#define mods_mkdir(p) _mkdir(p)
+#else
+#define mods_mkdir(p) mkdir(p, 0755)
+#endif
+static unsigned char *plate_alpha; /* (hud_load's plate's opacity, 204 x 64, for the template; freed after) */
+static unsigned plate_aw, plate_ah;
+
+static unsigned long png_crc(unsigned long c, const unsigned char *b, size_t n) {
+  static unsigned long t[256];
+  if (!t[1])
+    for (unsigned long i = 0; i < 256; ++i) {
+      unsigned long v = i;
+      for (int k = 0; k < 8; ++k) v = v & 1 ? 0xedb88320ul ^ (v >> 1) : v >> 1;
+      t[i] = v;
+    }
+  c ^= 0xfffffffful;
+  for (size_t i = 0; i < n; ++i) c = t[(c ^ b[i]) & 0xff] ^ (c >> 8);
+  return c ^ 0xfffffffful;
+}
+static void png_be(unsigned char *o, unsigned long v) { o[0] = (unsigned char)(v >> 24), o[1] = (unsigned char)(v >> 16), o[2] = (unsigned char)(v >> 8), o[3] = (unsigned char)v; }
+static void png_chunk(FILE *f, const char *type, const unsigned char *d, size_t n) {
+  unsigned char h[8];
+  png_be(h, (unsigned long)n), memcpy(h + 4, type, 4);
+  fwrite(h, 1, 8, f);
+  if (n) fwrite(d, 1, n, f);
+  unsigned long c = png_crc(png_crc(0, h + 4, 4), d, n);
+  png_be(h, c);
+  fwrite(h, 1, 4, f);
+}
+/* an RGBA picture as a PNG of stored (uncompressed) deflate blocks */
+static int png_write(const char *path, const unsigned char *px, unsigned w, unsigned h) {
+  const size_t row = (size_t)w * 4 + 1, raw = row * h, nblk = (raw + 65534) / 65535;
+  unsigned char *z = malloc(2 + raw + nblk * 5 + 4);
+  if (!z) return -1;
+  size_t o = 0, in = 0;
+  z[o++] = 0x78, z[o++] = 0x01;
+  unsigned long a = 1, b = 0;
+  unsigned char *flat = malloc(raw);
+  if (!flat) { free(z); return -1; }
+  for (unsigned y = 0; y < h; ++y) flat[y * row] = 0, memcpy(flat + y * row + 1, px + (size_t)y * w * 4, (size_t)w * 4);
+  for (size_t i = 0; i < raw; ++i) a = (a + flat[i]) % 65521, b = (b + a) % 65521;
+  while (in < raw) {
+    size_t n = raw - in > 65535 ? 65535 : raw - in;
+    z[o++] = in + n >= raw;
+    z[o++] = (unsigned char)n, z[o++] = (unsigned char)(n >> 8), z[o++] = (unsigned char)~n, z[o++] = (unsigned char)(~n >> 8);
+    memcpy(z + o, flat + in, n), o += n, in += n;
+  }
+  png_be(z + o, (b << 16) | a), o += 4;
+  free(flat);
+  FILE *f = fopen(path, "wb");
+  if (!f) { free(z); return -1; }
+  static const unsigned char sig[8] = { 137, 80, 78, 71, 13, 10, 26, 10 };
+  unsigned char ih[13];
+  png_be(ih, w), png_be(ih + 4, h), ih[8] = 8, ih[9] = 6, ih[10] = ih[11] = ih[12] = 0;
+  fwrite(sig, 1, 8, f);
+  png_chunk(f, "IHDR", ih, 13);
+  png_chunk(f, "IDAT", z, o);
+  png_chunk(f, "IEND", NULL, 0);
+  free(z);
+  return fclose(f);
+}
+/* the labels' letters, 5 x 7 (a row a byte, its low 5 bits, the left one the highest) */
+static const unsigned char *tpl_glyph(char c) {
+  static const struct { char c; unsigned char r[7]; } G[] = {
+    { 'A', { 14, 17, 17, 31, 17, 17, 17 } }, { 'C', { 14, 17, 16, 16, 16, 17, 14 } }, { 'D', { 30, 17, 17, 17, 17, 17, 30 } },
+    { 'E', { 31, 16, 16, 30, 16, 16, 31 } }, { 'G', { 14, 17, 16, 23, 17, 17, 15 } }, { 'H', { 17, 17, 17, 31, 17, 17, 17 } },
+    { 'I', { 14, 4, 4, 4, 4, 4, 14 } }, { 'K', { 17, 18, 20, 24, 20, 18, 17 } }, { 'L', { 16, 16, 16, 16, 16, 16, 31 } },
+    { 'M', { 17, 27, 21, 21, 17, 17, 17 } }, { 'N', { 17, 25, 21, 19, 17, 17, 17 } }, { 'O', { 14, 17, 17, 17, 17, 17, 14 } },
+    { 'P', { 30, 17, 17, 30, 16, 16, 16 } }, { 'R', { 30, 17, 17, 30, 20, 18, 17 } }, { 'S', { 15, 16, 16, 14, 1, 1, 30 } },
+    { 'T', { 31, 4, 4, 4, 4, 4, 4 } }, { 'W', { 17, 17, 17, 21, 21, 21, 10 } }, { '/', { 1, 1, 2, 4, 8, 16, 16 } },
+  };
+  for (size_t i = 0; i < sizeof G / sizeof G[0]; ++i)
+    if (G[i].c == c) return G[i].r;
+  return NULL;
+}
+static void tpl_px(unsigned char *im, int W, int H, int x, int y, const unsigned char c[4]) {
+  if (x >= 0 && y >= 0 && x < W && y < H) memcpy(im + ((size_t)y * W + x) * 4, c, 4);
+}
+static void nameplate_template(const char *path) {
+  enum { SC = 4, PW = 204, PH = 64, W = PW * SC, H = PH * SC };
+  unsigned char *im = calloc((size_t)W * H, 4), *in = calloc((size_t)W * H, 1);
+  if (!im || !in) { free(im), free(in); return; }
+  static const unsigned char WHITE[4] = { 255, 255, 255, 255 }, CYAN[4] = { 0, 220, 255, 255 }, YEL[4] = { 255, 230, 0, 255 };
+  for (int y = 0; y < H; ++y) /* the plate's shape: its opacity past half, scaled up */
+    for (int x = 0; x < W; ++x) {
+      if (!plate_alpha) { in[y * W + x] = x > 2 && y > 2 && x < W - 3 && y < H - 3; continue; }
+      unsigned sx = (unsigned)x * plate_aw / W, sy = (unsigned)y * plate_ah / H;
+      in[y * W + x] = plate_alpha[sy * plate_aw + sx] >= 128;
+    }
+  for (int y = 0; y < H; ++y) /* its edge: a ring 4 pixels wide where inside meets outside */
+    for (int x = 0; x < W; ++x) {
+      int any_in = 0, any_out = 0;
+      for (int dy = -2; dy <= 2; ++dy)
+        for (int dx = -2; dx <= 2; ++dx) {
+          int xx = x + dx, yy = y + dy, v = xx >= 0 && yy >= 0 && xx < W && yy < H && in[yy * W + xx];
+          any_in |= v, any_out |= !v;
+        }
+      if (any_in && any_out) tpl_px(im, W, H, x, y, WHITE);
+    }
+  static const struct { const char *label; int x0, y0, x1, y1; } AREA[] = { /* (modkit.py AREAS: draw_plate's places, the plate's pixels) */
+    { "CLASS", 20, 3, 68, 19 }, { "TITLE", 71, 3, 184, 19 }, { "SPEED", 7, 24, 85, 60 },
+    { "KM/H", 72, 40, 108, 56 }, { "NAME", 71, 22, 167, 40 }, { "POWER / GRADE", 110, 40, 186, 56 },
+  };
+  for (size_t a = 0; a < sizeof AREA / sizeof AREA[0]; ++a) {
+    const int x0 = AREA[a].x0 * SC, y0 = AREA[a].y0 * SC, x1 = AREA[a].x1 * SC - 1, y1 = AREA[a].y1 * SC - 1;
+    for (int x = x0; x <= x1; ++x)
+      if ((x - x0) % 12 < 6)
+        for (int t = 0; t < 2; ++t) tpl_px(im, W, H, x, y0 + t, CYAN), tpl_px(im, W, H, x, y1 - t, CYAN);
+    for (int y = y0; y <= y1; ++y)
+      if ((y - y0) % 12 < 6)
+        for (int t = 0; t < 2; ++t) tpl_px(im, W, H, x0 + t, y, CYAN), tpl_px(im, W, H, x1 - t, y, CYAN);
+    int cx = x0 + 6;
+    for (const char *c = AREA[a].label; *c; ++c, cx += 12) { /* the label, its letters 2 x 2 pixels a dot */
+      const unsigned char *g = tpl_glyph(*c);
+      for (int r = 0; g && r < 7; ++r)
+        for (int b = 0; b < 5; ++b)
+          if (g[r] >> (4 - b) & 1)
+            for (int q = 0; q < 4; ++q) tpl_px(im, W, H, cx + b * 2 + (q & 1), y0 + 6 + r * 2 + (q >> 1), YEL);
+    }
+  }
+  if (png_write(path, im, W, H) == 0) fprintf(stderr, "mods: made %s\n", path);
+  free(im), free(in);
+}
+static void make_mods_dir(const char *data_dir) {
+  static const char README_TXT[] =
+    "NAMEPLATE MOD\n=============\n\n"
+    "Replace the name plate shown at the bottom right of the screen during races\n"
+    "(the one with your class, title, name, speed and horsepower) with your own picture.\n\n"
+    "How to:\n"
+    "1. Make a picture 816 x 256 pixels (any size works, but it is stretched to that shape).\n"
+    "   PNG keeps transparency; JPG works too.\n"
+    "2. Use template.png in this folder as a guide: it shows the plate's outline and where\n"
+    "   the game draws the class, title, name, speed and power on top of your picture.\n"
+    "   Draw on a new layer and leave the template out of the final picture.\n"
+    "3. Save it in this folder with any name that does not start with \"template\",\n"
+    "   for example my_plate.png.\n"
+    "4. Start the game. Your picture is used in every race.\n\n"
+    "If there are several pictures here, the first by name is used.\n"
+    "To go back to the normal plate, move your picture out of this folder.\n"
+    "log.txt (in the save folder) says which picture was loaded, or why one was not.\n";
+  char p[1200];
+  snprintf(p, sizeof p, "%s/../mods", data_dir);
+  if (mods_mkdir(p) != 0 && errno != EEXIST) return;
+  FILE *f;
+  snprintf(p, sizeof p, "%s/../mods/nameplate", data_dir);
+  if (mods_mkdir(p) != 0 && errno != EEXIST) return;
+  snprintf(p, sizeof p, "%s/../mods/nameplate/README.txt", data_dir);
+  if ((f = fopen(p, "r"))) fclose(f);
+  else if ((f = fopen(p, "w"))) fputs(README_TXT, f), fclose(f);
+  snprintf(p, sizeof p, "%s/../mods/nameplate/template.png", data_dir);
+  if ((f = fopen(p, "rb"))) fclose(f);
+  else nameplate_template(p);
+}
+
+static char game_dir[1024]; /* (the program's folder, hud_set_game_dir) */
+void hud_set_game_dir(const char *dir) { snprintf(game_dir, sizeof game_dir, "%s", dir ? dir : ""); }
+
+static void nameplate_mod(const char *data_dir, int plate) {
+  char dir[1100], best[300] = "", path[1500];
+  for (int w = 0; w < 2 && !best[0]; ++w) { /* the program's folder's mods/ first, then the one beside the data (the same folder in a package; the phone's files folder) */
+    if (w == 0 && !game_dir[0]) continue;
+    if (w == 0) snprintf(dir, sizeof dir, "%smods/nameplate", game_dir);
+    else snprintf(dir, sizeof dir, "%s/../mods/nameplate", data_dir);
+    DIR *d = opendir(dir);
+    if (!d) continue;
+    for (struct dirent *e; (e = readdir(d));)
+      if (mod_name_ok(e->d_name) && strlen(e->d_name) < sizeof best && (!best[0] || strcmp(e->d_name, best) < 0)) snprintf(best, sizeof best, "%s", e->d_name);
+    closedir(d);
+  }
+  if (!best[0]) return;
+  snprintf(path, sizeof path, "%s/%s", dir, best);
+  int w = 0, h = 0, comp = 0;
+  unsigned char *px = stbi_load(path, &w, &h, &comp, 4);
+  if (!px || w < 8 || h < 8 || w > 4096 || h > 4096) {
+    fprintf(stderr, "mods: nameplate %s could not be used (%s)\n", best, px ? "under 8 or over 4096 pixels a side" : stbi_failure_reason());
+    if (px) stbi_image_free(px);
+    return;
+  }
+  GLuint tex = upload(px, (unsigned)w, (unsigned)h);
+  stbi_image_free(px);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+  glGenerateMipmap(GL_TEXTURE_2D); /* (drawn at a fraction of its size: no shimmer) */
+  const float want = SPR[plate].w > 0 && SPR[plate].h > 0 ? SPR[plate].w / SPR[plate].h : 204.0f / 64.0f, got = (float)w / (float)h;
+  fprintf(stderr, "mods: nameplate %s, %dx%d%s\n", best, w, h, fabsf(got / want - 1.0f) > 0.05f ? " (not the plate's shape: stretched to it)" : "");
+  if (SPR[plate].tex) glDeleteTextures(1, &SPR[plate].tex);
+  SPR[plate].tex = tex;
+  if (SPR[plate].w <= 0) SPR[plate].w = 204, SPR[plate].h = 64;
+}
+
 /* ---- each car's own meters (src/meterdb.h; the art in meters.bin) ----
  * The arcade's clMeterConsole::drawMeter: the dials and needles of the car and the time
  * of day, each turned a0 + a1 * its input. meters.bin is indexed at hud_load and only the
@@ -498,11 +719,23 @@ int hud_load(const char *data_dir) {
     if (!px || fread(px, 1, size, f) != size) { free(px); break; }
     if (i == SPR_FONT_META) FONT_CAP_TOP = px[0], FONT_CAP_BOT = px[1], FONT_ADV = px[2], FONT_CELL = px[3];
     SPR[i].tex = upload(px, wh[0], wh[1]);
+    if (i == SPR_PLATE && !plate_alpha && (plate_alpha = malloc((size_t)wh[0] * wh[1]))) { /* (its opacity, for the mods folder's template) */
+      plate_aw = wh[0], plate_ah = wh[1];
+      for (size_t q = 0; q < (size_t)wh[0] * wh[1]; ++q) plate_alpha[q] = px[q * 4 + 3];
+    }
     free(px);
     SPR[i].w = (float)wh[0];
     SPR[i].h = (float)wh[1];
   }
   fclose(f);
+#ifdef __ANDROID__
+  const int make_mods = 1; /* (the phone: no setup made the mods folder) */
+#else
+  const int make_mods = getenv("MT3DX_MAKE_MODS") != NULL;
+#endif
+  if (make_mods && !getenv("MT3DX_NO_MODS")) make_mods_dir(data_dir);
+  free(plate_alpha), plate_alpha = NULL;
+  if (!getenv("MT3DX_NO_MODS")) nameplate_mod(data_dir, SPR_PLATE); /* (mods/nameplate: the player's picture for the plate) */
   return 0;
 }
 
@@ -983,13 +1216,16 @@ static void draw_sign(const car_race *r) {
   tint(1, 1, 1, 1);
 }
 
+static int refusing_on = 1;
+void hud_set_refusing(int on) { refusing_on = on; }
+
 static void draw_records(int times) {
   if (!SPR[SPR_BUYIN].tex) return;
   if (times) {
     draw_record(SPR_REC_TIME, 15, 29, rec_time);
     draw_record(SPR_REC_YOUR, 55, 69, rec_yours);
   }
-  if ((!vs_n || race_tg) && !free_drive) blit(SPR_BUYIN, rx(536), ty(130) - PILL_UP); /* ("Refusing challengers" is the single player's: not in a versus, where the others are in the race) */
+  if ((!vs_n || race_tg) && !free_drive && refusing_on) blit(SPR_BUYIN, rx(536), ty(130) - PILL_UP); /* ("Refusing challengers" is the single player's: not in a versus, where the others are in the race) */
 }
 
 /* ---- the route map (clMiniMap): data/minimap/SkNavi.igb from above, turned with the car,
@@ -1215,21 +1451,24 @@ static void draw_navi(const hud_state *h, const car_race *r) {
   glDisableVertexAttribArray(2);
   glVertexAttrib4f(2, 1, 1, 1, 1);
 
-  /* the arrows over the roads, each tip (+z) along its heading: a ghost battle's ghost the green one (car_icon's lower row, middle), under the
-   * player's red */
+  /* the arrows over the roads, each tip (+z) along its heading: the rivals' (car_icon's middle column: a ghost battle's ghost the green, the others
+   * the pink, issue 152) under the player's red */
   glBindTexture(GL_TEXTURE_2D, NAVI.tex[1]);
   glDisable(GL_DEPTH_TEST);
-  for (int who = r->ghost_map ? 0 : 1; who < 2; ++who) {
-    const float ax = who ? r->map_x : r->ghost_map_x, az = who ? r->map_z : r->ghost_map_z;
-    const float gx = who ? fx : -sinf(r->ghost_map_angle), gz = who ? fz : -cosf(r->ghost_map_angle);
+  for (int who = 0; who <= CAR_RIVALS; ++who) {
+    const int me = who == CAR_RIVALS, k = who;
+    if (!me && !r->rival_map[k]) continue;
+    const float ax = me ? r->map_x : r->rival_map_x[k], az = me ? r->map_z : r->rival_map_z[k];
+    const float gx = me ? fx : -sinf(r->rival_map_angle[k]), gz = me ? fz : -cosf(r->rival_map_angle[k]);
+    const float du = me ? 0.0f : 0.333f, dv = me || !(k == 0 && r->ghost_map) ? 0.0f : 0.5f;
     float v[4][5];
     for (int i = 0; i < 4; ++i) {
       float lx = i & 1 ? -NAVI_ICON : NAVI_ICON, lz = i & 2 ? NAVI_ICON : -NAVI_ICON;
       v[i][0] = ax + lx * gz + lz * gx;
-      v[i][1] = who ? 1900 : 1890;
+      v[i][1] = me ? 1900 : 1890;
       v[i][2] = az - lx * gx + lz * gz;
-      v[i][3] = NAVI_ICON_UV[i][0] + (who ? 0.0f : 0.333f);
-      v[i][4] = NAVI_ICON_UV[i][1] - (who ? 0.0f : 0.5f);
+      v[i][3] = NAVI_ICON_UV[i][0] + du;
+      v[i][4] = NAVI_ICON_UV[i][1] - dv;
     }
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 20, v[0]);
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 20, &v[0][3]);
@@ -2044,12 +2283,34 @@ static void draw_ten_banner(const car_state *car) {
   anm_draw_ex(anim, f, 1, 0, 0, sw, 3);
   /* the strings, drawn after the frame as the fonts are: each alone where its template is */
   int others[3] = { t_round, t_name, t_car };
+#if WMMT_LANG_EN
+  /* the export's reset sets the round's string a spacing (clSpriteFont +0x14, added to each advance): -3, or the table at 0x93d3fa0's
+   * for 5 rivals. Without it "N racer" ran into a long "vs <name>". The pre-rendered string's glyphs (font 4: 16 px advances, ink
+   * within them) are drawn a cell at a time, closer, through the template's record. */
+  float xf[6], mul[4], add[4];
+  if (round >= 0 && anm_sprite_xf(anim, f, t_round, xf, mul, add) && fabsf(xf[3]) < 1e-4f && fabsf(xf[4]) < 1e-4f) {
+    static const short sp_chara[5][2] = { { 1, -5 }, { 13, -6 }, { 20, -4 }, { 21, -4 }, { 24, -4 } };
+    int sp = -3, cells = (int)((anm_sprite_width(round) - 32.0f) / 16.0f + 1.5f);
+    for (int i = 0; i < 5; ++i)
+      if (sp_chara[i][0] == banner_chara) sp = sp_chara[i][1];
+    float h = anm_sprite_height(round);
+    for (int i = 0; i < cells; ++i) {
+      float px = i * (16.0f + sp), src[4] = { 16.0f * i, 0, 16.0f * i + (i == cells - 1 ? 32.0f : 16.0f), h };
+      float dst[4] = { -2.0f + xf[0] + xf[2] * px, -2.0f + xf[1], -2.0f + xf[0] + xf[2] * (px + src[2] - src[0]), -2.0f + xf[1] + xf[5] * h };
+      anm_draw_part_col(round, src, dst, mul, add);
+    }
+    round = -1; /* (drawn: the loop below draws only the name) */
+  }
+#endif
   for (int k = 0; k < 2; ++k) {
+    if (!k && round < 0) continue;
     anm_swap only[4];
     int n = 0;
     for (int i = 0; i < 3; ++i) only[n++] = (anm_swap){ others[i], i == k ? (k ? name : round) : -1 };
     only[n++] = (anm_swap){ anm_sprite(JID(2946)), -1 }; /* the tuning bar */
-    float dx = k ? -(anm_sprite_width(name) - 4.0f) : -2.0f, dy = k ? 0.0f : -2.0f;
+    /* the name right aligned: the advances' sum left of the template, the picture's width less its last cell's overhang (32 - the
+     * advance: 4 after Japan's full-width letters, 16 after the export's half-width ones, which had put every name 12 px too far left) */
+    float dx = k ? -(anm_sprite_width(name) - (WMMT_LANG_EN ? 16.0f : 4.0f)) : -2.0f, dy = k ? 0.0f : -2.0f;
     anm_draw_ex(anim, f, 1, dx, dy, only, n);
   }
 }
@@ -2256,6 +2517,9 @@ void hud_demo_end(void) { hud_demo_start(-1); }
 /* whether the show holds the movie with no event left to let it go */
 int hud_demo_held_last(void) { return demo.table >= 0 && demo.held && demo.next >= STORYDEMO_TABLE[demo.table].n; }
 
+static int story_lines; /* (menu.h MENU_STORY_LINES_*: 0 all, 1 only the movies' before a race, 2 none) */
+void hud_story_lines(int mode) { story_lines = mode; }
+
 static void demo_speak(int row) {
   const storydemo_cutin *c = &STORYDEMO_CUTIN[row];
   int pos = c->pos < 6 ? c->pos : 0;
@@ -2308,7 +2572,12 @@ int hud_demo_step(void) {
         demo.cl[c >= 0 && c < 3 ? c : 0].anim = -1;
       }
       break;
-    case 10: if (e->arg < STORYDEMO_CUTINS) demo_speak(e->arg); break;
+    case 10: /* (STORY DIALOGUE OFF: none) */
+      if (e->arg < STORYDEMO_CUTINS) {
+        fprintf(stderr, "story movie line %d%s\n", e->arg, story_lines == 2 ? ": hidden (STORY DIALOGUE)" : "");
+        if (story_lines != 2) demo_speak(e->arg);
+      }
+      break;
     case 11: if (e->arg < STORYDEMO_CUTINS) demo_end_speech(e->arg); break;
     case 15: if (e->arg < STORYDEMO_SES) snd_effect(STORYDEMO_SE[e->arg].wav, STORYDEMO_SE[e->arg].vol); break;
     case 20: case 21: demo.held = e->type == 20; break;
@@ -2398,6 +2667,9 @@ void hud_story_cut_file(const char *name) {
 
 void hud_story_cut_speak(int pos, int row, int anim, int flash_anim, int flash, int x) {
   if (!scut.n || row < 0 || row >= scut.n) return;
+  const int hide = story_lines != 0; /* (STORY DIALOGUE: INTROS ONLY and OFF, none in the race) */
+  fprintf(stderr, "story line %d%s\n", row, hide ? ": hidden (STORY DIALOGUE)" : "");
+  if (hide) return;
   pos = pos >= 0 && pos < 6 ? pos : 0;
   demo_place *k = &scut.cut[DEMO_PLACE[pos]];
   if (flash) {
@@ -2524,7 +2796,9 @@ static void draw_ten(const car_state *car) {
     anm_swap ts[8];
     anm_draw_xf(split, k - first, 1, dx, dy, zoom, ts, ten_time_swaps(r->ten_time[k], ts));
   }
+  el_begin(HUD_EL_RIVAL);
   draw_rival_info(car, ten_round);
+  el_end();
 }
 
 static void draw_ta(const hud_state *h, const car_state *car, const mat4 *proj) {
@@ -2560,7 +2834,11 @@ static void draw_ta(const hud_state *h, const car_state *car, const mat4 *proj) 
     draw_records(1);
     el_end();
   }
-  else if (ta_story && ten_level < 0 && STYLE == HUD_STYLE_ARCADE) draw_records(0);
+  else if (ta_story && ten_level < 0) { /* (the pill alone, in every style: a story race's and a ghost battle's, under the rival's box, issue 176) */
+    el_begin(HUD_EL_RIVAL);
+    draw_records(0);
+    el_end();
+  }
   draw_sign(r);
   if (r->state == CAR_RACE_RUN) draw_time_extend(r->total);
   glDisableVertexAttribArray(1);
@@ -3177,10 +3455,14 @@ void hud_draw(const hud_state *h, const car_state *car, const car_input *in, flo
   if (consoles) draw_rival_marks(car);
   draw_ten(car);
   if (consoles && race_tg && ten_level < 0 && car->race.state == CAR_RACE_RUN) {
+    el_begin(HUD_EL_RANK); /* (moved and sized with the place and distance above it, issue 176) */
     draw_ten_total(car->race.total, TA_X / 1.6f, TA_Y / 1.6f, HUD_K / 1.6f); /* (the anime's own place: under the distance, as the arcade's, and at the screen's left edge with it) */
+    el_end();
   }
   if (consoles && ta_story && ten_level < 0) {
+    el_begin(HUD_EL_RIVAL); /* (the rivals' boxes take RIVAL INFO's place and size, as the versus' do, issue 176) */
     draw_story_info(car);
+    el_end();
     if (!vs_n) draw_vs_last(car, 1); /* (the last stretch's call in a story race too, issue 11; a versus uses the story's console and has its own call, in draw_vs: both drew each frame, sharing one
                                       * timer, so the alarm sounded every frame and "Keep going!" and "Don't get caught!" showed together for every machine not in front) */
   }

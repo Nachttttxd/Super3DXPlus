@@ -481,12 +481,15 @@ void f_8992604(void); /* yt::GetBattleRaceField(ERamp) */
 static void lx_reset(void); /* (below: the measuring of the arcade's latency compensation) */
 static void rx_reset(void);
 static void sp_reset(void);
-/* The pilot drives while a versus race is paused (the others race on: the arcade's CMcPilot steers and the speed the car had is held, until the pause is left) */
+/* The pilot drives while a versus race is paused (the others race on: the arcade's CMcPilot steers and the speed the car had is held, until the pause is left),
+ * at 120 km/h at most, braking gently down to it (issue 178: the car came back far faster than the player could drive it, maybe the versus' catch-up for the car
+ * left behind) */
+#define AUTOP_MAX (120.0f / 3.6f)
 static int AUTOP;
 static float AUTOP_V;
 static float autop_speed; /* (car_update's last speed, m/s) */
 void car_autopilot(int on) {
-  if (on && !AUTOP) AUTOP_V = fmaxf(autop_speed, 15.0f), fprintf(stderr, "versus: paused, the pilot drives at %.0f km/h\n", (double)AUTOP_V * 3.6);
+  if (on && !AUTOP) AUTOP_V = fminf(fmaxf(autop_speed, 15.0f), AUTOP_MAX), fprintf(stderr, "versus: paused, the pilot drives at %.0f km/h\n", (double)AUTOP_V * 3.6);
   if (!on && AUTOP) fprintf(stderr, "versus: the pause is left, the car is back in hand at %.0f km/h\n", (double)autop_speed * 3.6);
   AUTOP = on != 0;
 }
@@ -2046,7 +2049,7 @@ static void read_oncomer(car_state *c) {
   }
 }
 
-static void ghost_map(car_state *c);
+static void rival_map(car_state *c);
 /* The rivals (CSeq::GetInfoRivalCarDisp, rivals 1..): off the road (out of reach) it says so. */
 static void read_rival(car_state *c) {
   for (int i = 0; i < CAR_RIVALS; ++i) {
@@ -2248,8 +2251,42 @@ void car_reset(car_state *c) {
   c->steer = 0;
 }
 
+/* The play style's loggers (yt::CWallLogger and yt::CHitLogger, made in CSeq::Init and driven every frame by CSeq::Exec, whose recompiled calls are stubs):
+ * - walls (Drive 0x89b5680 on the machine's course contact record, +0xd4): each new contact (+0 set, +1 last frame's clear) once, its impact speed into
+ *   the wall (+0x3c, mm/s) summed; GetPlayStyle 0x89b56d4: rough over 300000 or 30 contacts, average from 20000 or over 6, else smooth;
+ * - cars (Drive 0x89b5770 on the car contact record, +0x90, with the velocity +0xab0 and the direction +0xa0c): a frame of contact with an id up to 3,
+ *   above 10 m/s, adds the speed lost along the car's way times 0.2 + 0.8 |the hit's direction . the car's|; a contact ends 10 frames after its last such
+ *   frame and counts 2500 at most; GetPlayStyle 0x89b56a8: cool under 3500, average under 7500, else wild. */
+static struct { float wsum; int wn; int frame, last, type; float acc, total; } PS;
+static void ps_reset(void) { memset(&PS, 0, sizeof PS), PS.type = 0x7fff; }
+static void ps_drive(void) {
+  const uint32_t w = P.m + 0xd4u, h = P.m + 0x90u;
+  if (M8(w) && !M8(w + 1u)) PS.wsum += MF(w + 0x3cu), PS.wn++;
+  ++PS.frame;
+  if (M8(h) && (int32_t)M32(h + 4u) <= 3 && (int32_t)M32(h + 4u) <= PS.type) {
+    const float v[3] = { MF(P.m + 0xab0u), MF(P.m + 0xab4u), MF(P.m + 0xab8u) }, d[3] = { MF(h + 0x30u), MF(h + 0x34u), MF(h + 0x38u) };
+    const float s = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]), imp = MF(h + 0x3cu);
+    if (s > 10000.0f) {
+      const float dot = (v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) / s, lost = dot > 0.0f ? 0.0f : -dot;
+      float along = 0.0f;
+      if (imp > 0.01f) along = (d[0] * MF(P.m + 0xa0cu) + d[1] * MF(P.m + 0xa10u) + d[2] * MF(P.m + 0xa14u)) / imp;
+      PS.acc += lost * (0.2f + 0.8f * fabsf(along));
+      PS.last = PS.frame;
+      PS.type = (int32_t)M32(h + 4u);
+    }
+  }
+  if (PS.frame - PS.last == 10) PS.total += PS.acc <= 2500.0f ? fmaxf(PS.acc, 0.0f) : 2500.0f, PS.acc = 0.0f, PS.type = 0x7fff;
+}
+void car_play_style(int *cool_wild, int *smooth_rough) {
+  const int hit = PS.total < 3500.0f ? -1 : PS.total < 7500.0f ? 0 : 1, wall = PS.wsum > 300000.0f || PS.wn > 30 ? 1 : PS.wsum >= 20000.0f || PS.wn > 6 ? 0 : -1;
+  *cool_wild = 3 - 3 * hit, *smooth_rough = 3 - 3 * wall;
+  fprintf(stderr, "play style: car contacts %.0f (%s), walls %d for %.0f (%s)\n", (double)PS.total, hit < 0 ? "cool" : hit ? "wild" : "average", PS.wn, (double)PS.wsum,
+          wall < 0 ? "smooth" : wall ? "rough" : "average");
+}
+
 static void first_frame(car_state *c) {
   memset(c, 0, sizeof *c);
+  ps_reset();
   /* the tyres' radii (STireDimension's, mm) in display units: the player's, then the rivals' */
   c->tyre_radius[0] = P.spec.tyres[1] * 0.01f;
   for (int i = 0; i < CAR_RIVALS; ++i)
@@ -2281,6 +2318,7 @@ static void first_frame(car_state *c) {
   read_race(&c->race);
   c->manual = P.manual;
   c->race.ghost_map = 0;
+  memset(c->race.rival_map, 0, sizeof c->race.rival_map);
   c->gear = P.manual ? 2 : 1;
   { /* the gear SetFirstPos chose (CTransmission::SetFirst): the one the countdown asks for */
     int g = (int)M32(P.m + M_ENGINE + 0x3c);
@@ -2371,8 +2409,13 @@ static void read_phys(car_state *c, const float v[3], const float pv[3], int hav
             p->tyre_angle * 57.2958f, p->tyre_ratio, p->tyre_load, p->load_ratio, p->f_lat, p->peak_lat, p->f_long, p->peak_long, MF(P.gin), MF(P.m + 0xb04), MF(P.m + 0xb08), MF(P.m + 0xb0c));
 }
 
-static int filt_on, filt_smooth, filt_counter, btn_steer = 10;
+static int filt_on, filt_smooth, filt_counter, btn_steer = 10, touch_steer = 10, touch_curve, auto_center;
 void car_set_button_steer(int v) { btn_steer = v < 1 ? 1 : v > 10 ? 10 : v; }
+void car_set_touch_steer(int speed, int curve) {
+  touch_steer = speed < 1 ? 1 : speed > 10 ? 10 : speed;
+  touch_curve = curve < 0 ? 0 : curve > 10 ? 10 : curve;
+}
+void car_set_auto_center(int level) { auto_center = level < 0 ? 0 : level > 10 ? 10 : level; }
 void car_set_filter(int on, int smooth, int counter) {
   filt_on = on != 0;
   filt_smooth = smooth < 0 ? 0 : smooth > 20 ? 20 : smooth;
@@ -2390,16 +2433,33 @@ void car_update(car_state *c, const car_input *in) {
     /* the buttons (keys, the D-pad): the push builds up at BUTTON STEERING SPEED (1..10: turn in at 0.6 x it, centre at 1.6 x it, in lock-widths a
      * second; 10 is straight to full lock as before), before the filter or the direct rate; an analog input goes through as it is */
     static float held;
-    if (in->analog || btn_steer >= 10) {
+    const int speed = in->touch && !in->analog ? touch_steer : btn_steer; /* (the touch keys: TOUCH CONTROLS' SENSITIVITY) */
+    if (in->analog || speed >= 10) {
       held = target;
     } else {
-      float rate = fabsf(target) > fabsf(held) && target * held >= 0 ? 0.6f * (float)btn_steer : 1.6f * (float)btn_steer;
+      float rate = fabsf(target) > fabsf(held) && target * held >= 0 ? 0.6f * (float)speed : 1.6f * (float)speed;
       float ds = target - held;
       if (ds > rate / 60.0f) ds = rate / 60.0f;
       if (ds < -rate / 60.0f) ds = -rate / 60.0f;
       held += ds;
     }
     target = held;
+    if (in->touch && !in->analog && touch_curve > 0) { /* TOUCH CONTROLS' CURVE: the push builds up slowly at first, then quicker (held^(1 + curve/5)) */
+      const float e = 1.0f + 0.2f * (float)touch_curve, a = powf(fabsf(held), e);
+      target = held < 0 ? -a : a;
+    }
+  }
+  if (auto_center > 0 && !in->direct) {
+    /* STEERING AUTO-CENTER (the controls' layer, before the filter; the sim untouched): a real car's front wheels turn themselves into a slide (the caster's
+     * aligning torque) when the driver lets go, and that catches it. While the steering is let go (fading out as it is pushed past a quarter), a
+     * counter-steer by the body's slip angle, AUTO-CENTER / 3 of a lock per radian at 1 up to 3.5 at 10; none under 20 km/h or 1 degree of slip */
+    const float hands = fabsf(target), w = hands >= 0.25f ? 0.0f : 1.0f - hands / 0.25f, slip = c->phys.slip_body;
+    if (w > 0.0f && fabsf(c->phys.fwd) > 5.5f && fabsf(slip) > 0.017f) {
+      float cs = slip * 0.35f * (float)auto_center;
+      cs = cs < -1.0f ? -1.0f : cs > 1.0f ? 1.0f : cs;
+      target += w * cs;
+      target = target < -1.0f ? -1.0f : target > 1.0f ? 1.0f : target;
+    }
   }
   if (filt_on && !in->direct) {
     /* filtered: first the counter-steer mapping (while the car slides, a push towards the way it is going is bent towards its cube); then a first-order
@@ -2446,12 +2506,13 @@ void car_update(car_state *c, const car_input *in) {
     if (getenv("WMMT_PILOT_BIAS")) WF(P.gin, MF(P.gin) + (float)atof(getenv("WMMT_PILOT_BIAS"))); /* test: a steady steering offset, to hug a lane */
   }
 #endif
-  if (AUTOP) WF(P.gin + 4, c->speed < AUTOP_V ? 1.0f : 0.0f), WF(P.gin + 8, 0.0f); /* (held at the speed it had) */
+  if (AUTOP) WF(P.gin + 4, c->speed < AUTOP_V ? 1.0f : 0.0f), WF(P.gin + 8, c->speed > AUTOP_V + 2.0f ? 0.4f : 0.0f); /* (held at the speed it had, or slowed to 120) */
   else WF(P.gin + 4, in->throttle), WF(P.gin + 8, in->brake);
   W32(P.gin + 0x14, P.manual ? (uint32_t)P.lever : 0xffffffffu);
   /* the arcade frame: the traffic's AI and life, the car, what everything hit, the
    * checkpoints and the time, the sounds' cues */
   call(f_8983f64, 1, P.gin_ptr);
+  ps_drive(); /* (the play style's loggers, after the frame: its contact records are this frame's) */
   /* GAME OPTIONS > TIME LIMIT off (a versus: the host's): the time left held at 999 after each frame, so it reads 999 and never runs out */
   if (timer_off) WF(RCA(9802a6c), 999.0f);
   /* the headlights' flash: the machine's +0x3b5 (clCarDisp's spot light and flares are on while it is 0; the packet's byte 0x41 is its inverse) is cleared inside the arcade
@@ -2471,7 +2532,7 @@ void car_update(car_state *c, const car_input *in) {
   read_rival(c);
   rival_impacts(c);
   read_race(&c->race);
-  ghost_map(c);
+  rival_map(c);
   read_se(&c->se);
   c->camfx[0] = MF(P.m + 0xb60 + 8), c->camfx[1] = MF(P.m + 0xb60 + 0xc);
   c->camfx[2] = MF(P.m + 0xb60 + 0x14), c->camfx[3] = MF(P.m + 0xb60 + 0x18);
@@ -2578,29 +2639,38 @@ void car_update(car_state *c, const car_input *in) {
   }
 }
 
-/* A ghost battle's ghost on the minimap (the green arrow of car_icon): Get2DInfoMap's place is the machine's times a scale, so the ghost's is its
- * car's place times the scale that turns the player's car's place into the player's; its heading the player's turned by the yaw between them.
- * Only while the ghost's car is near enough to be drawn (read_rival), which the minimap's few hundred metres are within. */
-static void ghost_map(car_state *c) {
+/* The rivals on the minimap (car_icon's arrows: a ghost battle's ghost the green one, the others the arcade's pink, issue 152): Get2DInfoMap's place is
+ * the machine's times a scale, so a rival's is its car's place times the scale that turns the player's car's place into the player's; its heading the
+ * way it moved on the map. Only while its car is near enough to be drawn (read_rival), which the minimap's few hundred metres are within. */
+static void rival_map(car_state *c) {
   car_race *r = &c->race;
   static float k;
-  const float *B = c->body, *G = c->rival_body[0];
+  const float *B = c->body;
   if (fabsf(B[12]) > 200.0f) k = r->map_x / B[12];
   else if (fabsf(B[14]) > 200.0f) k = r->map_z / B[14];
-  r->ghost_map = P.tg && c->rival_shown[0] && k != 0.0f;
   /* its heading: the way it moved on the map (the arrow's tip along -sin, -cos of the angle, as the player's), kept while it stands */
-  static float px, pz;
-  static int had;
-  if (!r->ghost_map) { had = 0; return; }
-  const float x = k * G[12], z = k * G[14], dx = x - px, dz = z - pz;
-  if (!had || dx * dx + dz * dz > 4.0f) {
-    if (had) r->ghost_map_angle = atan2f(-dx, -dz);
-    else r->ghost_map_angle = r->map_angle;
-    px = x, pz = z, had = 1;
+  static float px[CAR_RIVALS], pz[CAR_RIVALS];
+  static int had[CAR_RIVALS];
+  for (int i = 0; i < CAR_RIVALS; ++i) {
+    const float *G = c->rival_body[i];
+    r->rival_map[i] = c->rival_shown[i] && k != 0.0f;
+    if (!r->rival_map[i]) {
+      had[i] = 0;
+      continue;
+    }
+    const float x = k * G[12], z = k * G[14], dx = x - px[i], dz = z - pz[i];
+    if (!had[i] || dx * dx + dz * dz > 4.0f) {
+      if (had[i]) r->rival_map_angle[i] = atan2f(-dx, -dz);
+      else r->rival_map_angle[i] = r->map_angle;
+      px[i] = x, pz[i] = z, had[i] = 1;
+    }
+    r->rival_map_x[i] = x, r->rival_map_z[i] = z;
   }
-  r->ghost_map_x = x, r->ghost_map_z = z;
+  r->ghost_map = P.tg && r->rival_map[0];
+  const float *G = c->rival_body[0];
+  if (!r->ghost_map) return;
   static int logged;
   if (getenv("MT3DX_GHOST_MAPLOG") && logged++ % 60 == 0)
-    fprintf(stderr, "ghost map: ghost heading %.2f %.2f me %.2f %.2f; scale %.4f me %.0f %.0f ghost %.0f %.0f apart %.0f gap %.1f m; me yaw %.2f map angle %.2f\n", (double)-sinf(r->ghost_map_angle), (double)-cosf(r->ghost_map_angle), (double)-sinf(r->map_angle), (double)-cosf(r->map_angle), (double)k, (double)B[12], (double)B[14], (double)G[12], (double)G[14],
+    fprintf(stderr, "ghost map: ghost heading %.2f %.2f me %.2f %.2f; scale %.4f me %.0f %.0f ghost %.0f %.0f apart %.0f gap %.1f m; me yaw %.2f map angle %.2f\n", (double)-sinf(r->rival_map_angle[0]), (double)-cosf(r->rival_map_angle[0]), (double)-sinf(r->map_angle), (double)-cosf(r->map_angle), (double)k, (double)B[12], (double)B[14], (double)G[12], (double)G[14],
             (double)hypotf(G[12] - B[12], G[14] - B[14]), (double)r->gap, (double)atan2f(B[8], B[10]), (double)r->map_angle);
 }
